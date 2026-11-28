@@ -245,7 +245,12 @@ async function nativeStaticResponseProbe(mode) {
       sourceClosedPromise = new Promise(done => readable.once("close", () => { sourceClosed = true; done(); }));
       readable.once("end", () => { sourceEnded = true; });
       if (mode === "abort") {
-        readable.once("data", () => readable.pause());
+        readable.once("data", () => {
+          // Pipe has written this genuine prefix. Detach its automatic drain
+          // resume before holding the actual source for the client's abort.
+          readable.unpipe(response);
+          readable.pause();
+        });
       }
     });
     handler = serveStatic(req, response, mode === "missing" ? "missing.bin" : "owned.bin", { root: directory }).then(
