@@ -3,6 +3,7 @@ using CIS.CommonTesting;
 using CIS.Messaging;
 using CIS.Messaging.Hosting;
 using CIS.Metrics.OpenTelemetry;
+using CIS.Transactions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -103,7 +104,9 @@ public sealed class MessagingCollectionTests
     }
 
     [TestMethod]
-    public async Task ActualExporterProjectsCentralIdentityAndFiniteMessagingFactsWithoutCallingStorageAtScrapeTime()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ActualExporterProjectsCentralIdentityAndFiniteMessagingFactsWithoutCallingStorageAtScrapeTime(bool expiry)
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -120,7 +123,7 @@ public sealed class MessagingCollectionTests
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<TimeProvider>(clock);
         builder.Services.AddCisMetrics(options => options.ScrapeCacheDuration = TimeSpan.Zero);
-        RegisterMetadata(builder.Services);
+        RegisterMetadata(builder.Services, expiry);
         await using WebApplication app = builder.Build();
         app.UseRouting();
         app.UseCisMetrics();
@@ -140,6 +143,21 @@ public sealed class MessagingCollectionTests
             }
             owner.Disposition("A", "retry");
             owner.Observe(new(DateTimeOffset.UnixEpoch, 5, 2, true));
+            if (expiry)
+            {
+                var observation = new MessageExpiryBacklogObservation(DateTimeOffset.UnixEpoch,
+                    new(0, null), new(null, 9), new(2, 7), DateTimeOffset.UnixEpoch.AddSeconds(-2));
+                var counts = new MessageMaintenanceCounts(0, 0, 0)
+                {
+                    DeliveryExpiry = new(3, 1, 3, 2),
+                    DeliveryExpiryBacklog = observation
+                };
+                owner.ExpiryMaintenanceSettled(counts, new(TransactionOutcome.Unknown, TransactionEndReason.CommitRequested,
+                    true, false, false));
+                owner.ExpiryMaintenanceSettled(counts, new(TransactionOutcome.Committed, TransactionEndReason.CommitRequested,
+                    true, false, false));
+            }
+
             using var client = new HttpClient { BaseAddress = new(app.Urls.Single()), Timeout = CollectionTestHost.Deadline };
             string pending = await client.GetStringAsync("/_metrics");
             CollectionText.AssertIdentity(pending);
@@ -160,6 +178,24 @@ public sealed class MessagingCollectionTests
             Assert.HasCount(15, CollectionText.Samples(text).Where(line => line.StartsWith("cis_messaging_publish_duration_seconds_bucket{", StringComparison.Ordinal)).ToArray());
             Assert.IsFalse(text.Contains(MessagingSystemSubscriptions.Replies, StringComparison.Ordinal));
             Assert.IsFalse(text.Contains("message_id", StringComparison.Ordinal));
+            if (expiry)
+            {
+                MetricsCollectionContext context = app.Services.GetRequiredService<MetricsCollectionContext>();
+                var catalog = context.CaptureCatalog().Where(item => item.Name.StartsWith("cis.messaging.", StringComparison.Ordinal)).ToArray();
+                Assert.HasCount(11, catalog);
+                Assert.AreEqual(595, catalog.Sum(item => item.CardinalityLimit));
+                Assert.AreEqual(6d, Sum(text, "cis_messaging_expiry_transitions_total{"));
+                Assert.AreEqual(2d, Sum(text, "cis_messaging_expiry_pending{"));
+                Assert.AreEqual(16d, Sum(text, "cis_messaging_expiry_oldest_age_seconds{"));
+                Assert.AreEqual(3.25d, Sum(text, "cis_messaging_expiry_maintenance_age_seconds{"));
+                Assert.IsFalse(CollectionText.Samples(text).Any(line => line.StartsWith("cis_messaging_expiry_pending{", StringComparison.Ordinal)
+                    && line.Contains("phase=\"payload\"", StringComparison.Ordinal)));
+            }
+            else
+            {
+                Assert.IsFalse(text.Contains("cis_messaging_expiry_", StringComparison.Ordinal));
+            }
+
             clock.Advance(TimeSpan.FromSeconds(6));
             string stale = await client.GetStringAsync("/_metrics");
             Assert.AreEqual(0, CollectionText.Samples(stale).Count(line => line.StartsWith("cis_messaging_outbox_pending{", StringComparison.Ordinal)));
@@ -170,10 +206,17 @@ public sealed class MessagingCollectionTests
         }
     }
 
-    private static void RegisterMetadata(IServiceCollection services)
+    private static void RegisterMetadata(IServiceCollection services, bool expiry = false)
     {
         var codec = new NumberCodec();
-        var snapshot = new MessagingSnapshot(new MessagingOptions(),
+        var options = new MessagingOptions();
+        if (expiry)
+        {
+            options.MaintenanceCapabilities = ["test.maintain"];
+            options.DeliveryExpiryMaintenance = new(TimeSpan.FromSeconds(1), 64, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(8));
+        }
+
+        var snapshot = new MessagingSnapshot(options,
             [new MessageRouteDefinition<int>("events", MessageKind.Event, codec), new MessageRouteDefinition<int>("commands", MessageKind.Command, codec)],
             [new("Messaging", "Ledger")],
             [new MessageSubscriptionDefinition<int>("A", "Ledger", "events", codec,

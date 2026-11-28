@@ -245,6 +245,14 @@ public sealed class MessagingPackageConsumerTests
             string selected = (await reader.ReadToEndAsync()).Replace("__CIS_MESSAGING_SCHEMA__", "\"package_fixture\"", StringComparison.Ordinal);
             installationHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(selected)));
         }
+        ZipArchiveEntry? migration = core.GetEntry("contentFiles/any/any/CIS.Messaging/PostgreSql/migrate-v3.sql");
+        Assert.IsNotNull(migration);
+        string migrationHash;
+        using (var reader = new StreamReader(migration.Open()))
+        {
+            string selected = (await reader.ReadToEndAsync()).Replace("__CIS_MESSAGING_SCHEMA__", "\"package_fixture\"", StringComparison.Ordinal);
+            migrationHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(selected)));
+        }
         VerifyOptionalArchive(package);
 
         foreach (bool optional in new[] { false, true })
@@ -282,13 +290,14 @@ public sealed class MessagingPackageConsumerTests
                 Path.Combine(output, assemblyName + ".dll")], package.Root);
             Assert.AreEqual("", process.StandardError);
             JsonObject report = JsonNode.Parse(process.StandardOutput)!.AsObject();
-            foreach (string fact in new[] { "ownedWire", "payloadPrecision", "schemaPublic", "passiveGraph", "immutableSettings" })
+            foreach (string fact in new[] { "ownedWire", "payloadPrecision", "schemaPublic", "expirySurfacePublic", "passiveGraph", "immutableSettings" })
             {
                 Assert.IsTrue(report[fact]!.GetValue<bool>(), fact);
             }
             Assert.AreEqual(optional, report["optionalSelected"]!.GetValue<bool>());
             Assert.IsFalse(report["unselectedProviderLoaded"]!.GetValue<bool>());
             Assert.AreEqual(installationHash, report["installationHash"]!.GetValue<string>());
+            Assert.AreEqual(migrationHash, report["migrationHash"]!.GetValue<string>());
             RestPackage.SamePath(Path.Combine(output, "CIS.Core.dll"), report["corePath"]!.GetValue<string>());
             Assert.AreEqual(CandidatePackageFixture.Hash(typeof(MessageEnvelope).Assembly.Location), report["coreHash"]!.GetValue<string>());
             if (optional)
@@ -380,11 +389,29 @@ public sealed class MessagingPackageConsumerTests
         native.MaximumQueueMessages = 17;
         RabbitMqSettings captured = (RabbitMqSettings)services.Single(item => item.ServiceType == typeof(RabbitMqSettings)).ImplementationInstance!;
         optionalSelected = services.Count(item => item.ServiceType == typeof(IMessageTransport)) == 1
-            && captured.Port == 1 && captured.MaximumQueueMessages == 10_000;
+            && captured.Port == 1 && captured.MaximumQueueMessages == 10_000
+            && typeof(IMessageDeliveryExpiryPublisher).IsAssignableFrom(typeof(RabbitMqTransport));
         adapterPath = typeof(RabbitMqOptions).Assembly.Location;
         adapterHash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(adapterPath)));
         #endif
         string installation = PostgreSqlMessagingSchema.GetInstallationSql("package_fixture");
+        string migration = PostgreSqlMessagingSchema.GetDeliveryExpiryMigrationSql("package_fixture");
+        string v3Installation = PostgreSqlMessagingSchema.GetDeliveryExpiryInstallationSql("package_fixture");
+        var policy = new MessageDeliveryExpiryPolicy("package-finite", 1, TimeSpan.FromMilliseconds(10));
+        var binding = new MessageDeliveryExpiryBinding("package-producer", "package", "Messaging", "events", codec.Contract, policy,
+            "package-fixture-configuration");
+        var v3Store = new PostgreSqlMessagingStore(new PostgreSqlMessagingOptions
+        {
+            Schema = "package_fixture",
+            SchemaVersion = PostgreSqlMessagingSchema.DeliveryExpiryVersion,
+            DeliveryExpiryBindings = [binding]
+        });
+        IMessageDeliveryExpiryStore expiryStore = v3Store;
+        bool expirySurfacePublic = expiryStore.SupportsDeliveryExpiry && expiryStore.DeliveryExpiryBindings.Single() == binding
+            && new PostgreSqlMessagingStore() is IMessageDeliveryExpiryStore { SupportsDeliveryExpiry: false }
+            && PostgreSqlMessagingSchema.DeliveryExpiryVersion == 3
+            && v3Installation.StartsWith(installation, StringComparison.Ordinal) && v3Installation.EndsWith(migration, StringComparison.Ordinal)
+            && migration.Contains("\"package_fixture\"", StringComparison.Ordinal);
         string corePath = typeof(MessageEnvelope).Assembly.Location;
         bool unselectedProviderLoaded = AppDomain.CurrentDomain.GetAssemblies().Any(assembly => assembly.GetName().Name is { } name
             && (name.StartsWith("Npgsql", StringComparison.Ordinal) || name.StartsWith("OpenTelemetry", StringComparison.Ordinal)
@@ -395,9 +422,10 @@ public sealed class MessagingPackageConsumerTests
                 ));
         Console.WriteLine(JsonSerializer.Serialize(new
         {
-            ownedWire, payloadPrecision, passiveGraph, immutableSettings, optionalSelected, unselectedProviderLoaded,
+            ownedWire, payloadPrecision, passiveGraph, immutableSettings, optionalSelected, unselectedProviderLoaded, expirySurfacePublic,
             schemaPublic = PostgreSqlMessagingSchema.Version == 2 && installation.Contains("\"package_fixture\"", StringComparison.Ordinal),
             installationHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(installation))),
+            migrationHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(migration))),
             corePath, coreHash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(corePath))), adapterPath, adapterHash
         }));
 

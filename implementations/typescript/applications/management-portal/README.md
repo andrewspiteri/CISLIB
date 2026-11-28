@@ -41,15 +41,17 @@ npm run migrate --workspace @cislib/management-portal
 npm run start --workspace @cislib/management-portal
 ```
 
-The portal build prepares one digest-checked response-close correction for the
-pinned Next16.4.6 dependency. Startup verifies it before loading Next and does
-not write deployment files. This lets an aborted response settle its actual
-transport wait while producer work remains owned. See the
+The portal build prepares the digest-checked response-close correction for
+pinned Next16.4.6, including the production pipe copies and static-file handler.
+Startup verifies every corrected file before loading Next and does not write
+deployment files. An aborted response settles its transport wait while producer
+work and the actual static-file stream remain owned until they close. See the
 [correction and real HTTP regression](../../../../docs/changes/CIS-0030/next-response-close-correction.md).
 Review the correction when changing the framework version.
 
-The existing service CI job builds this production portal after the portable
-SDK checks. Its Ubuntu runner must supply Microsoft Edge at
+The existing service CI lanes build this production portal and run the focused
+native response-drain regressions after the portable SDK checks. Each Ubuntu
+runner must supply Microsoft Edge at
 `/opt/microsoft/msedge/msedge`, Xvfb, `xvfb-run` and `xauth`; the job verifies
 those tools and records their versions rather than replacing the browser. It
 runs the ordinary native service selection under a 1920×1200 virtual display.

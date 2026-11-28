@@ -4,7 +4,10 @@ import { ruleEngineRoute } from "../src/rule-engine-routes.ts";
 
 export async function verifyRuleEngineInspection(options) {
   let stage = "execution-list";
-  try { return await inspect(options, next => { stage = next; }); }
+  try {
+    options.reportPhase?.("rule-engine-inspection-" + stage);
+    return await inspect(options, next => { stage = next; options.reportPhase?.("rule-engine-inspection-" + next); });
+  }
   catch (error) { if (error instanceof Error) { error.ruleEngineStage = stage; } throw error; }
 }
 

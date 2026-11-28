@@ -55,3 +55,25 @@ never dimensions. Expected translated families include
 `cis_messaging_dispositions_total`, `cis_messaging_outbox_pending` and
 `cis_messaging_outbox_oldest_age_seconds`. Actual scraped evidence is recorded in
 the owning change's verification file.
+
+## Finite source expiry
+
+An explicit finite-aware Messaging composition also reserves four streams and
+160 combinations. Legacy composition retains its original reservation.
+
+| Logical stream | Kind/unit | Dimensions | Reserved combinations |
+| --- | --- | --- | ---: |
+| `cis.messaging.expiry.transitions` | Counter/count | store, action | 48 |
+| `cis.messaging.expiry.pending` | Observable gauge/count | store, phase | 48 |
+| `cis.messaging.expiry.oldest.age` | Observable gauge/seconds | store, phase | 48 |
+| `cis.messaging.expiry.maintenance.age` | Observable gauge/seconds | store | 16 |
+
+Actions are responsibility_expired, payload_cleared and metadata_deleted.
+Counters include only transitions from maintenance with known committed
+completion. Phases are retirement, payload and metadata. Omit unknown due
+counts and stale backlog samples. An indexed oldest cutoff can still be
+observed when the bounded count overflows. The age since the last observed
+successful maintenance uses the retained database observation and advances
+with the local monotonic clock until the next observation. Scrapes use
+in-memory observations only. The finite composition reserves 595 combinations
+across eleven streams.

@@ -153,6 +153,15 @@ public sealed class MessagingOptions
     /// <summary>Gets or sets capabilities for explicit bounded retention maintenance; empty disables this entry point.</summary>
     public IReadOnlyList<string> MaintenanceCapabilities { get; set; } = [];
 
+    /// <summary>Gets or sets exact ordinary-event finite bindings. Empty preserves legacy selection for new events.</summary>
+    public IReadOnlyList<MessageDeliveryExpiryBinding> DeliveryExpiryBindings { get; set; } = [];
+
+    /// <summary>Gets or sets the explicit independently invoked finite maintenance settings.</summary>
+    public MessageDeliveryExpiryMaintenance? DeliveryExpiryMaintenance
+    {
+        get; set;
+    }
+
     /// <summary>Validates and captures this setup without resolving services or performing I/O.</summary>
     public MessagingSettings Capture() => new(this);
 }
@@ -196,6 +205,14 @@ public sealed class MessagingSettings
         Retention = options.Retention;
         InspectionCapabilities = MessageText.Capabilities(options.InspectionCapabilities, nameof(options.InspectionCapabilities), required: false);
         MaintenanceCapabilities = MessageText.Capabilities(options.MaintenanceCapabilities, nameof(options.MaintenanceCapabilities), required: false);
+        DeliveryExpiryBindings = MessageDeliveryExpiryBinding.Capture(options.DeliveryExpiryBindings);
+        DeliveryExpiryMaintenance = options.DeliveryExpiryMaintenance;
+        if ((DeliveryExpiryMaintenance is not null && MaintenanceCapabilities.Count == 0)
+            || (DeliveryExpiryBindings.Count != 0 && DeliveryExpiryMaintenance is null))
+        {
+            throw new ArgumentException("Finite delivery expiry requires explicit maintenance settings and maintenance authority.", nameof(options));
+        }
+
         LogCalls = options.LogCalls;
         RequireLiveBrokerForReadiness = options.RequireLiveBrokerForReadiness;
     }
@@ -302,6 +319,18 @@ public sealed class MessagingSettings
     }
     /// <summary>Gets immutable maintenance capabilities; empty means disabled.</summary>
     public IReadOnlyList<string> MaintenanceCapabilities
+    {
+        get;
+    }
+
+    /// <summary>Gets the detached immutable ordinary-event bindings selected for this process.</summary>
+    public IReadOnlyList<MessageDeliveryExpiryBinding> DeliveryExpiryBindings
+    {
+        get;
+    }
+
+    /// <summary>Gets the explicit finite maintenance settings, when selected.</summary>
+    public MessageDeliveryExpiryMaintenance? DeliveryExpiryMaintenance
     {
         get;
     }

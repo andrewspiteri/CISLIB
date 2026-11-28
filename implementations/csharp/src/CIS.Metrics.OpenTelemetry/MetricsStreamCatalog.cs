@@ -100,6 +100,13 @@ internal sealed class MetricsStreamCatalog
                 MessagingModule("cis.messaging.dispositions", MetricKind.Counter, MetricUnit.Count, ["disposition", "subscription"], 48);
                 MessagingModule("cis.messaging.outbox.pending", MetricKind.ObservableGauge, MetricUnit.Count, ["store"], 16);
                 MessagingModule("cis.messaging.outbox.oldest.age", MetricKind.ObservableGauge, MetricUnit.Seconds, ["store"], 16);
+                if (settings.CollectMessagingExpiry)
+                {
+                    MessagingModule("cis.messaging.expiry.transitions", MetricKind.Counter, MetricUnit.Count, ["action", "store"], 48);
+                    MessagingModule("cis.messaging.expiry.pending", MetricKind.ObservableGauge, MetricUnit.Count, ["phase", "store"], 48);
+                    MessagingModule("cis.messaging.expiry.oldest.age", MetricKind.ObservableGauge, MetricUnit.Seconds, ["phase", "store"], 48);
+                    MessagingModule("cis.messaging.expiry.maintenance.age", MetricKind.ObservableGauge, MetricUnit.Seconds, ["store"], 16);
+                }
             }
             if (settings.CollectSecurity)
             {

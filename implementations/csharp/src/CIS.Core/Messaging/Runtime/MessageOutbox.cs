@@ -34,6 +34,8 @@ internal sealed class MessageOutbox : IMessageOutbox
         ArgumentNullException.ThrowIfNull(resources);
         ArgumentNullException.ThrowIfNull(identity);
         snapshot.Validate();
+        _ = snapshot.ValidateDeliveryExpiryStore(store, identity);
+
         this.snapshot = snapshot;
         this.store = store;
         this.resources = resources;
@@ -42,7 +44,10 @@ internal sealed class MessageOutbox : IMessageOutbox
         DatabaseName = snapshot.Stores.Single(item => item.Alias == snapshot.Settings.StoreAlias).DatabaseName;
     }
 
-    internal string DatabaseName { get; }
+    internal string DatabaseName
+    {
+        get;
+    }
     internal IMessageRequestCoordinator? Requests => Volatile.Read(ref requests);
 
     internal void BindRequests(IMessageRequestCoordinator coordinator)
@@ -127,6 +132,11 @@ internal sealed class MessageOutbox : IMessageOutbox
             var envelope = new MessageEnvelope(Guid.NewGuid(), kind, route.Contract, identity.Application, identity.Environment,
                 clock.GetUtcNow(), payload, requestAttemptId, replyRoute, null, options.Operation, options.CorrelationId, options.CausationId,
                 options.Headers, validatedPayload: false);
+            if (snapshot.GetDeliveryExpiryBinding(routeAlias) is not null)
+            {
+                MessageDeliveryExpiryBinding.ValidateHeaders(envelope.Headers);
+            }
+
             EncodedMessage message = MessageWire.Encode(envelope, snapshot.Settings.Limits);
             var record = new MessageOutgoingRecord(Guid.NewGuid(), identity.Application, identity.Environment,
                 new(routeAlias), message);
@@ -161,6 +171,12 @@ internal sealed class MessageOutbox : IMessageOutbox
             {
                 throw new InvalidOperationException("The store returned a receipt for different immutable staged responsibility.");
             }
+            MessageDeliveryExpiryBinding? binding = snapshot.GetDeliveryExpiryBinding(prepared.Record.Destination.RouteAlias);
+            if (binding is null ? receipt.DeliveryExpiry is not null : receipt.DeliveryExpiry?.Matches(binding) != true)
+            {
+                throw new InvalidOperationException("The store did not stage the exact selected source-expiry policy.");
+            }
+
             return receipt;
         }
         catch

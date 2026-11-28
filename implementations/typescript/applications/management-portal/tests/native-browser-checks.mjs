@@ -9,7 +9,8 @@ import { capturePortalContext, portalContextHeader, portalContextKey } from "../
 
 export async function verifyBrowser({ origin, directory, applicationA, applicationB, registrationA, operatorAContext, operatorBContext, lookupOperatorContext, rollout, adoptionObservations, r08 = false, reviewCorrections = false, versionWorkflow = false, instanceStatus = false, firstVersion = false,
   newSaveRecovery = false, releaseConflict = false, configurationDeploy, configurationBoundary, instanceStatusBoundaries,
-  configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext, ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate, capabilityCatalog, schedulerEditor, schedulerHistory, schedulerCalendar }) {
+  configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext,
+  ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate, capabilityCatalog, schedulerEditor, schedulerHistory, schedulerCalendar, reportPhase }) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
   const evidence = join(root, schedulerCalendar != null ? ".artifacts/management-portal/CIS-0030/WORK-211" : schedulerEditor != null ? ".artifacts/management-portal/CIS-0030/WORK-165"
     : schedulerHistory != null ? ".artifacts/management-portal/CIS-0030/WORK-166" : capabilityCatalog != null ? ".artifacts/management-portal/CIS-0030/WORK-175"
@@ -20,6 +21,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
   await mkdir(evidence, { recursive: true });
   // The version scenario also proves native window resizing; its existing
   // browser owner is headed rather than adding another browser or harness.
+  reportPhase?.("desktop-launch");
   const browser = await chromium.launch({ channel: "msedge", headless: !versionWorkflow && sessionTabsContexts === undefined });
   const contexts = [];
   const cases = [];
@@ -28,6 +30,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
   const metadataConflictKeys = [];
   let original;
   let stage = "launch";
+  function markStage(next) { stage = next; reportPhase?.("desktop-" + next); }
   let activePage;
   async function context(api, nativeViewport = false) {
     const result = await browser.newContext({ storageState: await api.storageState(), viewport: nativeViewport ? null : { width: 1600, height: 1000 },
@@ -40,7 +43,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
   async function screenshot(page, name) { await page.screenshot({ path: join(evidence, name + ".png"), fullPage: true }); }
   try {
     if (schedulerEditor != null || schedulerHistory != null || schedulerCalendar != null) {
-      stage = schedulerCalendar != null ? "weekly-calendar-scheduled-task" : schedulerEditor != null ? "whole-scheduled-task-editor" : "scoped-scheduler-history";
+      markStage(schedulerCalendar != null ? "weekly-calendar-scheduled-task" : schedulerEditor != null ? "whole-scheduled-task-editor" : "scoped-scheduler-history");
       const a = await context(operatorAContext), b = await context(operatorBContext);
       const page = await a.newPage(), pageB = await b.newPage();
       activePage = page;
@@ -58,7 +61,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       return { cases, metadataAppliedKeys, metadataConflictKeys, [proofName]: proof };
     }
     if (capabilityCatalog != null) {
-      stage = "trusted-application-catalog";
+      markStage("trusted-application-catalog");
       const a = await context(operatorAContext);
       const page = await a.newPage();
       activePage = page;
@@ -69,7 +72,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       return { cases, metadataAppliedKeys, metadataConflictKeys, capabilityCatalog: proof };
     }
     if (ruleEngineSchemaUpdate != null) {
-      stage = "rule-engine-schema-update";
+      markStage("rule-engine-schema-update");
       const a = await context(operatorAContext);
       const page = await a.newPage();
       activePage = page;
@@ -80,18 +83,18 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       return { cases, metadataAppliedKeys, metadataConflictKeys, ruleEngineSchemaUpdate: proof };
     }
     if (ruleEngineWorkflow != null) {
-      stage = "rule-engine-workflow";
+      markStage("rule-engine-workflow");
       const a = await context(operatorAContext), b = await context(operatorBContext);
       const page = await a.newPage(), pageB = await b.newPage();
       activePage = page;
       const { verifyRuleEngineWorkflow } = await import("./native-rule-engine-checks.mjs");
-      const proof = await verifyRuleEngineWorkflow({ page, pageB, origin, applicationA, applicationB, workflow: ruleEngineWorkflow, screenshot, cases });
+      const proof = await verifyRuleEngineWorkflow({ page, pageB, origin, applicationA, applicationB, workflow: ruleEngineWorkflow, screenshot, cases, reportPhase });
       let inspectionProof;
       if (ruleEngineInspection != null) {
-        stage = "rule-engine-inspection";
+        markStage("rule-engine-inspection");
         const { verifyRuleEngineInspection } = await import("./native-rule-engine-inspection-checks.mjs");
         inspectionProof = await verifyRuleEngineInspection({ page, pageB, origin, applicationA, applicationB,
-          workflow: ruleEngineWorkflow, inspection: ruleEngineInspection, screenshot, cases });
+          workflow: ruleEngineWorkflow, inspection: ruleEngineInspection, screenshot, cases, reportPhase });
       }
       assert.deepEqual(errors, []);
       await writeFile(join(evidence, "browser-evidence.json"), JSON.stringify({ passed: true, cases,
@@ -100,7 +103,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
         ...(inspectionProof === undefined ? {} : { ruleEngineInspection: inspectionProof }) };
     }
     if (configurationMenus != null || sessionTabsContexts !== undefined || editorRefresh != null) {
-      stage = configurationMenus != null ? "configuration-menus" : editorRefresh != null ? "configuration-editor-refresh" : "session-tabs";
+      markStage(configurationMenus != null ? "configuration-menus" : editorRefresh != null ? "configuration-editor-refresh" : "session-tabs");
       const a = await context(sessionTabsContexts?.initial ?? operatorAContext);
       const page = await a.newPage();
       activePage = page;
@@ -124,7 +127,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       return { cases, metadataAppliedKeys, metadataConflictKeys, [proofName]: proof };
     }
     if (configurationBoundary != null || instanceStatusBoundaries != null) {
-      stage = configurationBoundary != null ? "configuration-boundary" : "instance-status-boundaries";
+      markStage(configurationBoundary != null ? "configuration-boundary" : "instance-status-boundaries");
       const a = await context(operatorAContext);
       const page = await a.newPage();
       activePage = page;
@@ -146,7 +149,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       return { cases, metadataAppliedKeys, metadataConflictKeys, [proofName]: proof };
     }
     if (newSaveRecovery || releaseConflict || configurationDeploy !== null && configurationDeploy !== undefined) {
-      stage = newSaveRecovery ? "configuration-save-recovery" : releaseConflict ? "configuration-release-conflict" : "configuration-deployment";
+      markStage(newSaveRecovery ? "configuration-save-recovery" : releaseConflict ? "configuration-release-conflict" : "configuration-deployment");
       const a = await context(operatorAContext);
       const page = await a.newPage();
       activePage = page;
@@ -166,7 +169,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       return { cases, metadataAppliedKeys, metadataConflictKeys, [proofName]: proof };
     }
     if (firstVersion) {
-      stage = "configuration-first-version";
+      markStage("configuration-first-version");
       const a = await context(operatorAContext);
       const page = await a.newPage();
       activePage = page;
@@ -177,7 +180,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       return { cases, metadataAppliedKeys, metadataConflictKeys, firstVersion: proof };
     }
     if (instanceStatus) {
-      stage = "configuration-instance-status";
+      markStage("configuration-instance-status");
       const a = await context(operatorAContext);
       const page = await a.newPage();
       activePage = page;
@@ -190,7 +193,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       return { cases, metadataAppliedKeys, metadataConflictKeys, instanceStatus: proof };
     }
     if (versionWorkflow) {
-      stage = "configuration-version-workflow";
+      markStage("configuration-version-workflow");
       const a = await context(operatorAContext, true);
       const page = await a.newPage();
       activePage = page;
@@ -202,7 +205,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       await writeFile(join(evidence, "browser-evidence.json"), JSON.stringify({ passed: true, cases, versionWorkflow: true, windowGeometry: proof.windowGeometry }, null, 2));
       return { cases, metadataAppliedKeys, metadataConflictKeys, versionWorkflow: proof };
     }
-    stage = "applications-filtering";
+    markStage("applications-filtering");
     const a = await context(operatorAContext);
     const page = await a.newPage();
     activePage = page;
@@ -226,7 +229,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
     await page.getByLabel("Environment", { exact: true }).selectOption("Development");
     await page.getByRole("button", { name: "Apply filters" }).click();
     await page.getByRole("link", { name: "managed-a", exact: true }).click();
-    stage = "instances-and-panel-keyboard";
+    markStage("instances-and-panel-keyboard");
     await expect(page.getByRole("tab", { name: "Instances", exact: true })).toHaveAttribute("aria-selected", "true");
     const instance = page.getByRole("button", { name: "seed-a", exact: true });
     await expect(instance).toBeVisible();
@@ -293,7 +296,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
     await expect(instance).toBeFocused();
     cases.push("native-filter-environment-empty", "native-per-registration-versions", "keyboard-panel-escape-focus-return");
 
-    stage = "configuration-and-capabilities";
+    markStage("configuration-and-capabilities");
     await page.getByRole("tab", { name: "Configuration", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Configurations", exact: true })).toBeVisible();
     const configuration = page.getByRole("button", { name: "shared.settings", exact: true });
@@ -341,7 +344,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
     await instance.click();
     await panel.getByRole("link", { name: "Instance-reported job inventory", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Instance-reported job inventory", exact: true })).toBeVisible();
-    stage = "jobs-panel-and-full-details";
+    markStage("jobs-panel-and-full-details");
     const job = page.getByRole("button", { name: "Customer dormancy", exact: true });
     await expect(job).toBeVisible();
     await expect(page.getByRole("row").filter({ has: job })).toContainText("partition-eu");
@@ -390,7 +393,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
     await expect(page.getByRole("button", { name: "New Scheduled Task", exact: true })).toBeDisabled();
     cases.push("native-metadata-only-configuration", "native-feature-catalog-unavailable-and-collapsed-api-diagnostics", "native-exact-instance-whole-inventory-and-original-report-navigation", "native-reported-local-configuration", "legacy-diagnostic-bookmarks-without-fabricated-task-event-editors", "scheduled-tasks-application-entry-keeps-unselected-backend-explicit");
 
-    stage = "independent-browser-session-target-isolation";
+    markStage("independent-browser-session-target-isolation");
     const b = await context(operatorBContext);
     const pageB = await b.newPage();
     activePage = pageB;
@@ -404,7 +407,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
     cases.push("actual-independent-browser-session-target-isolation");
 
     // Controlled browser responses: exercise races and UI recovery without a production mock mode.
-    stage = "controlled-delayed-old-tab-response";
+    markStage("controlled-delayed-old-tab-response");
     const controlledApplication = await protectedReply(page, origin + `/api/portal/applications/${applicationA}`);
     const controlledContext = controlledApplication.context;
     await page.goto(origin + `/applications/${applicationA}`);
@@ -447,7 +450,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
     await expect(page.getByText("late-stale-record")).toHaveCount(0);
     cases.push("controlled-delayed-old-tab-response-discarded");
 
-    stage = "controlled-cross-hook-session-retirement";
+    markStage("controlled-cross-hook-session-retirement");
     const currentApplication = await protectedReply(page, origin + `/api/portal/applications/${applicationA}`);
     await page.getByRole("tab", { name: "Instances", exact: true }).click();
     await expect(instance).toBeVisible();
@@ -510,7 +513,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
     await screenshot(page, "child-session-expired");
     await page.unrouteAll({ behavior: "wait" });
 
-    stage = "controlled-paging-filter-restart";
+    markStage("controlled-paging-filter-restart");
     // The preceding 401 was controlled; reacquire the still-valid native context before this full-page test restart.
     const pagingContext = (await protectedReply(page, origin + "/api/portal/applications")).context;
     const cursor = "controlled-next-page";
@@ -539,28 +542,28 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
     assert.ok(requestedPages.some(value => value.query === "page" && value.cursor === cursor));
     cases.push("controlled-bounded-next-previous-filter-restart");
     await page.unrouteAll({ behavior: "wait" });
-    stage = "metadata-editor-review-and-original-recovery";
+    markStage("metadata-editor-review-and-original-recovery");
     activePage = page;
     const metadata = await verifyMetadataEditor({ page, pageB, origin, applicationA, applicationB, screenshot, cases });
     metadataAppliedKeys.push(...metadata.appliedKeys); metadataConflictKeys.push(...metadata.conflictKeys);
     let configurationProof, rolloutProof, r08Proof, configurationRepairs;
     if (reviewCorrections) {
-      stage = "configuration-review-corrections";
+      markStage("configuration-review-corrections");
       const { verifyConfigurationRepairsBrowser } = await import("./native-configuration-repairs-checks.mjs");
       configurationRepairs = await verifyConfigurationRepairsBrowser({ page, pageB, origin, applicationA, applicationB, screenshot, cases });
     } else if (r08) {
-      stage = "r08-readable-creation-publication-assignment";
+      markStage("r08-readable-creation-publication-assignment");
       const { verifyR08Browser } = await import("./native-r08-checks.mjs");
       r08Proof = await verifyR08Browser({ page, pageB, origin, applicationA, applicationB, screenshot, cases });
     } else if (rollout === null || rollout === undefined) {
-      stage = "configuration-authoring-and-original-recovery";
+      markStage("configuration-authoring-and-original-recovery");
       const { verifyConfigurationBrowser } = await import("./native-configuration-checks.mjs");
       configurationProof = await verifyConfigurationBrowser({ page, pageB, origin, applicationA, applicationB, screenshot, cases });
     } else {
-      stage = "assignment-map-and-original-recovery";
+      markStage("assignment-map-and-original-recovery");
       const { verifyRolloutBrowser, verifyAdoptionBrowser } = await import("./native-rollout-checks.mjs");
       rolloutProof = await verifyRolloutBrowser({ page, pageB, origin, applicationA, applicationB, rollout, screenshot, cases });
-      stage = "configuration-adoption-observations";
+      markStage("configuration-adoption-observations");
       const lookupBrowser = await context(lookupOperatorContext), lookupPage = await lookupBrowser.newPage();
       activePage = lookupPage;
       await verifyAdoptionBrowser({ page, lookupPage, origin, applicationA, adoptionObservations, screenshot, cases });
@@ -573,6 +576,8 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
     original = error;
     let failureScreenshotSaved = false;
     if (activePage !== undefined) {
+      try { reportPhase?.("desktop-failure-screenshot"); }
+      catch (diagnostic) { original = new AggregateError([error, diagnostic], "Desktop failure diagnostics did not fully settle."); }
       try { await screenshot(activePage, "failure-" + stage); failureScreenshotSaved = true; }
       catch { /* The original assertion and all native cleanup remain required. */ }
     }
@@ -616,12 +621,17 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
         jobOptions: Number.isInteger(error.schedulerSelection.jobOptions) ? error.schedulerSelection.jobOptions : null
       } }),
       errorKind: error instanceof Error && ["Error", "TimeoutError", "AssertionError"].includes(error.name) ? error.name : "Other", failureScreenshotSaved }, null, 2));
-    throw error;
+    throw original;
   }
   finally {
     const cleanupErrors = [];
+    try { reportPhase?.("desktop-context-cleanup"); } catch (error) { cleanupErrors.push(error); }
     for (const context of contexts) { try { await context.close(); } catch (error) { cleanupErrors.push(error); } }
+    try { reportPhase?.("desktop-browser-cleanup"); } catch (error) { cleanupErrors.push(error); }
     try { await browser.close(); } catch (error) { cleanupErrors.push(error); }
+    if (cleanupErrors.length === 0) {
+      try { reportPhase?.("desktop-cleanup-complete"); } catch (error) { cleanupErrors.push(error); }
+    }
     if (cleanupErrors.length > 0) { throw new AggregateError(original === undefined ? cleanupErrors : [original, ...cleanupErrors], "Desktop fixture cleanup did not fully settle."); }
   }
 }

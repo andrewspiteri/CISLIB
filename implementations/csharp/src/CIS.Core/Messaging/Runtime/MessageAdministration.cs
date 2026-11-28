@@ -17,10 +17,13 @@ internal sealed class MessageAdministration : IMessageAdministration
     private readonly Func<bool>? accepting;
     private readonly Action? wake;
     private readonly string database;
+    private readonly MessagingInstrumentation? instrumentation;
+    private readonly TimeProvider clock;
 
     internal MessageAdministration(MessagingSnapshot snapshot, IMessagingStore store, ILocalTransactionFactory transactions,
         LocalApplicationIdentity identity, ICapabilityAuthorizer authorizer, ICallerContextAccessor callers,
-        ISecurityAuditSink audit, MessagingResourceBudget resources, Action? wake = null, Func<bool>? accepting = null)
+        ISecurityAuditSink audit, MessagingResourceBudget resources, Action? wake = null, Func<bool>? accepting = null,
+        MessagingInstrumentation? instrumentation = null, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(store);
@@ -41,6 +44,8 @@ internal sealed class MessageAdministration : IMessageAdministration
         this.resources = resources;
         this.accepting = accepting;
         this.wake = wake;
+        this.instrumentation = instrumentation;
+        clock = timeProvider ?? TimeProvider.System;
         database = snapshot.Stores.Single(item => item.Alias == snapshot.Settings.StoreAlias).DatabaseName;
     }
 
@@ -75,7 +80,10 @@ internal sealed class MessageAdministration : IMessageAdministration
         (InspectionPage page, TransactionCompletion completion) = await RunAsync(async (context, token) =>
         {
             IReadOnlyList<MessageInspectionRecord> records = await store.InspectAsync(context,
-                new(identity.Application, identity.Environment, query.MaximumRecords, key, query.RouteAlias, query.AfterRecordId), token).ConfigureAwait(false)
+                new(identity.Application, identity.Environment, query.MaximumRecords, key, query.RouteAlias, query.AfterRecordId)
+                {
+                    StoreAlias = snapshot.Settings.StoreAlias
+                }, token).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The store returned no inspection page.");
             if (records.Count > query.MaximumRecords)
             {
@@ -84,9 +92,25 @@ internal sealed class MessageAdministration : IMessageAdministration
             MessageProcessingRecord? processing = key is null ? null : await store.ReadProcessingAsync(context, key, token).ConfigureAwait(false);
             MessageProcessingInspection? safe = processing is null ? null : new(processing.Version, processing.Disposition,
                 processing.DeliveryOrdinal, processing.Generation, processing.HasPayload);
-            return new InspectionPage(Array.AsReadOnly(records.ToArray()), safe);
+            MessageExpiryBacklogObservation? expiry = null;
+            if (snapshot.Settings.DeliveryExpiryMaintenance is { } maintenance)
+            {
+                MessageStoreObservation observation = await store.ObserveAsync(context,
+                    new(identity.Application, identity.Environment, maintenance.MaximumRecords)
+                    {
+                        StoreAlias = snapshot.Settings.StoreAlias
+                    }, token).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The store returned no finite delivery expiry observation.");
+                expiry = observation.DeliveryExpiry;
+            }
+
+            return new InspectionPage(Array.AsReadOnly(records.ToArray()), safe, expiry);
         }, cancellationToken).ConfigureAwait(false);
-        return new(authorization, page.Records, page.Processing, completion);
+        instrumentation?.ObserveExpiry(page.Expiry);
+        return new(authorization, page.Records, page.Processing, completion)
+        {
+            DeliveryExpiryBacklog = page.Expiry
+        };
     }
 
     public async Task<MessageAdminRedriveResult> RedriveAsync(MessageRedriveCommand command, CancellationToken cancellationToken = default)
@@ -164,6 +188,11 @@ internal sealed class MessageAdministration : IMessageAdministration
             return new(authorization);
         }
         CallerContext caller = callers.Current ?? throw new InvalidOperationException("Administrative work requires an established current caller.");
+        var maintenance = snapshot.Settings.DeliveryExpiryMaintenance;
+        int maximum = Math.Min(maximumRecords, maintenance?.MaximumRecords ?? maximumRecords);
+        using CancellationTokenSource? timeout = maintenance is null ? null : new(maintenance.Timeout, clock);
+        using CancellationTokenSource? deadline = timeout is null ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         MessageMaintenanceCounts? candidate = null;
         TransactionCompletion? completion = null;
         ExceptionDispatchInfo? primary = null;
@@ -172,15 +201,14 @@ internal sealed class MessageAdministration : IMessageAdministration
             await RunAsync(async (context, token) =>
             {
                 MessageMaintenanceCounts counts = await store.MaintainAsync(context,
-                    new(identity.Application, identity.Environment, snapshot.Settings.Retention, maximumRecords), token).ConfigureAwait(false)
+                    new(identity.Application, identity.Environment, snapshot.Settings.Retention, maximum)
+                    {
+                        StoreAlias = snapshot.Settings.StoreAlias
+                    }, token).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("The store returned no maintenance counts.");
-                if (counts.PayloadsCleared < 0 || counts.ProcessingDeleted < 0 || counts.TerminalDeleted < 0
-                    || (long)counts.PayloadsCleared + counts.ProcessingDeleted + counts.TerminalDeleted > maximumRecords)
-                {
-                    throw new InvalidOperationException("The store returned invalid bounded maintenance counts.");
-                }
+                ValidateMaintenanceCounts(counts, maximum);
                 return counts;
-            }, cancellationToken, (value, fact) =>
+            }, deadline?.Token ?? cancellationToken, (value, fact) =>
             {
                 candidate = value;
                 completion = fact;
@@ -190,10 +218,30 @@ internal sealed class MessageAdministration : IMessageAdministration
         {
             primary = ExceptionDispatchInfo.Capture(error);
         }
+        if (maintenance is not null)
+        {
+            instrumentation?.ExpiryMaintenanceSettled(candidate, completion);
+        }
+
         await AuditAsync(new(caller, snapshot.Settings.MaintenanceCapabilities, target,
             completion?.Outcome == TransactionOutcome.Committed ? SecurityOperationOutcome.Completed : SecurityOperationOutcome.Failed,
             completion?.Outcome == TransactionOutcome.Committed ? "messaging.maintenance.completed" : "messaging.maintenance.unconfirmed"), primary, cancellationToken).ConfigureAwait(false);
         return new(authorization, candidate, completion);
+    }
+
+    private static void ValidateMaintenanceCounts(MessageMaintenanceCounts counts, int maximum)
+    {
+        MessageExpiryMaintenanceCounts? expiry = counts.DeliveryExpiry;
+        int affected = expiry?.AffectedRecords ?? 0;
+        if (counts.PayloadsCleared < 0 || counts.ProcessingDeleted < 0 || counts.TerminalDeleted < 0 || affected < 0
+            || (long)counts.PayloadsCleared + counts.ProcessingDeleted + counts.TerminalDeleted + affected > maximum
+            || (expiry is not null && (expiry.ResponsibilitiesExpired < 0 || expiry.ResponsibilitiesExpired > affected
+                || expiry.PayloadsCleared < 0 || expiry.PayloadsCleared > affected
+                || expiry.MetadataDeleted < 0 || expiry.MetadataDeleted > affected
+                || expiry.IncompatibleReferences < 0 || (long)affected + expiry.IncompatibleReferences > maximum)))
+        {
+            throw new InvalidOperationException("The store returned invalid bounded maintenance counts.");
+        }
     }
 
     private async Task<MessageAdministrationDisposition> AuthorizeAsync(IReadOnlyList<string> capabilities, CapabilityTarget target, CancellationToken token)
@@ -286,5 +334,6 @@ internal sealed class MessageAdministration : IMessageAdministration
         }
     }
 
-    private sealed record InspectionPage(IReadOnlyList<MessageInspectionRecord> Records, MessageProcessingInspection? Processing);
+    private sealed record InspectionPage(IReadOnlyList<MessageInspectionRecord> Records, MessageProcessingInspection? Processing,
+        MessageExpiryBacklogObservation? Expiry);
 }

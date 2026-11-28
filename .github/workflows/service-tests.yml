@@ -12,8 +12,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  service-tests:
-    name: PostgreSQL and RabbitMQ integration
+  selected-services:
+    name: Selected services (${{ matrix.lane }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: services
+            filter: "(TestCategory=RequiresDocker|TestCategory=RequiresNode)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress&TestCategory!=RequiresNode"
+          - lane: node
+            filter: "(TestCategory=RequiresDocker|TestCategory=RequiresNode)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress&TestCategory=RequiresNode"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -87,6 +95,7 @@ jobs:
           npm_cli="$RUNNER_TEMP/cislib-npm/node_modules/npm/bin/npm-cli.js"
           node "$npm_cli" run build --workspace @cislib/management-portal
           test -s applications/management-portal/.next/BUILD_ID
+          node --test --test-concurrency=1 applications/management-portal/tests/next-response-drain.test.mjs
 
       - name: Install pinned SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -128,12 +137,14 @@ jobs:
 
       - name: Run and verify selected services
         timeout-minutes: 22
+        env:
+          TEST_FILTER: ${{ matrix.filter }}
         run: |
           set -euo pipefail
           results="$RUNNER_TEMP/cislib-service-results"
           mkdir -p "$results"
           set +e
-          xvfb-run --auto-servernum --server-args='-screen 0 1920x1200x24 -nolisten tcp' dotnet test tests/CIS.Core.IntegrationTests/CIS.Core.IntegrationTests.csproj -c Release --no-build --no-restore --settings tests/CIS.Core.IntegrationTests/service-tests.runsettings --filter "(TestCategory=RequiresDocker|TestCategory=RequiresNode)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress" --logger "trx;LogFileName=service-tests.trx" --results-directory "$results"
+          xvfb-run --auto-servernum --server-args='-screen 0 1920x1200x24 -nolisten tcp' dotnet test tests/CIS.Core.IntegrationTests/CIS.Core.IntegrationTests.csproj -c Release --no-build --no-restore --settings tests/CIS.Core.IntegrationTests/service-tests.runsettings --filter "$TEST_FILTER" --logger "trx;LogFileName=service-tests.trx" --results-directory "$results"
           service_exit=$?
           set -e
           dotnet run --file eng/VerifyServiceTestReport.cs --artifacts-path "$RUNNER_TEMP/cislib-service-guard" -- "$results/service-tests.trx" "$service_exit"
@@ -142,8 +153,22 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cislib-service-tests
-          path: ${{ runner.temp }}/cislib-service-results/service-tests.trx
+          name: cislib-service-tests-${{ matrix.lane }}
+          path: |
+            ${{ runner.temp }}/cislib-service-results/service-tests.trx
+            ${{ github.workspace }}/.artifacts/management-portal/**/phase.json
           retention-days: 7
           if-no-files-found: ignore
-          include-hidden-files: false
+          include-hidden-files: true
+
+  service-tests:
+    name: PostgreSQL and RabbitMQ integration
+    if: ${{ always() }}
+    needs: selected-services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Require every selected service lane
+        env:
+          LANES_RESULT: ${{ needs.selected-services.result }}
+        run: test "$LANES_RESULT" = success

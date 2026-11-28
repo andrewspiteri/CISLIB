@@ -54,6 +54,8 @@ const issuer = `${input.authority}/${input.tenant}/v2.0`;
 const codes = new Map();
 const issuedTokens = [];
 const issuerSockets = new Set();
+const phaseClockStarted = performance.now();
+let phaseStarted = phaseClockStarted;
 let phase = "preparation";
 let host;
 let hostExit;
@@ -81,6 +83,7 @@ const closedApiContexts = new Set();
 const cases = [];
 const failures = [];
 const phaseHistory = [];
+const phaseTimings = [];
 const observations = {};
 const metadataAppliedKeys = [];
 const metadataConflictKeys = [];
@@ -360,7 +363,8 @@ try {
         instanceStatus: input.instanceStatus === true, firstVersion: input.firstVersion === true,
         newSaveRecovery: input.newSaveRecovery === true, releaseConflict: input.releaseConflict === true,
         configurationDeploy: input.configurationDeploy, configurationBoundary, instanceStatusBoundaries,
-        configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext, ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate });
+        configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext,
+        ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate, reportPhase: recordPhase });
       if (ruleEngineWorkflow != null || ruleEngineSchemaUpdate != null || capabilityCatalog != null || schedulerScenario) { cases.push(...desktop.cases); }
       metadataAppliedKeys.push(...desktop.metadataAppliedKeys);
       metadataConflictKeys.push(...desktop.metadataConflictKeys);
@@ -664,7 +668,18 @@ async function verifyMetadata(a, b, idp, origin, contextA, contextB) {
   return { lookup, context: lookupContext };
 }
 
-function recordPhase(value) { phase = value; phaseHistory.push(value); if (phaseHistory.length > 32) { phaseHistory.shift(); } writePhase(); }
+function elapsedMilliseconds(started) {
+  const elapsed = performance.now() - started;
+  return Number.isFinite(elapsed) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(elapsed))) : 0;
+}
+function recordPhase(value) {
+  phase = value;
+  phaseStarted = performance.now();
+  phaseHistory.push(value);
+  phaseTimings.push({ phase: value, elapsedMs: elapsedMilliseconds(phaseClockStarted) });
+  if (phaseHistory.length > 32) { phaseHistory.shift(); phaseTimings.shift(); }
+  writePhase();
+}
 async function openIncompleteTlsProbe(origin) {
   const target = new URL(origin);
   assert.equal(target.protocol, "https:");
@@ -762,7 +777,8 @@ function observeHostShutdown() {
 }
 function writePhase() {
   // Only fixed phases/cases and allowlisted error kinds/local source coordinates are persisted, never input or raw errors/logs.
-  writeFileSync(join(evidenceDirectory, "phase.json"), JSON.stringify({ phase, phaseHistory, firstFailurePhase, cases, observations,
+  writeFileSync(join(evidenceDirectory, "phase.json"), JSON.stringify({ phase, phaseHistory, phaseTimings, elapsedMs: elapsedMilliseconds(phaseClockStarted),
+    phaseElapsedMs: elapsedMilliseconds(phaseStarted), firstFailurePhase, cases, observations,
     failureCount: failures.length, failureDetails: failures.slice(0, 8).map(fixtureFailure), hostSpawned: host !== undefined, hostReady, hostExited, hostStdoutClosed, hostStderrClosed,
     hostDisconnected, hostNativeJoined, hostClosed, hostStopped }, null, 2));
 }
