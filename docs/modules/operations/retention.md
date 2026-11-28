@@ -32,6 +32,12 @@ the application's real duplicate look-back, rather than treating it as a cache
 TTL. Unsupported decoding does not trigger deletion: only explicit authorized
 maintenance and persisted protection eligibility can remove a row.
 
+Lifecycle-aware PostgreSQL adds independent preservation of the exact
+incarnation. Active protections and closed protections awaiting an anchor
+preserve full evidence. Once anchored, their elapsed-time tails extend the
+applicable base horizons. The ordinary base deadline remains persisted.
+See [lifecycle-aware retention](lifecycle-retention.md).
+
 ## One privileged bounded batch
 
 `IOperationRetentionMaintenance` is a separate mockable public port. Select its
@@ -84,13 +90,22 @@ validates the returned database/isolation before native access. The caller passe
 no active write context. The service performs one batch and actually commits or
 settles/disposes only that owned transaction.
 
-The bound is1..256 rows, initially256. One SQL statement locks eligible finalized
+With the v1 journal, the bound is 1–256 rows, initially 256. One SQL statement locks eligible finalized
 rows in ordinal key order with `FOR UPDATE SKIP LOCKED`. It clears expired
 payload/error fields or removes whole rows whose persisted protection period
 permits it. It fetches only two counts, no result payloads. Locked or incomplete
 rows remain protected. SKIP LOCKED belongs only to maintenance, never claim or
 result lookup. There is no internal batching loop, timer, polling interval,
 Heartbeat registration, background worker or automatic retry.
+
+With the v2 journal, the same bound applies to the candidate keys selected
+before row locking. A locked, retained or incompatible key can advance the
+bound without a mutation. The traversal counts and `Continuation` describe
+that window. Pass the continuation to the next `OperationMaintenanceRequest`
+for the same resolved owner and operation. At the end, start from the
+beginning to revisit skipped keys. Cleanup rechecks the current membership
+and effective horizons after obtaining the row lock. It never records release
+anchors.
 
 Denied and Disabled disclose no candidate/confirmed counts or completion.
 Executed carries CandidatePayloadsCleared, CandidateRowsDeleted and the owned

@@ -14,6 +14,7 @@ application owns commit and data-source lifetime.
 - [Coordinator, identity and ownership](core.md)
 - [Production PostgreSQL journal and explicit installation](postgresql.md)
 - [Privileged retention maintenance and recovery](retention.md)
+- [Lifecycle-aware retention](lifecycle-retention.md)
 - [Bounded Logging and Metrics](observability.md)
 - [Compiling consumer and completion/recovery flow](example.md)
 - [Public CommonTesting substitutions and package evidence](testing.md)

@@ -43,6 +43,34 @@ public sealed record OperationIdentity
     }
 }
 
+/// <summary>The exact occupation of an operation identity. The reference alone grants no authority.</summary>
+public sealed record OperationReference
+{
+    /// <summary>Copies the complete identity and backend-assigned incarnation.</summary>
+    public OperationReference(OperationIdentity identity, Guid incarnationId)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        if (incarnationId == Guid.Empty)
+        {
+            throw new ArgumentException("An operation incarnation must be nonempty.", nameof(incarnationId));
+        }
+        Identity = identity;
+        IncarnationId = incarnationId;
+    }
+
+    /// <summary>Gets the complete exact operation identity.</summary>
+    public OperationIdentity Identity
+    {
+        get;
+    }
+
+    /// <summary>Gets the immutable incarnation for one occupation of that identity.</summary>
+    public Guid IncarnationId
+    {
+        get;
+    }
+}
+
 /// <summary>A stable cross-language contract identifier and positive version, never a CLR type name.</summary>
 public sealed record OperationContract
 {
