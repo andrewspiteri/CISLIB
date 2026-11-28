@@ -91,6 +91,14 @@ bounded evidence, including a sticky observed confirmation, without reopening
 or extending responsibility. An uncertain settlement commit remains separate
 from the observed native result. Expiry says nothing about subscriber completion.
 
+Fresh settlement uses the existing `DrainTimeout` budget independently of caller
+cancellation. If that owned budget expires, the publisher joins transaction
+cleanup, retains the actual broker result and the owner's published completion,
+and reports store unavailability while the hosted loop continues its bounded
+recovery polling. A known broker confirmation is not changed to Unknown or used
+as proof of a database commit. Unrelated cancellation, programming faults and
+unexpected owner-cleanup faults retain their normal failure behavior.
+
 ## Operate maintenance independently
 
 Run one authorized bounded maintenance invocation per scheduling decision.

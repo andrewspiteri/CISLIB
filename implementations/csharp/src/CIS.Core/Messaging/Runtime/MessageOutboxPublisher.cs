@@ -29,7 +29,7 @@ internal sealed record MessagePublicationAttempt(Guid RecordId, bool Published, 
     {
         get; init;
     }
-    internal DbException? SettlementFault
+    internal Exception? SettlementFault
     {
         get; init;
     }
@@ -470,18 +470,27 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         ILocalTransaction? opened = null;
         MessagePublicationOutcomeResult? prepared = null;
         TransactionCompletion? completion;
-        DbException? fault = null;
+        Exception? fault = null;
         try
         {
-            completion = await UseAsync(async owner =>
+            completion = await UseAsync<TransactionCompletion?>(async owner =>
             {
                 opened = owner;
-                TimeSpan delay = result?.Failure == MessagePublicationFailure.Transient
-                    ? Backoff(admission.Reservation.AttemptCount) : TimeSpan.Zero;
-                prepared = await finiteStore!.RecordPublicationOutcomeAsync(owner.Context, new(admission, result, delay, notInvoked),
-                    cleanup.Token).ConfigureAwait(false)
-                    ?? throw new InvalidOperationException("The store returned no finite publication settlement.");
-                return await owner.CommitAsync(cleanup.Token).ConfigureAwait(false);
+                try
+                {
+                    TimeSpan delay = result?.Failure == MessagePublicationFailure.Transient
+                        ? Backoff(admission.Reservation.AttemptCount) : TimeSpan.Zero;
+                    prepared = await finiteStore!.RecordPublicationOutcomeAsync(owner.Context, new(admission, result, delay, notInvoked),
+                        cleanup.Token).ConfigureAwait(false)
+                        ?? throw new InvalidOperationException("The store returned no finite publication settlement.");
+                    return await owner.CommitAsync(cleanup.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException error) when (cleanup.IsCancellationRequested)
+                {
+                    // Recover the owned deadline before disposal so an unexpected cleanup fault still propagates.
+                    fault = error;
+                    return null;
+                }
             }, cleanup.Token).ConfigureAwait(false);
         }
         catch (DbException error) when (error.IsTransient)
@@ -490,6 +499,14 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
             fault = error;
             completion = opened?.Completion;
         }
+        catch (OperationCanceledException error) when (opened is null && cleanup.IsCancellationRequested)
+        {
+            fault = error;
+            completion = null;
+        }
+
+        // Disposal may be the operation that publishes the owner's actual completion.
+        completion = opened?.Completion ?? completion;
 
         bool updated = prepared?.Scheduling == MessagePublicationSchedulingDisposition.Updated;
         return new(admission.Reservation.RecordId, result is not null, false,

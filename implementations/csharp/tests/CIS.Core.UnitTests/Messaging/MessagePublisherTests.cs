@@ -7,7 +7,7 @@ namespace CIS.Tests.UnitTests.Messaging;
 
 [TestClass]
 [DoNotParallelize]
-public sealed class MessagePublisherTests
+public sealed partial class MessagePublisherTests
 {
     [TestMethod]
     [DataRow(TransactionOutcome.Unknown)]
