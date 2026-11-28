@@ -22,7 +22,8 @@ internal sealed class PostgresMessageFixture : IAsyncDisposable
     private IDisposable? serviceLease;
 
     private PostgresMessageFixture(string connectionString, string schema, NpgsqlDataSource source, IDisposable serviceLease,
-        MessageRetentionPolicy? retention, long? capacity)
+        MessageRetentionPolicy? retention, long? capacity, bool deliveryExpirySchema,
+        IReadOnlyList<MessageDeliveryExpiryBinding>? expiryBindings)
     {
         this.serviceLease = serviceLease;
         Schema = schema;
@@ -34,7 +35,9 @@ internal sealed class PostgresMessageFixture : IAsyncDisposable
         {
             Schema = Schema,
             Retention = Policy,
-            MaximumRetainedEnvelopeBytes = capacity
+            MaximumRetainedEnvelopeBytes = capacity,
+            SchemaVersion = deliveryExpirySchema ? PostgreSqlMessagingSchema.DeliveryExpiryVersion : PostgreSqlMessagingSchema.Version,
+            DeliveryExpiryBindings = expiryBindings ?? []
         });
         var services = new ServiceCollection();
         services.AddCisAdoNetDatabase("Messaging", _ => Boundary, new()
@@ -73,7 +76,8 @@ internal sealed class PostgresMessageFixture : IAsyncDisposable
     internal const string Application = "rm04-service";
     internal const string EnvironmentName = "test";
 
-    internal static async Task<PostgresMessageFixture> CreateAsync(MessageRetentionPolicy? retention = null, long? capacity = null)
+    internal static async Task<PostgresMessageFixture> CreateAsync(MessageRetentionPolicy? retention = null, long? capacity = null,
+        bool deliveryExpirySchema = false, IReadOnlyList<MessageDeliveryExpiryBinding>? expiryBindings = null)
     {
         OwnedPostgresService service = await IntegrationServices.GetPostgresAsync();
         IDisposable lease = service.AcquireClientLease();
@@ -84,10 +88,18 @@ internal sealed class PostgresMessageFixture : IAsyncDisposable
             string schema = "cis_rm04_" + Guid.NewGuid().ToString("N");
             var connectionOptions = new NpgsqlConnectionStringBuilder(service.CreateConnectionString(6)) { ApplicationName = schema };
             source = NpgsqlDataSource.Create(connectionOptions.ConnectionString);
-            fixture = new(connectionOptions.ConnectionString, schema, source, lease, retention, capacity);
+            fixture = new(connectionOptions.ConnectionString, schema, source, lease, retention, capacity, deliveryExpirySchema, expiryBindings);
             fixture.ownsSchema = true;
             await using ILocalTransaction install = await fixture.Factory.BeginAsync("Messaging");
-            await PostgreSqlMessagingSchema.InstallAsync(install.Context, fixture.Schema);
+            if (deliveryExpirySchema)
+            {
+                await PostgreSqlMessagingSchema.InstallDeliveryExpiryAsync(install.Context, fixture.Schema);
+            }
+            else
+            {
+                await PostgreSqlMessagingSchema.InstallAsync(install.Context, fixture.Schema);
+            }
+
             Assert.AreEqual(TransactionOutcome.Committed, (await install.CommitAsync()).Outcome);
             await fixture.SqlAsync($"CREATE TABLE {fixture.Table("business_record")} (message_id uuid NOT NULL, subscription text NOT NULL, value integer NOT NULL, native_xid xid8 NOT NULL DEFAULT pg_current_xact_id(), PRIMARY KEY(message_id,subscription))");
             await using NpgsqlConnection connection = await fixture.Source.OpenConnectionAsync();
@@ -187,6 +199,23 @@ internal sealed class PostgresMessageFixture : IAsyncDisposable
             await Task.Delay(10);
         }
         Assert.Fail("The competing native backend did not reach database uniqueness/row arbitration.");
+    }
+
+    internal async Task WaitForDatabaseTimeAsync(DateTimeOffset targetUtc)
+    {
+        await using NpgsqlConnection connection = await Source.OpenConnectionAsync();
+        await using var check = new NpgsqlCommand("SELECT clock_timestamp() >= @target", connection);
+        check.Parameters.AddWithValue("target", targetUtc);
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            if (await check.ExecuteScalarAsync() is true)
+            {
+                return;
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+        }
+        Assert.Fail("The real database clock did not reach the test boundary.");
     }
 
     internal async Task<long> CountAsync(string table)

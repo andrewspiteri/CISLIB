@@ -85,6 +85,12 @@ Fresh settlement uses an independent bounded cooperative cleanup token. Genuine
 programming faults are rethrown after best-effort Unknown settlement; failed
 settlement leaves the fenced row recoverable rather than replacing that fault.
 
+An explicitly selected ordinary event can have a single source delivery and
+payload cutoff. Its publisher uses the finite-aware store ports and checks a
+fresh committed admission after the body owner settles. See
+[delivery expiry](delivery-expiry.md) for exact responsibility, retention and
+native evidence semantics.
+
 ## Shared resource and shutdown ownership
 
 The module shares one process budget across runtime roots: default 32 admitted

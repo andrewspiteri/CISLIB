@@ -1,3 +1,5 @@
+using CIS.Security;
+
 namespace CIS.Messaging;
 
 /// <summary>One finite immutable registration snapshot; constructing or validating it performs no I/O.</summary>
@@ -66,6 +68,16 @@ public sealed class MessagingSnapshot
         }
         MessageStoreDefinition selected = Stores.SingleOrDefault(item => item.Alias == Settings.StoreAlias)
             ?? throw new InvalidOperationException("Register the selected messaging store before starting the runtime.");
+        foreach (MessageDeliveryExpiryBinding binding in Settings.DeliveryExpiryBindings)
+        {
+            MessageRouteDefinition? route = Routes.SingleOrDefault(item => item.Alias == binding.RouteAlias);
+            if (binding.StoreAlias != selected.Alias || route is not { AllowsFiniteDeliveryExpiry: true, Kind: MessageKind.Event }
+                || route.Contract != binding.Contract)
+            {
+                throw new InvalidOperationException("Finite source expiry requires the selected store and the exact eligible ordinary event registration.");
+            }
+        }
+
         foreach (MessageRouteDefinition route in Routes.Where(item => item.Kind == MessageKind.Command))
         {
             if (Subscriptions.Count(item => item.RouteAlias == route.Alias) > 1)
@@ -112,6 +124,31 @@ public sealed class MessagingSnapshot
         MessageText.Alias(alias, nameof(alias));
         return Requests.SingleOrDefault(item => item.Alias == alias)
             ?? throw new ArgumentException("The typed request is not registered.", nameof(alias));
+    }
+
+    internal MessageDeliveryExpiryBinding? GetDeliveryExpiryBinding(string routeAlias)
+        => Settings.DeliveryExpiryBindings.SingleOrDefault(binding => binding.RouteAlias == routeAlias);
+
+    internal IMessageDeliveryExpiryStore? ValidateDeliveryExpiryStore(IMessagingStore store, LocalApplicationIdentity identity)
+    {
+        if (store is not IMessageDeliveryExpiryStore { SupportsDeliveryExpiry: true } finite)
+        {
+            if (Settings.DeliveryExpiryBindings.Count != 0 || Settings.DeliveryExpiryMaintenance is not null)
+            {
+                throw new InvalidOperationException("Configured finite expiry requires a store with the explicitly installed finite schema.");
+            }
+
+            return null;
+        }
+
+        if (Settings.DeliveryExpiryMaintenance is null
+            || Settings.DeliveryExpiryBindings.Any(binding => binding.Application != identity.Application || binding.Environment != identity.Environment)
+            || !Settings.DeliveryExpiryBindings.SequenceEqual(MessageDeliveryExpiryBinding.Capture(finite.DeliveryExpiryBindings)))
+        {
+            throw new InvalidOperationException("The finite expiry runtime and store must share exact active bindings, owner scope and explicit maintenance.");
+        }
+
+        return finite;
     }
 
     private static IReadOnlyList<T> Copy<T>(IEnumerable<T>? source, Func<T, string> alias) where T : class

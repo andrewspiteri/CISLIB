@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Runtime.ExceptionServices;
 using CIS.Security;
 using CIS.Transactions;
@@ -6,7 +7,33 @@ namespace CIS.Messaging;
 
 internal sealed record MessagePublicationAttempt(Guid RecordId, bool Published, bool Deferred, bool Stale,
     MessagePublicationResult? Result = null, TransactionCompletion? ReadCompletion = null,
-    TransactionCompletion? SettlementCompletion = null, bool UpdatePrepared = false);
+    TransactionCompletion? SettlementCompletion = null, bool UpdatePrepared = false)
+{
+    internal MessagePublicationBodyDisposition? BodyDisposition
+    {
+        get; init;
+    }
+    internal MessagePublicationAdmissionDisposition? AdmissionDisposition
+    {
+        get; init;
+    }
+    internal TransactionCompletion? AdmissionCompletion
+    {
+        get; init;
+    }
+    internal MessagePublicationNotInvokedReason? NotInvoked
+    {
+        get; init;
+    }
+    internal MessagePublicationOutcomeResult? FiniteSettlement
+    {
+        get; init;
+    }
+    internal DbException? SettlementFault
+    {
+        get; init;
+    }
+}
 
 internal sealed record MessagePumpResult(int Reserved, TransactionCompletion? ReservationCompletion,
     IReadOnlyList<MessagePublicationAttempt> Attempts, bool Unavailable = false)
@@ -23,6 +50,7 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
     private readonly object gate = new();
     private readonly MessagingSnapshot snapshot;
     private readonly IMessagingStore store;
+    private readonly IMessageDeliveryExpiryStore? finiteStore;
     private readonly ILocalTransactionFactory transactions;
     private readonly IMessagePublisher publisher;
     private readonly MessagingResourceBudget resources;
@@ -56,6 +84,12 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         {
             throw new ArgumentException("Use the runtime's exact messaging observation snapshot.", nameof(instrumentation));
         }
+        finiteStore = snapshot.ValidateDeliveryExpiryStore(store, identity);
+        if (finiteStore is not null && publisher is not IMessageDeliveryExpiryPublisher)
+        {
+            throw new InvalidOperationException("A finite messaging store requires a publisher that joins actual native settlement.");
+        }
+
         this.snapshot = snapshot;
         this.store = store;
         this.transactions = transactions;
@@ -173,9 +207,15 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
     {
         (IReadOnlyList<MessageReservation> Rows, TransactionCompletion Completion) reserved = await UseAsync(async owner =>
         {
-            IReadOnlyList<MessageReservation> rows = await store.ReserveAsync(owner.Context,
-                new(identity.Application, identity.Environment, reservationOwner, snapshot.Settings.PublisherBatchSize,
-                    snapshot.Settings.ReservationDuration), cancellationToken).ConfigureAwait(false);
+            var request = new MessageReservationRequest(identity.Application, identity.Environment, reservationOwner,
+                snapshot.Settings.PublisherBatchSize, snapshot.Settings.ReservationDuration);
+            IReadOnlyList<MessageReservation> rows = finiteStore is { } finite
+                ? await finite.ReserveForPublicationAsync(owner.Context, request with
+                {
+                    StoreAlias = snapshot.Settings.StoreAlias
+                },
+                    cancellationToken).ConfigureAwait(false)
+                : await store.ReserveAsync(owner.Context, request, cancellationToken).ConfigureAwait(false);
             if (rows.Count > snapshot.Settings.PublisherBatchSize)
             {
                 throw new InvalidOperationException("The store exceeded its bounded metadata reservation batch.");
@@ -185,7 +225,8 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
             {
                 if (row.RecordId == Guid.Empty || row.MessageId == Guid.Empty || row.Owner != reservationOwner
                     || row.Version < 1 || row.Application != identity.Application || row.Environment != identity.Environment
-                    || row.Digest is null || !ids.Add(row.RecordId))
+                    || row.Digest is null || !ids.Add(row.RecordId)
+                    || (row.DeliveryExpiry is { } expiry && !ValidFiniteReservation(row, expiry)))
                 {
                     throw new InvalidOperationException("The store returned inconsistent reservation ownership or immutable metadata.");
                 }
@@ -215,86 +256,275 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         }
     }
 
+    private bool ValidFiniteReservation(MessageReservation reservation, MessageDeliveryExpiry expiry)
+        => finiteStore is not null && expiry.StoreAlias == snapshot.Settings.StoreAlias && expiry.Contract is not null
+            && expiry.DatabaseRecordedAtUtc == reservation.CreatedAtUtc && reservation.ExpiresAtUtc <= expiry.DeadlineUtc
+            && reservation.Purpose == MessageRecordPurpose.Application && reservation.Generation == 0 && reservation.DeliveryOrdinal == 1
+            && reservation.ProcessingKey is null && reservation.TargetSubscription is null && reservation.Destination.ReplyRoute is null;
+
     private async Task<MessagePublicationAttempt> PublishOneAsync(MessageReservation reservation, CancellationToken cancellationToken)
     {
         if (reservation.EncodedLength < 1 || reservation.EncodedLength > snapshot.Settings.Limits.MaximumEnvelopeBytes)
         {
-            return await SettleAsync(reservation, new(MessagePublicationDisposition.Rejected, MessagePublicationFailure.Configuration,
-                "messaging.outbox_shape_invalid"), published: false, deferred: false, null).ConfigureAwait(false);
+            return reservation.DeliveryExpiry is not null
+                ? new(reservation.RecordId, false, false, false)
+                {
+                    BodyDisposition = MessagePublicationBodyDisposition.ContentUnavailable
+                }
+                : await SettleAsync(reservation, new(MessagePublicationDisposition.Rejected, MessagePublicationFailure.Configuration,
+                    "messaging.outbox_shape_invalid"), published: false, deferred: false, null).ConfigureAwait(false);
         }
+
         if (!resources.TryAcquirePublication(out IDisposable? publicationSlot))
         {
             return await DeferAsync(reservation).ConfigureAwait(false);
         }
+
         using (publicationSlot)
         {
             if (!resources.TryAcquireBytes(checked(2 * reservation.EncodedLength), out IDisposable? bytes))
             {
                 return await DeferAsync(reservation).ConfigureAwait(false);
             }
+
             using (bytes)
             {
-                (EncodedMessage? Body, TransactionCompletion Completion) loaded = await UseAsync(async owner =>
-                {
-                    EncodedMessage? body = await store.ReadReservedMessageAsync(owner.Context, reservation, cancellationToken).ConfigureAwait(false);
-                    TransactionCompletion completion = await owner.RollbackAsync().ConfigureAwait(false);
-                    return (body, completion);
-                }, cancellationToken).ConfigureAwait(false);
-                if (loaded.Body is null)
-                {
-                    return new(reservation.RecordId, false, false, true, ReadCompletion: loaded.Completion);
-                }
-                if (loaded.Body.Length != reservation.EncodedLength || !loaded.Body.Digest.Equals(reservation.Digest)
-                    || loaded.Body.Envelope.MessageId != reservation.MessageId)
-                {
-                    return await SettleAsync(reservation, new(MessagePublicationDisposition.Rejected, MessagePublicationFailure.Configuration,
-                        "messaging.outbox_content_invalid"), false, false, loaded.Completion).ConfigureAwait(false);
-                }
-                var publication = new MessagePublication(loaded.Body, reservation.Destination, reservation.Purpose,
-                    reservation.DeliveryOrdinal, reservation.RecordId, reservation.Generation,
-                    reservation.TargetSubscription ?? reservation.ProcessingKey?.Subscription, reservation.DiagnosticCode);
-                using var timeout = new CancellationTokenSource(snapshot.Settings.PublicationTimeout, clock);
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-                MessagePublicationResult result;
-                using MessageObservation? observation = instrumentation?.Publish(reservation.Destination.RouteAlias);
-                try
-                {
-                    result = await publisher.PublishAsync(publication, linked.Token).ConfigureAwait(false)
-                        ?? throw new InvalidOperationException("The adapter returned no settled publication evidence.");
-                    observation?.Complete(result.Disposition switch
-                    {
-                        MessagePublicationDisposition.Confirmed => "confirmed",
-                        MessagePublicationDisposition.Rejected => "rejected",
-                        _ => "unknown"
-                    });
-                }
-                catch (OperationCanceledException) when (linked.IsCancellationRequested)
-                {
-                    observation?.Complete("cancelled");
-                    result = new(MessagePublicationDisposition.Unknown, MessagePublicationFailure.Transient, "messaging.publication_cancelled");
-                }
-                catch
-                {
-                    observation?.Complete("failed");
-                    try
-                    {
-                        _ = await SettleAsync(reservation, new(MessagePublicationDisposition.Unknown, MessagePublicationFailure.Transient,
-                            "messaging.publication_fault"), true, false, loaded.Completion).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        // Preserve the programming fault; an unsettled reservation remains recoverable after expiry.
-                    }
-                    throw;
-                }
-                return await SettleAsync(reservation, result, true, false, loaded.Completion).ConfigureAwait(false);
+                return reservation.DeliveryExpiry is { } expiry
+                    ? await PublishFiniteAsync(reservation, expiry, cancellationToken).ConfigureAwait(false)
+                    : await PublishLegacyAsync(reservation, cancellationToken).ConfigureAwait(false);
             }
         }
     }
 
+    private async Task<MessagePublicationAttempt> PublishLegacyAsync(MessageReservation reservation, CancellationToken cancellationToken)
+    {
+        (EncodedMessage? Body, TransactionCompletion Completion) loaded = await UseAsync(async owner =>
+        {
+            EncodedMessage? body = await store.ReadReservedMessageAsync(owner.Context, reservation, cancellationToken).ConfigureAwait(false);
+            TransactionCompletion completion = await owner.RollbackAsync().ConfigureAwait(false);
+            return (body, completion);
+        }, cancellationToken).ConfigureAwait(false);
+        if (loaded.Body is null)
+        {
+            return new(reservation.RecordId, false, false, true, ReadCompletion: loaded.Completion);
+        }
+        if (!MatchesBody(loaded.Body, reservation))
+        {
+            return await SettleAsync(reservation, new(MessagePublicationDisposition.Rejected, MessagePublicationFailure.Configuration,
+                "messaging.outbox_content_invalid"), false, false, loaded.Completion).ConfigureAwait(false);
+        }
+
+        return await InvokeNativeAsync(reservation, loaded.Body, loaded.Completion, snapshot.Settings.PublicationTimeout,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<MessagePublicationAttempt> PublishFiniteAsync(MessageReservation reservation, MessageDeliveryExpiry expiry,
+        CancellationToken cancellationToken)
+    {
+        IMessageDeliveryExpiryStore finite = finiteStore
+            ?? throw new InvalidOperationException("No finite publication path is configured for the reservation.");
+        (MessagePublicationBodyRead Read, TransactionCompletion Completion) loaded = await UseAsync(async owner =>
+        {
+            MessagePublicationBodyRead read = await finite.ReadReservedPublicationAsync(owner.Context, reservation, cancellationToken)
+                .ConfigureAwait(false) ?? throw new InvalidOperationException("The store returned no finite body observation.");
+            if (!Enum.IsDefined(read.Disposition) || (read.Disposition == MessagePublicationBodyDisposition.Available) != (read.Body is not null))
+            {
+                throw new InvalidOperationException("The store returned inconsistent finite body evidence.");
+            }
+
+            TransactionCompletion completion = await owner.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return (read, completion);
+        }, cancellationToken).ConfigureAwait(false);
+        var attempt = new MessagePublicationAttempt(reservation.RecordId, false, false,
+            loaded.Read.Disposition == MessagePublicationBodyDisposition.StaleFence, ReadCompletion: loaded.Completion)
+        {
+            BodyDisposition = loaded.Read.Disposition
+        };
+        if (loaded.Read.Body is not { } body || loaded.Completion.Outcome != TransactionOutcome.Committed)
+        {
+            return attempt;
+        }
+        if (!MatchesBody(body, reservation) || body.Envelope.Kind != MessageKind.Event || body.Envelope.Contract != expiry.Contract)
+        {
+            return attempt with
+            {
+                BodyDisposition = MessagePublicationBodyDisposition.ContentUnavailable
+            };
+        }
+
+        // Start the local conservative budget before the store can make its locked database-time decision.
+        long admissionStarted = clock.GetTimestamp();
+        (MessagePublicationAdmissionResult Result, TransactionCompletion Completion) authorized = await UseAsync(async owner =>
+        {
+            MessagePublicationAdmissionResult result = await finite.TryAdmitPublicationAsync(owner.Context, reservation, cancellationToken)
+                .ConfigureAwait(false) ?? throw new InvalidOperationException("The store returned no finite publication admission decision.");
+            ValidateAdmission(result, reservation, expiry);
+            TransactionCompletion completion = await owner.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return (result, completion);
+        }, cancellationToken).ConfigureAwait(false);
+        attempt = attempt with
+        {
+            AdmissionDisposition = authorized.Result.Disposition,
+            AdmissionCompletion = authorized.Completion,
+            Stale = authorized.Result.Disposition == MessagePublicationAdmissionDisposition.StaleFence
+        };
+        if (authorized.Result.Disposition != MessagePublicationAdmissionDisposition.Prepared
+            || authorized.Result.Admission is not { } admission || authorized.Completion.Outcome != TransactionOutcome.Committed)
+        {
+            return attempt;
+        }
+
+        TimeSpan elapsed = clock.GetElapsedTime(admissionStarted);
+        TimeSpan lifetimeRemaining = expiry.DeadlineUtc - admission.AdmittedAtUtc - elapsed;
+        TimeSpan leaseRemaining = reservation.ExpiresAtUtc - admission.AdmittedAtUtc - elapsed;
+        MessagePublicationNotInvokedReason? skip = lifetimeRemaining <= TimeSpan.Zero
+            ? MessagePublicationNotInvokedReason.Expired
+            : leaseRemaining <= TimeSpan.Zero ? MessagePublicationNotInvokedReason.StaleFence
+            : cancellationToken.IsCancellationRequested ? MessagePublicationNotInvokedReason.Cancelled : null;
+        if (skip is { } reason)
+        {
+            MessagePublicationAttempt skipped = await SettleFiniteAsync(admission, null, reason, loaded.Completion).ConfigureAwait(false);
+            return skipped with
+            {
+                BodyDisposition = attempt.BodyDisposition,
+                AdmissionDisposition = attempt.AdmissionDisposition,
+                AdmissionCompletion = attempt.AdmissionCompletion
+            };
+        }
+
+        TimeSpan timeout = Minimum(snapshot.Settings.PublicationTimeout, Minimum(lifetimeRemaining, leaseRemaining));
+        MessagePublicationAttempt published = await InvokeNativeAsync(reservation, body, loaded.Completion, timeout, cancellationToken, admission)
+            .ConfigureAwait(false);
+        return published with
+        {
+            BodyDisposition = attempt.BodyDisposition,
+            AdmissionDisposition = attempt.AdmissionDisposition,
+            AdmissionCompletion = attempt.AdmissionCompletion
+        };
+    }
+
+    private async Task<MessagePublicationAttempt> InvokeNativeAsync(MessageReservation reservation, EncodedMessage body,
+        TransactionCompletion readCompletion, TimeSpan nativeTimeout, CancellationToken cancellationToken,
+        MessagePublicationAdmission? admission = null)
+    {
+        var publication = new MessagePublication(body, reservation.Destination, reservation.Purpose,
+            reservation.DeliveryOrdinal, reservation.RecordId, reservation.Generation,
+            reservation.TargetSubscription ?? reservation.ProcessingKey?.Subscription, reservation.DiagnosticCode);
+        using var timeout = new CancellationTokenSource(nativeTimeout, clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        if (admission is not null && linked.IsCancellationRequested)
+        {
+            MessagePublicationNotInvokedReason reason = cancellationToken.IsCancellationRequested
+                ? MessagePublicationNotInvokedReason.Cancelled
+                : reservation.ExpiresAtUtc < reservation.DeliveryExpiry!.DeadlineUtc
+                    ? MessagePublicationNotInvokedReason.StaleFence : MessagePublicationNotInvokedReason.Expired;
+            return await SettleFiniteAsync(admission, null, reason, readCompletion).ConfigureAwait(false);
+        }
+
+        MessagePublicationResult result;
+        using MessageObservation? observation = instrumentation?.Publish(reservation.Destination.RouteAlias);
+        try
+        {
+            result = await publisher.PublishAsync(publication, linked.Token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The adapter returned no settled publication evidence.");
+            observation?.Complete(result.Disposition switch
+            {
+                MessagePublicationDisposition.Confirmed => "confirmed",
+                MessagePublicationDisposition.Rejected => "rejected",
+                _ => "unknown"
+            });
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            observation?.Complete("cancelled");
+            result = new(MessagePublicationDisposition.Unknown, MessagePublicationFailure.Transient, "messaging.publication_cancelled");
+        }
+        catch
+        {
+            observation?.Complete("failed");
+            try
+            {
+                _ = await SettleNativeAsync(reservation, new(MessagePublicationDisposition.Unknown, MessagePublicationFailure.Transient,
+                    "messaging.publication_fault"), readCompletion, admission).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Preserve the programming fault; an unsettled reservation remains recoverable until its captured cutoff.
+            }
+            throw;
+        }
+
+        return await SettleNativeAsync(reservation, result, readCompletion, admission).ConfigureAwait(false);
+    }
+
+    private Task<MessagePublicationAttempt> SettleNativeAsync(MessageReservation reservation, MessagePublicationResult result,
+        TransactionCompletion readCompletion, MessagePublicationAdmission? admission)
+        => admission is not null
+            ? SettleFiniteAsync(admission, result, null, readCompletion)
+            : SettleAsync(reservation, result, true, false, readCompletion);
+
+    private async Task<MessagePublicationAttempt> SettleFiniteAsync(MessagePublicationAdmission admission, MessagePublicationResult? result,
+        MessagePublicationNotInvokedReason? notInvoked, TransactionCompletion readCompletion)
+    {
+        using var cleanup = new CancellationTokenSource(snapshot.Settings.DrainTimeout, clock);
+        ILocalTransaction? opened = null;
+        MessagePublicationOutcomeResult? prepared = null;
+        TransactionCompletion? completion;
+        DbException? fault = null;
+        try
+        {
+            completion = await UseAsync(async owner =>
+            {
+                opened = owner;
+                TimeSpan delay = result?.Failure == MessagePublicationFailure.Transient
+                    ? Backoff(admission.Reservation.AttemptCount) : TimeSpan.Zero;
+                prepared = await finiteStore!.RecordPublicationOutcomeAsync(owner.Context, new(admission, result, delay, notInvoked),
+                    cleanup.Token).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The store returned no finite publication settlement.");
+                return await owner.CommitAsync(cleanup.Token).ConfigureAwait(false);
+            }, cleanup.Token).ConfigureAwait(false);
+        }
+        catch (DbException error) when (error.IsTransient)
+        {
+            // The adapter was already joined. Keep its actual broker fact and any owner-published completion.
+            fault = error;
+            completion = opened?.Completion;
+        }
+
+        bool updated = prepared?.Scheduling == MessagePublicationSchedulingDisposition.Updated;
+        return new(admission.Reservation.RecordId, result is not null, false,
+            prepared?.Scheduling == MessagePublicationSchedulingDisposition.StaleFence, result, readCompletion, completion, updated)
+        {
+            NotInvoked = notInvoked,
+            FiniteSettlement = prepared ?? new(MessagePublicationSchedulingDisposition.RecordUnavailable,
+                MessagePublicationEvidenceDisposition.EvidenceUnavailable),
+            SettlementFault = fault
+        };
+    }
+
+    private static bool MatchesBody(EncodedMessage body, MessageReservation reservation)
+        => body.Length == reservation.EncodedLength && body.Digest.Equals(reservation.Digest)
+            && body.Envelope.MessageId == reservation.MessageId;
+
+    private static TimeSpan Minimum(TimeSpan first, TimeSpan second) => first <= second ? first : second;
+
+    private static void ValidateAdmission(MessagePublicationAdmissionResult result, MessageReservation reservation, MessageDeliveryExpiry expiry)
+    {
+        bool carriesReceipt = result.Disposition is MessagePublicationAdmissionDisposition.Prepared or MessagePublicationAdmissionDisposition.AlreadyAdmitted;
+        if (!Enum.IsDefined(result.Disposition) || (result.Disposition == MessagePublicationAdmissionDisposition.Prepared && result.Admission is null)
+            || (result.Admission is { } admission && (!carriesReceipt || admission.Reservation != reservation || admission.Sequence < 1
+                || admission.AdmittedAtUtc < expiry.DatabaseRecordedAtUtc || admission.AdmittedAtUtc >= expiry.DeadlineUtc
+                || admission.AdmittedAtUtc >= reservation.ExpiresAtUtc)))
+        {
+            throw new InvalidOperationException("The store returned an inconsistent finite publication admission receipt.");
+        }
+    }
+
     private Task<MessagePublicationAttempt> DeferAsync(MessageReservation reservation)
-        => SettleAsync(reservation, new(MessagePublicationDisposition.Rejected, MessagePublicationFailure.Transient,
-            "messaging.publisher_capacity"), false, true, null);
+        => reservation.DeliveryExpiry is not null
+            ? Task.FromResult(new MessagePublicationAttempt(reservation.RecordId, false, true, false))
+            : SettleAsync(reservation, new(MessagePublicationDisposition.Rejected, MessagePublicationFailure.Transient,
+                "messaging.publisher_capacity"), false, true, null);
 
     private async Task<MessagePublicationAttempt> SettleAsync(MessageReservation reservation, MessagePublicationResult result,
         bool published, bool deferred, TransactionCompletion? readCompletion)

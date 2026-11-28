@@ -35,15 +35,30 @@ public sealed class MessageInspectQuery
     }
 
     /// <summary>Gets the finite page limit.</summary>
-    public int MaximumRecords { get; }
+    public int MaximumRecords
+    {
+        get;
+    }
     /// <summary>Gets the registered subscription filter.</summary>
-    public string? Subscription { get; }
+    public string? Subscription
+    {
+        get;
+    }
     /// <summary>Gets the exact logical message filter.</summary>
-    public Guid? MessageId { get; }
+    public Guid? MessageId
+    {
+        get;
+    }
     /// <summary>Gets an optional registered route filter.</summary>
-    public string? RouteAlias { get; }
+    public string? RouteAlias
+    {
+        get;
+    }
     /// <summary>Gets an opaque record cursor.</summary>
-    public Guid? AfterRecordId { get; }
+    public Guid? AfterRecordId
+    {
+        get;
+    }
 }
 
 /// <summary>An explicit terminal reopening of an exact inspected state version.</summary>
@@ -60,13 +75,25 @@ public sealed class MessageRedriveCommand
     }
 
     /// <summary>Gets the registered logical receiving subscription.</summary>
-    public string Subscription { get; }
+    public string Subscription
+    {
+        get;
+    }
     /// <summary>Gets the original logical message identity.</summary>
-    public Guid MessageId { get; }
+    public Guid MessageId
+    {
+        get;
+    }
     /// <summary>Gets the version observed by a prior authorized inspection.</summary>
-    public long ExpectedVersion { get; }
+    public long ExpectedVersion
+    {
+        get;
+    }
     /// <summary>Gets the explicit safe audited operator reason.</summary>
-    public string SafeCode { get; }
+    public string SafeCode
+    {
+        get;
+    }
 }
 
 /// <summary>Safe exact processing metadata for versioned administration, excluding provenance, payload and operation keys.</summary>
@@ -76,7 +103,14 @@ public sealed record MessageProcessingInspection(long Version, MessageProcessing
 /// <summary>A bounded authorized observation. Absent records on Denied/Disabled are not an empty store.</summary>
 public sealed record MessageInspectResult(MessageAdministrationDisposition Disposition,
     IReadOnlyList<MessageInspectionRecord>? Records = null, MessageProcessingInspection? Processing = null,
-    TransactionCompletion? Completion = null);
+    TransactionCompletion? Completion = null)
+{
+    /// <summary>Gets the finite queues and authoritative maintenance freshness from the same authorized store.</summary>
+    public MessageExpiryBacklogObservation? DeliveryExpiryBacklog
+    {
+        get; init;
+    }
+}
 
 /// <summary>A deliberate redrive candidate and its actual owner completion, never an inferred delivery success.</summary>
 public sealed record MessageAdminRedriveResult(MessageAdministrationDisposition Disposition,

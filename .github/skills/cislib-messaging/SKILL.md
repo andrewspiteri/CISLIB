@@ -12,6 +12,7 @@ For staging/publication use [publication](../../../docs/modules/messaging/public
 for receiving use [dispatch](../../../docs/modules/messaging/dispatch.md).
 For typed requests, provisional tickets and original-result recovery use
 [requests](../../../docs/modules/messaging/requests.md).
+For opt-in ordinary source event expiry read [delivery expiry](../../../docs/modules/messaging/delivery-expiry.md).
 For retries, explicit redrive or retention read
 [failure handling](../../../docs/modules/messaging/failure-handling.md).
 Read [PostgreSQL installation](../../../docs/modules/messaging/postgresql.md),

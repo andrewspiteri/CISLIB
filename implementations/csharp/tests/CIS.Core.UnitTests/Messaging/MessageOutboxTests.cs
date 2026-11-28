@@ -182,26 +182,41 @@ internal sealed class PublicationUnitFixture : IAsyncDisposable
     internal readonly MessageOutboxPublisher Publisher;
     internal int Wakes;
 
-    internal PublicationUnitFixture()
+    internal PublicationUnitFixture(bool finite = false)
     {
-        var snapshot = new MessagingSnapshot(new MessagingOptions
+        var options = new MessagingOptions
         {
             MaximumPayloadBytes = 16,
             MaximumEncodedBufferBytes = ByteCapacity,
             PublisherConcurrency = 2,
             MaximumConcurrentDeliveries = 2,
             MaximumOutstandingRequests = 4
-        }, [new MessageRouteDefinition<int>("commands", MessageKind.Command, Codec),
-            new MessageRouteDefinition<int>("events", MessageKind.Event, Codec)], [new("Messaging", "Ledger")]);
+        };
+        if (finite)
+        {
+            var policy = new MessageDeliveryExpiryPolicy("source", 1, TimeSpan.FromSeconds(5));
+            options.DeliveryExpiryBindings = [new(Identity.Application, Identity.Environment, "Messaging", "events", Codec.Contract, policy, "test-1")];
+            options.MaintenanceCapabilities = ["messaging.maintain"];
+            options.DeliveryExpiryMaintenance = new(TimeSpan.FromSeconds(1), 16, TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(1));
+            Store.SupportsDeliveryExpiry = true;
+            Store.DeliveryExpiryBindings = options.DeliveryExpiryBindings;
+        }
+
+        var snapshot = new MessagingSnapshot(options, [new MessageRouteDefinition<int>("commands", MessageKind.Command, Codec),
+            new MessageRouteDefinition<int>("events", MessageKind.Event, Codec, allowNoSubscribers: false, allowsFiniteDeliveryExpiry: finite)],
+            [new("Messaging", "Ledger")]);
         Resources = new(snapshot.Settings);
         Outbox = new(snapshot, Store, Resources, Identity, Clock);
         Client = new(Outbox, Transactions, () => Wakes++);
         Publisher = new(snapshot, Store, Transactions, Broker, Resources, Identity, Clock);
-        Store.Body = MessageWire.Encode(new(Guid.NewGuid(), MessageKind.Command, Codec.Contract,
+        Store.Body = MessageWire.Encode(new(Guid.NewGuid(), finite ? MessageKind.Event : MessageKind.Command, Codec.Contract,
             Identity.Application, Identity.Environment, DateTimeOffset.UnixEpoch, "7"u8.ToArray()));
-        Store.Rows = [new(Guid.NewGuid(), Store.Body.Envelope.MessageId, Identity.Application, Identity.Environment,
-            new("commands"), MessageRecordPurpose.Application, 1, 0, null, Store.Body.Digest, Store.Body.Length,
-            Guid.NewGuid(), 1, DateTimeOffset.UnixEpoch.AddMinutes(1), DateTimeOffset.UnixEpoch, 1)];
+        MessageDeliveryExpiry? expiry = Store.DeliveryExpiryBindings.SingleOrDefault() is { } binding
+            ? PublicationStore.Expiry(binding) : null;
+        Store.Rows = [new MessageReservation(Guid.NewGuid(), Store.Body.Envelope.MessageId, Identity.Application, Identity.Environment,
+            new(finite ? "events" : "commands"), MessageRecordPurpose.Application, 1, 0, null, Store.Body.Digest, Store.Body.Length,
+            Guid.NewGuid(), 1, expiry?.DeadlineUtc ?? DateTimeOffset.UnixEpoch.AddMinutes(1), DateTimeOffset.UnixEpoch, 1)
+            { DeliveryExpiry = expiry }];
     }
 
     internal void Script(params TransactionOutcome[] outcomes)
@@ -242,7 +257,7 @@ internal sealed class PublicationNumberCodec : IMessageCodec<int>
     }
 }
 
-internal sealed class PublicationBroker : IMessagePublisher
+internal sealed class PublicationBroker : IMessageDeliveryExpiryPublisher
 {
     internal Func<MessagePublication, CancellationToken, Task<MessagePublicationResult>>? OnPublish;
     internal MessagePublication? Last;
@@ -255,7 +270,7 @@ internal sealed class PublicationBroker : IMessagePublisher
     }
 }
 
-internal sealed class PublicationStore : IMessagingStore
+internal sealed class PublicationStore : IMessagingStore, IMessageDeliveryExpiryStore
 {
     public Task<bool> AttachReplyAsync(ILocalTransactionContext context, MessageReplyAttachment attachment,
         CancellationToken cancellationToken = default)
@@ -274,6 +289,19 @@ internal sealed class PublicationStore : IMessagingStore
     internal int ReadCalls;
     internal MessagePublicationUpdate? LastUpdate;
     internal CancellationToken SettlementToken;
+    internal int AdmissionCalls;
+    internal Action? BeforeAdmissionReturn;
+    internal MessagePublicationBodyDisposition FiniteBodyDisposition = MessagePublicationBodyDisposition.Available;
+    internal MessagePublicationAdmissionDisposition AdmissionDisposition = MessagePublicationAdmissionDisposition.Prepared;
+    internal MessagePublicationSchedulingDisposition FiniteScheduling = MessagePublicationSchedulingDisposition.Updated;
+    internal MessagePublicationOutcomeUpdate? LastFiniteUpdate;
+    internal Exception? FiniteSettlementFault;
+
+    public bool SupportsDeliveryExpiry
+    {
+        get; set;
+    }
+    public IReadOnlyList<MessageDeliveryExpiryBinding> DeliveryExpiryBindings { get; set; } = [];
 
     public async Task<MessageStageReceipt> StageAsync(ILocalTransactionContext context, MessageOutgoingRecord record, CancellationToken cancellationToken = default)
     {
@@ -288,8 +316,12 @@ internal sealed class PublicationStore : IMessagingStore
         {
             await StageHold();
         }
-        return new(WrongReceipt ? Guid.NewGuid() : record.RecordId, record.Message.Envelope.MessageId,
-            context.DatabaseName, record.Application, record.Environment, record.Message.Digest);
+        return new MessageStageReceipt(WrongReceipt ? Guid.NewGuid() : record.RecordId, record.Message.Envelope.MessageId,
+            context.DatabaseName, record.Application, record.Environment, record.Message.Digest)
+        {
+            DeliveryExpiry = DeliveryExpiryBindings.SingleOrDefault(binding => binding.RouteAlias == record.Destination.RouteAlias) is { } binding
+                ? Expiry(binding) : null
+        };
     }
     public Task<IReadOnlyList<MessageReservation>> ReserveAsync(ILocalTransactionContext context, MessageReservationRequest request, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<MessageReservation>>(Rows.Select(row => row with { Owner = request.Owner }).ToArray());
@@ -304,6 +336,53 @@ internal sealed class PublicationStore : IMessagingStore
         SettlementToken = cancellationToken;
         return Task.FromResult(UpdateResult);
     }
+    public Task<IReadOnlyList<MessageReservation>> ReserveForPublicationAsync(ILocalTransactionContext context,
+        MessageReservationRequest request, CancellationToken cancellationToken = default)
+    {
+        Assert.AreEqual("Messaging", request.StoreAlias);
+        return ReserveAsync(context, request, cancellationToken);
+    }
+
+    public Task<MessagePublicationBodyRead> ReadReservedPublicationAsync(ILocalTransactionContext context,
+        MessageReservation reservation, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref ReadCalls);
+        return Task.FromResult(new MessagePublicationBodyRead(FiniteBodyDisposition,
+            FiniteBodyDisposition == MessagePublicationBodyDisposition.Available ? Body : null));
+    }
+
+    public Task<MessagePublicationAdmissionResult> TryAdmitPublicationAsync(ILocalTransactionContext context,
+        MessageReservation reservation, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref AdmissionCalls);
+        BeforeAdmissionReturn?.Invoke();
+        return Task.FromResult(new MessagePublicationAdmissionResult(AdmissionDisposition,
+            AdmissionDisposition is MessagePublicationAdmissionDisposition.Prepared or MessagePublicationAdmissionDisposition.AlreadyAdmitted
+                ? new(reservation, 1, DateTimeOffset.UnixEpoch) : null));
+    }
+
+    public Task<MessagePublicationOutcomeResult> RecordPublicationOutcomeAsync(ILocalTransactionContext context,
+        MessagePublicationOutcomeUpdate update, CancellationToken cancellationToken = default)
+    {
+        LastFiniteUpdate = update;
+        SettlementToken = cancellationToken;
+        return FiniteSettlementFault is { } fault
+            ? Task.FromException<MessagePublicationOutcomeResult>(fault)
+            : Task.FromResult(new MessagePublicationOutcomeResult(FiniteScheduling, MessagePublicationEvidenceDisposition.Recorded));
+    }
+
+    internal static MessageDeliveryExpiry Expiry(MessageDeliveryExpiryBinding binding)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UnixEpoch + binding.Policy.Window;
+        return new(binding.Policy.PolicyId, binding.Policy.PolicyVersion, binding.Policy.Fingerprint, binding.ConfigurationRevision,
+            binding.Policy.Window, binding.Policy.ExpiryMetadataRetention, DateTimeOffset.UnixEpoch, deadline,
+            binding.Policy.ExpiryMetadataRetention is { } retention ? deadline + retention : null)
+        {
+            Contract = binding.Contract,
+            StoreAlias = binding.StoreAlias
+        };
+    }
+
     public Task<MessageSubmissionObservation> ReadSubmissionAsync(ILocalTransactionContext context, MessageStageReceipt receipt, CancellationToken cancellationToken = default)
         => throw new InvalidOperationException("No submission read is expected in this publication unit substitute.");
     public Task<MessageProcessingRecord?> ReadProcessingAsync(ILocalTransactionContext context, MessageProcessingKey key, CancellationToken cancellationToken = default)

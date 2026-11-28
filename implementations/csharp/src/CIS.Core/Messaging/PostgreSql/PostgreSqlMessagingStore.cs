@@ -8,10 +8,10 @@ using CIS.Transactions.AdoNet;
 
 namespace CIS.Messaging.PostgreSql;
 
-/// <summary>PostgreSQL v2 transactional inbox/outbox; it never completes owners or performs broker work.</summary>
+/// <summary>PostgreSQL transactional inbox/outbox; it never completes owners or performs broker work.</summary>
 /// <remarks>Only original ReadCommitted participants are supported. Callers own authorization, bounded byte admission,
 /// completion and cleanup. Constructors and registration perform no database work or schema installation.</remarks>
-public sealed partial class PostgreSqlMessagingStore : IMessagingStore
+public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessageDeliveryExpiryStore
 {
     private static readonly MessagingLimits StorageLimits = new(MessagingLimits.MaximumSupportedPayloadBytes, MessagingLimits.MaximumSupportedJsonDepth);
     private readonly PostgreSqlMessagingSettings settings;
@@ -21,6 +21,12 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore
     {
         settings = new(options);
     }
+
+    /// <inheritdoc />
+    public bool SupportsDeliveryExpiry => settings.SchemaVersion == PostgreSqlMessagingSchema.DeliveryExpiryVersion;
+
+    /// <inheritdoc />
+    public IReadOnlyList<MessageDeliveryExpiryBinding> DeliveryExpiryBindings => settings.DeliveryExpiryBindings;
 
     private string Outbox => settings.Table("outbox");
     private string Processing => settings.Table("processing");
@@ -33,7 +39,7 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore
         ArgumentNullException.ThrowIfNull(context);
         if (context.Isolation != TransactionIsolation.ReadCommitted)
         {
-            throw new NotSupportedException("PostgreSQL messaging v2 requires the original ReadCommitted participant.");
+            throw new NotSupportedException("PostgreSQL messaging requires the original ReadCommitted participant.");
         }
         if (context.IsRollbackOnly)
         {
@@ -48,7 +54,7 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
             await using DbCommand check = Command(connection, transaction, $"SELECT version FROM {settings.Table("schema_version")} WHERE singleton");
-            if (await check.ExecuteScalarAsync(token).ConfigureAwait(false) is not int version || version != PostgreSqlMessagingSchema.Version)
+            if (await check.ExecuteScalarAsync(token).ConfigureAwait(false) is not int version || version != settings.SchemaVersion)
             {
                 throw new InvalidOperationException("The selected messaging schema version is unsupported.");
             }

@@ -33,7 +33,7 @@ public static class MessagingHostingExtensions
         ServiceDescriptor? previous = services.SingleOrDefault(item => item.ServiceType == typeof(MessagingComposition));
         if (previous is not null)
         {
-            if (previous.ImplementationInstance is not MessagingComposition composition
+            if (previous.ImplementationInstance is not MessagingComposition composition || composition.IsAdministrationOnly
                 || !ReferenceEquals(composition.RegistrationIdentity, snapshot.RegistrationIdentity))
             {
                 throw new InvalidOperationException("Messaging hosting retains one exact completed registration snapshot.");
@@ -81,7 +81,8 @@ public static class MessagingHostingExtensions
                 root.GetRequiredService<LocalApplicationIdentity>(), root.GetRequiredService<ICapabilityAuthorizer>(),
                 root.GetRequiredService<ICallerContextAccessor>(), root.GetRequiredService<ISecurityAuditSink>(),
                 root.GetRequiredService<MessagingResourceBudget>(), root.GetRequiredService<MessageOutboxPublisher>().Wake,
-                accepting: () => runtime.IsAccepting);
+                accepting: () => runtime.IsAccepting, instrumentation: root.GetRequiredService<MessagingInstrumentation>(),
+                timeProvider: root.GetRequiredService<TimeProvider>());
         });
         services.TryAddSingleton(root =>
         {

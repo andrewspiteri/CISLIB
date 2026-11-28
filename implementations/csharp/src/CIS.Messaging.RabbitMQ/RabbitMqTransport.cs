@@ -6,7 +6,7 @@ using RabbitMQ.Client.Exceptions;
 namespace CIS.Messaging.RabbitMQ;
 
 /// <summary>The optional AMQP 0-9-1 lifetime. Registration is passive; existing hosting owns start and actual drain.</summary>
-public sealed partial class RabbitMqTransport : IMessageTransport
+public sealed partial class RabbitMqTransport : IMessageTransport, IMessageDeliveryExpiryPublisher
 {
     /// <summary>The provider-owned callback alias for the one local reply endpoint.</summary>
     public const string ReplySubscriptionAlias = MessagingSystemSubscriptions.Replies;
@@ -66,7 +66,10 @@ public sealed partial class RabbitMqTransport : IMessageTransport
     }
 
     /// <inheritdoc />
-    public MessageReplyRoute? ReplyEndpoint { get; private set; }
+    public MessageReplyRoute? ReplyEndpoint
+    {
+        get; private set;
+    }
     /// <inheritdoc />
     public bool IsReady
     {
