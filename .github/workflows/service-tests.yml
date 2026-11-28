@@ -95,6 +95,7 @@ jobs:
           npm_cli="$RUNNER_TEMP/cislib-npm/node_modules/npm/bin/npm-cli.js"
           node "$npm_cli" run build --workspace @cislib/management-portal
           test -s applications/management-portal/.next/BUILD_ID
+          node --test --test-concurrency=1 applications/management-portal/tests/next-response-drain.test.mjs
 
       - name: Install pinned SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
