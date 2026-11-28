@@ -54,9 +54,9 @@ public sealed partial class ManagementPortalHostTests
         string registration = Guid.NewGuid().ToString("D");
         ManagementRegistrationRequest registrationRequest = ManagementHostFixture.Request("portal-scheduler-owner");
         ManagementSchedulerOptions selected = fixture.Options.Scheduler!;
-        ManagementCapabilityKey job = selected.Definitions.Single(item => item.Key.Kind == "job" && item.Key.DefinitionVersion == "1").Key;
-        ManagementCapabilityKey alternate = selected.Definitions.Single(item => item.Key.Kind == "job" && item.Key.DefinitionVersion == "2").Key;
-        ManagementCapabilityKey provider = selected.Definitions.Single(item => item.Key.Kind == "triggerProvider").Key;
+        ManagementCapabilityKey job = selected.Definitions.Single(item => item.Key.Kind == "job" && item.Key.ExecutionScope == "billing" && item.Key.DefinitionVersion == "1").Key;
+        ManagementCapabilityKey alternate = selected.Definitions.Single(item => item.Key.Kind == "job" && item.Key.ExecutionScope == "billing" && item.Key.DefinitionVersion == "2").Key;
+        ManagementCapabilityKey provider = selected.Definitions.Single(item => item.Key.Kind == "triggerProvider" && item.Key.ExecutionScope == "billing").Key;
         string trigger = Guid.NewGuid().ToString("D");
         const string triggerName = "Configured invoice source";
         await using (ILocalTransaction owner = await fixture.Transactions.BeginAsync("management"))
@@ -98,7 +98,8 @@ public sealed partial class ManagementPortalHostTests
     }
 
     private static async Task ReportPortalSchedulerAdoptionAsync(HttpClient workload, string registration,
-        ManagementRegistrationRequest registrationRequest, string release, string generation, string sequence, string state, CancellationToken token = default)
+        ManagementRegistrationRequest registrationRequest, string release, string generation, string sequence, string state, CancellationToken token = default,
+        string configurationId = "shared.settings", string schemaVersion = "1")
     {
         using (HttpResponseMessage renewed = await ManagementServiceTests.Put(workload, "registrations/" + registration,
             registrationRequest))
@@ -107,7 +108,7 @@ public sealed partial class ManagementPortalHostTests
         }
         var applied = new ManagementConfigurationAppliedVersion(release, generation, sequence);
         var report = new ManagementConfigurationStatusReport(sequence, DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture),
-            [new("shared.settings", "1", "HotReload", state, true, new(release, generation), applied, applied)]);
+            [new(configurationId, schemaVersion, "HotReload", state, true, new(release, generation), applied, applied)]);
         using var request = new HttpRequestMessage(HttpMethod.Put, "registrations/" + registration + "/configuration-status")
         {
             Content = new ByteArrayContent(ManagementConfigurationWire.EncodeRequest(report))
@@ -132,10 +133,23 @@ public sealed partial class ManagementPortalHostTests
         }
     }
 
-    private static async Task<PortalSchedulerAdoptionProof> ObservePortalSchedulerAdoptionAsync(ManagementHostFixture fixture,
+    private static Task<PortalSchedulerAdoptionProof> ObservePortalSchedulerAdoptionAsync(ManagementHostFixture fixture,
         HttpClient actor, HttpClient workload, PortalSchedulerEditorSeed seed, CancellationToken token)
+        => ObservePortalSchedulerSettingsAdoptionAsync<PortalSchedulerSettings, PortalSchedulerAdoptionProof>(fixture, actor, workload,
+            seed.RegistrationId, seed.RegistrationRequest, "shared.settings", "1", "FirstHost",
+            (release, revision, settings) => new(release, revision, settings.Greeting, settings.Count), token);
+
+    private static async Task<TProof> ObservePortalSchedulerSettingsAdoptionAsync<TSettings, TProof>(ManagementHostFixture fixture,
+        HttpClient actor, HttpClient workload, string registrationId, ManagementRegistrationRequest registrationRequest,
+        string configurationId, string schemaVersion, string hostApplicationName, Func<string?, long, TSettings, TProof> proof,
+        CancellationToken token, Action<TSettings>? validator = null, Action? refreshCredentials = null,
+        Func<bool>? canAdopt = null) where TSettings : ConfigurationObject
     {
-        ConfigurationCatalog catalog = ConfigurationCatalog.Create([typeof(PortalSchedulerSettings)], new ConfigurationOptions("FirstHost"));
+        ConfigurationCatalog catalog = ConfigurationCatalog.Create([typeof(TSettings)], new ConfigurationOptions(hostApplicationName)
+        {
+            Validators = validator is null ? new Dictionary<Type, Action<IConfigurationObject>>()
+                : new Dictionary<Type, Action<IConfigurationObject>> { [typeof(TSettings)] = value => validator((TSettings)value) }
+        });
         ConfigurationEntry entry = catalog.Entries.Single();
         var pipeline = new ConfigurationValuePipeline();
         string? last = null;
@@ -148,11 +162,18 @@ public sealed partial class ManagementPortalHostTests
         {
             while (await interval.WaitForNextTickAsync(token))
             {
-                ManagementConfigurationAssignmentMap map = await ManagementConfigurationDistributionTests.Map(actor, fixture.ApplicationA);
                 if (DateTimeOffset.UtcNow - renewedAt > TimeSpan.FromSeconds(5))
                 {
-                    using HttpResponseMessage renewed = await ManagementServiceTests.Put(workload, "registrations/" + seed.RegistrationId,
-                        seed.RegistrationRequest);
+                    refreshCredentials?.Invoke();
+                }
+                using HttpResponseMessage mapResponse = await actor.GetAsync("applications/" + fixture.ApplicationA + "/configuration/"
+                    + configurationId + "/assignments?schemaVersion=" + schemaVersion, token);
+                Assert.AreEqual(HttpStatusCode.OK, mapResponse.StatusCode, await mapResponse.Content.ReadAsStringAsync(token));
+                ManagementConfigurationAssignmentMap map = await ManagementConfigurationCatalogTests.Decode<ManagementConfigurationAssignmentMap>(mapResponse);
+                if (DateTimeOffset.UtcNow - renewedAt > TimeSpan.FromSeconds(5))
+                {
+                    using HttpResponseMessage renewed = await ManagementServiceTests.Put(workload, "registrations/" + registrationId,
+                        registrationRequest);
                     Assert.AreEqual(HttpStatusCode.OK, renewed.StatusCode);
                     renewedAt = DateTimeOffset.UtcNow;
                 }
@@ -161,15 +182,21 @@ public sealed partial class ManagementPortalHostTests
                 {
                     continue;
                 }
-                using HttpResponseMessage controlResponse = await workload.GetAsync("registrations/" + seed.RegistrationId + "/control?attemptId=" + Guid.NewGuid().ToString("D"), token);
+                using HttpResponseMessage controlResponse = await workload.GetAsync("registrations/" + registrationId + "/control?attemptId=" + Guid.NewGuid().ToString("D"), token);
                 Assert.AreEqual(HttpStatusCode.OK, controlResponse.StatusCode);
                 ManagementControlConfirmation control = ManagementWire.DecodeResponse<ManagementControlConfirmation>(await controlResponse.Content.ReadAsByteArrayAsync(token))!;
-                using HttpResponseMessage response = await workload.GetAsync("registrations/" + seed.RegistrationId + "/configuration/shared.settings?schemaVersion=1", token);
+                using HttpResponseMessage response = await workload.GetAsync("registrations/" + registrationId + "/configuration/" + configurationId + "?schemaVersion=" + schemaVersion, token);
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync(token));
                 ManagementConfigurationSnapshotRead decoded = ManagementConfigurationWire.DecodeSnapshot(await response.Content.ReadAsByteArrayAsync(token),
-                    new(control.AuthorityId, fixture.ApplicationA, "Development", seed.RegistrationId, "shared.settings", "1", "FirstHost"));
+                    new(control.AuthorityId, fixture.ApplicationA, "Development", registrationId, configurationId, schemaVersion, hostApplicationName));
                 Assert.IsNotNull(decoded.Snapshot, decoded.FailureCode);
                 ManagementConfigurationSnapshot snapshot = decoded.Snapshot;
+                if (canAdopt?.Invoke() == false)
+                {
+                    // A test-owned hold delays actual application, never its native
+                    // registration/control reads or an invented Applied observation.
+                    continue;
+                }
                 using JsonDocument? lower = snapshot.CommonSource.PayloadJson is null ? null : JsonDocument.Parse(snapshot.CommonSource.PayloadJson);
                 using JsonDocument? upper = snapshot.ApplicationSource.PayloadJson is null ? null : JsonDocument.Parse(snapshot.ApplicationSource.PayloadJson);
                 // Actual native paired content is validated, applied to one real Configuration root,
@@ -177,15 +204,15 @@ public sealed partial class ManagementPortalHostTests
                 bool changed = pipeline.Apply(entry, pipeline.Prepare(entry, lower?.RootElement, upper?.RootElement), token, () => false, initial: last is null);
                 Assert.IsNotNull(entry.AcceptedChecksum);
                 acceptedRelease = snapshot.Desired.ReleaseId;
-                await ReportPortalSchedulerAdoptionAsync(workload, seed.RegistrationId, seed.RegistrationRequest, snapshot.Desired.ReleaseId, snapshot.Desired.Generation,
-                    (++sequence).ToString(CultureInfo.InvariantCulture), last is null || changed ? "Applied" : "AppliedUnchanged", token);
+                await ReportPortalSchedulerAdoptionAsync(workload, registrationId, registrationRequest, snapshot.Desired.ReleaseId, snapshot.Desired.Generation,
+                    (++sequence).ToString(CultureInfo.InvariantCulture), last is null || changed ? "Applied" : "AppliedUnchanged", token, configurationId, schemaVersion);
                 last = snapshot.Desired.Generation;
                 reportedAt = DateTimeOffset.UtcNow;
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        var root = (PortalSchedulerSettings)entry.Instance;
-        return catalog.Reader.Read(root, settings => new PortalSchedulerAdoptionProof(acceptedRelease, entry.Revision, settings.Greeting, settings.Count));
+        var root = (TSettings)entry.Instance;
+        return catalog.Reader.Read(root, settings => proof(acceptedRelease, entry.Revision, settings));
     }
 
     private static async Task VerifyPortalSchedulerEditorAsync(ManagementHostFixture fixture, PortalSchedulerEditorSeed seed, JsonElement proof,

@@ -7,7 +7,9 @@ using CIS.Jobs;
 using CIS.Management;
 using CIS.Messaging;
 using CIS.RestClient;
+using CIS.Security;
 using CIS.Tests.UnitTests.Jobs.Scheduled;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using static CIS.Tests.UnitTests.Management.ManagementConfigurationClientTestSupport;
 
@@ -210,13 +212,17 @@ public sealed partial class ManagementSchedulerWorkerTests
         internal readonly ManagementCapabilityKey Key;
         internal readonly ManagementSchedulerRunCapsule Capsule;
 
-        internal Fixture()
+        internal Fixture(bool nativeAuthority = false)
         {
             Source = ManagementSchedulerJobRunSource.CreateUnbound(Client, "1");
             var contract = new MessageContract("worker.execution", 1);
             Jobs = new(source: Source, managedAdmission: Admission,
+                settings: nativeAuthority ? new(JobExecutionMode.Scheduled, scheduledActivation: JobScheduledActivation.ExternalOccurrences) : null,
                 configureBinding: binding => binding.WithExecutionContract(new(contract, [contract], [], operationName: "Dormancy"))
-                    .WithCapturedSettings<BusinessSettings>("1"));
+                    .WithCapturedSettings<BusinessSettings>("1"),
+                configureServices: nativeAuthority ? services => services.AddSingleton<ICallerContextAccessor>(
+                    new DeliveryUnitAuthority(new(EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName,
+                        "issuer", "subject", "binding", "app-default"))) : null);
             Key = new(EnvironmentOptions.ApplicationName, "job", ScheduledDispatcherFixture.Scope, ScheduledDispatcherFixture.Job, "1");
             var operation = new MessageOperationReference("Dormancy", "original-business-scope", "original-worker-key");
             EncodedMessage message = MessageWire.Encode(new(Guid.NewGuid(), MessageKind.Command, ScheduledDispatcherFixture.Contract,

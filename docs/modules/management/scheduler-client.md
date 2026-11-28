@@ -11,6 +11,27 @@ starts no scheduler, timer, job worker, registration or provider. Native server
 authorization and the existing Jobs ownership still govern every actual action.
 Application capabilities are separate from the existing HTTP API discovery protocol.
 
+Registered owner forms accompany their exact Configuration schema into the
+Trigger and Job panels. The ordinary supported fields are visible there;
+saved versions, Configuration Save/Deploy and exact source JSON remain separate
+controls. Declared labels, groups, order, units and read-only presentation do
+not change native validation or authorization. Duration controls retain the
+original numeric/string value in its declared unit. Omission and explicit null
+remain distinct. Unknown editors or unresolved named lookups show an explicit
+unsupported state and never select an inferred component or endpoint.
+
+The Management calendar's immutable version-one declaration is retained without
+new metadata. A deployment explicitly selects `FormKey` / `DefinitionWithForm`
+for definition version two, using `FormSettingsShape` for the complete supported
+calendar object. Both versions use the same authoritative evaluator and runtime;
+adding the owner form never rewrites an installed version-one definition. The
+form provides Daily, Weekly and completion-based FixedDelay controls. Calendar
+candidate preview calls the native evaluator and names the selected time zone;
+it neither saves/deploys Configuration nor creates events, runs or activation.
+Whole-task candidate settings remain private drafts, with original Configuration
+command recovery, desired revision Save, owner adoption and activation kept as
+separate facts.
+
 In C#, prepare a dedicated native profile before its normal REST/security
 registration, then register the optional ports:
 
@@ -255,6 +276,12 @@ The worker retains at most 100 unconfirmed original handles, retries one handle'
 ordered reports per wake even while new admission is closed, and stops admitting
 more work at that bound. `CaptureUnconfirmedAttempts()` preserves explicit
 same-key recovery; an unknown admission is not resubmitted as another attempt.
+An acknowledged settlement for that exact original handle can resolve admission
+uncertainty when it confirms callback non-entry, completed callback settlement
+and `notCommitted`. Invalid or unavailable receipts leave it retained. This
+resolution grants no callback permission and never resets the one-shot admission
+guard. Bounded cleanup retires confirmed handles; fresh reconciliation and the
+existing managed gate still control readiness and new work.
 `BeginStopping()` closes future scans/dispatch without cancelling an entered
 callback. The existing managed hosting lifetime joins the worker's actual
 Heartbeat callback, Jobs invocation and report/scope cleanup before borrowed

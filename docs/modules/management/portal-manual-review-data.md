@@ -14,7 +14,11 @@ These examples are native publications, distinct releases and explicit assignmen
 
 Instance names identify regional country APIs, a canary and billing workers. Rows retain their own reported versions. Retired registrations are closed through the native API and appear in Past. A canary registration intentionally has no observation: its only presence evidence is its actual registration receipt, with no invented health/lifecycle report. Other rows report ready/healthy through the native observation API; those snapshots naturally become stale after the service's existing freshness interval. The fixture does not run fake heartbeat loops or alter timestamps to manufacture freshness.
 
-The Country inventory includes a reported **Refresh country cache** job/resource example. Historical Applied/Faulted consumer reports remain separate from the current desired map. Reported inventory is neither a deployed Scheduler backend nor execution history; unsupported Task/Event/history screens retain their unavailable explanations.
+The Country inventory includes a reported **Refresh country cache** job/resource example. Historical Applied/Faulted consumer reports remain separate from the current desired map. Reported inventory remains separate from the selected native Scheduler records.
+
+Scheduler adds two active Tasks, **Reconcile European invoice batch** and **Validate UK invoice batch**, sharing a Job and the **European billing batch completed** source. Three authenticated events produce six native runs. One run retains a real committed fixture Operations result and a separate fresh resolver; one retains a failed, not-committed attempt, while four remain pending. No recurring worker is started. The existing review Configuration assignments remain selected for captured Task settings.
+
+Rule Engine adds the **Country eligibility** grid with residence, pensioner, income and referral columns. Historical, deployed and newer saved versions remain distinct, as do Applied, Rejected and lagging consumer reports. Operator A can edit Country Services rules; Operator B can read Billing Worker rules without mutation grants. These records describe synthetic fixture work and reported snapshots, not live business activity.
 
 All data lives in the existing fixture-owned database/schema and is removed only after native owners drain. The test-only issuer and finite manual lease remain in effect. Authored setup assertions are not passing runtime evidence; actual startup, browser, continuity and cleanup results are recorded by the parent execution owner.
 

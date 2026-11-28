@@ -43,7 +43,7 @@ public static class CountryScheduler
     /// <remarks>The caller separately supplies actual Transactions/Operations/Coordination, trusted workload scopes,
     /// native Scheduler REST registration and Messaging store/transport. No provider or credential is created here.</remarks>
     public static void Configure(CISApplicationBuilder builder, CISApplicationCentralConfigurationOptions central,
-        ManagementSchedulerClientOptions scheduler, TimeSpan pollingInterval, bool enabled = false)
+        ManagementSchedulerClientOptions scheduler, TimeSpan pollingInterval, bool enabled = false, bool includeCacheRefresh = false)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(central);
@@ -69,16 +69,34 @@ public static class CountryScheduler
             previous?.Invoke(value);
             CustomerDormancySettings.Validate((CustomerDormancySettings)value);
         };
+        if (includeCacheRefresh)
+        {
+            if (current.Enrollments.Any(item => item.ConfigurationType == typeof(CountryCacheRefreshSettings)
+                || item.ConfigurationId == CountryCacheRefreshScheduler.ConfigurationId))
+            {
+                throw new ArgumentException("Enroll the cache refresh settings once through this explicit recipe.");
+            }
+            validators.TryGetValue(typeof(CountryCacheRefreshSettings), out Action<IConfigurationObject>? previousRefresh);
+            validators[typeof(CountryCacheRefreshSettings)] = value =>
+            {
+                previousRefresh?.Invoke(value);
+                CountryCacheRefreshSettings.Validate((CountryCacheRefreshSettings)value);
+            };
+        }
         builder.Configuration = new(host, current.Store)
         {
             IsHealthCritical = current.IsHealthCritical ?? true,
             PollingInterval = pollingInterval,
             Factories = current.Factories,
             Validators = new ReadOnlyDictionary<Type, Action<IConfigurationObject>>(validators),
-            Enrollments = [.. current.Enrollments, new(typeof(CustomerDormancySettings), ConfigurationId, SchemaVersion, ConfigurationUpdateMode.HotReload)]
+            Enrollments = [.. current.Enrollments, new(typeof(CustomerDormancySettings), ConfigurationId, SchemaVersion, ConfigurationUpdateMode.HotReload),
+                .. includeCacheRefresh ? new ConfigurationEnrollment[]
+                {
+                    new(typeof(CountryCacheRefreshSettings), CountryCacheRefreshScheduler.ConfigurationId, SchemaVersion, ConfigurationUpdateMode.HotReload)
+                } : []]
         };
         builder.CentralConfiguration = central;
-        builder.Services.AddSingleton(new Selection(scheduler.RestClientName, enabled));
+        builder.Services.AddSingleton(new Selection(scheduler.RestClientName, enabled, includeCacheRefresh));
         builder.Services.AddCisMessageRoute(new MessageRouteDefinition<ManagementSchedulerOutcomeIntent>(OutcomeRoute,
             MessageKind.Event, new ManagementSchedulerOutcomeIntentCodec()));
         builder.UseMessaging();
@@ -129,7 +147,7 @@ public static class CountryScheduler
             occurredAtUtc.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture), EventContract,
             Encoding.UTF8.GetString(new CustomerDormancyCodec().Encode(input))), cancellationToken: token);
 
-    internal sealed record Selection(string ClientName, bool Enabled);
+    internal sealed record Selection(string ClientName, bool Enabled, bool IncludeCacheRefresh);
 }
 
 /// <summary>Passive retained root; Jobs supplies a separate detached exact capture for each run.</summary>
@@ -164,12 +182,24 @@ public sealed class CountrySchedulerIntegration : ICISApplicationIntegration
         services.AddSingleton(CountryScheduler.Binding());
         services.AddScoped<CustomerDormancyJob>();
         services.AddCisJobCategory(new(CountryMaintenanceJobs.CustomerScope, "lifecycle", "Lifecycle"));
+        if (selected.IncludeCacheRefresh)
+        {
+            services.AddSingleton(CountryCacheRefreshScheduler.Binding());
+            services.AddScoped<CountryCacheRefreshJob>();
+            services.AddCisJobCategory(new(CountryCacheRefreshScheduler.Scope, "maintenance", "Maintenance"));
+        }
         var limits = new JobRuntimeLimits(maximumInvocations: 1);
         services.AddCisJobCatalog(limits);
         services.AddCisJobs(new(0, selected.Enabled, jobs:
             [new(CountryMaintenanceJobs.CustomerScope, CountryMaintenanceJobs.CustomerJob,
-                new(JobExecutionMode.Scheduled, scheduledActivation: JobScheduledActivation.ExternalOccurrences), selected.Enabled)], limits: limits));
-        services.AddCisManagementSchedulerWorker(selected.ClientName, new([CountryScheduler.JobKey(EnvironmentOptions.ApplicationName)],
+                new(JobExecutionMode.Scheduled, scheduledActivation: JobScheduledActivation.ExternalOccurrences), selected.Enabled),
+                .. selected.IncludeCacheRefresh ? new JobSettings[]
+                {
+                    new(CountryCacheRefreshScheduler.Scope, CountryCacheRefreshScheduler.JobId,
+                        new(JobExecutionMode.Scheduled, scheduledActivation: JobScheduledActivation.ExternalOccurrences), selected.Enabled)
+                } : []], limits: limits));
+        services.AddCisManagementSchedulerWorker(selected.ClientName, new([CountryScheduler.JobKey(EnvironmentOptions.ApplicationName),
+            .. selected.IncludeCacheRefresh ? new[] { CountryCacheRefreshScheduler.Key(EnvironmentOptions.ApplicationName) } : []],
             pageSize: 25, maximumDispatchesPerWake: 1));
     }
 

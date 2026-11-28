@@ -5,7 +5,7 @@ export interface PortalListContext { readonly fromQuery?: string | undefined; re
 interface ApplicationRoute { readonly applicationId: string; readonly applicationName?: string | undefined; readonly context?: PortalListContext | undefined; }
 export interface ReportedJobRouteTarget {
   readonly registration?: string | undefined; readonly report?: string | undefined; readonly scope?: string | undefined; readonly job?: string | undefined;
-  readonly resource?: string | undefined; readonly mode?: string | undefined; readonly cursor?: string | undefined; readonly view?: string | undefined;
+  readonly resource?: string | undefined; readonly mode?: string | undefined; readonly cursor?: string | undefined; readonly instanceCursor?: string | undefined; readonly view?: string | undefined;
 }
 
 /** A bounded cosmetic label. Exact native selectors, never this lossy label, identify the resource. */
@@ -43,7 +43,17 @@ export function configurationRoute(input: ApplicationRoute & {
 export function jobDetailsRoute(input: ApplicationRoute & { readonly target: ReportedJobRouteTarget }): string {
   const target = input.target;
   return route(`${applicationPath(input)}/jobs/details`, { applicationId: input.applicationId, registration: target.registration, report: target.report,
-    scope: target.scope, job: target.job, resource: target.resource, mode: target.mode, cursor: target.cursor, view: target.view, ...listValues(input.context) });
+    scope: target.scope, job: target.job, resource: target.resource, mode: target.mode, cursor: target.cursor, instanceCursor: target.instanceCursor,
+    view: target.view, ...listValues(input.context) });
+}
+
+export function instanceInventoryRoute(input: ApplicationRoute & {
+  readonly registrationId: string; readonly report?: string | undefined; readonly cursor?: string | undefined;
+}): string {
+  if (!isUuid(input.registrationId) || input.report !== undefined && !isOrderedInteger(input.report)
+    || input.cursor !== undefined && !isCursor(input.cursor)) { throw new TypeError("Select one exact instance inventory report."); }
+  return route(`${applicationPath(input)}/instances/${input.registrationId}/inventory`,
+    { applicationId: input.applicationId, report: input.report, cursor: input.cursor, ...listValues(input.context) });
 }
 
 function listValues(context: PortalListContext | undefined): Readonly<Record<string, string | undefined>> {

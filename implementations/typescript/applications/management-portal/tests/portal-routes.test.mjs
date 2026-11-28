@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applicationSelection, configurationSelection, validRouteParameters } from "../src/page-input.ts";
-import { applicationRoute, configurationRoute, jobDetailsRoute, readableSlug } from "../src/portal-routes.ts";
+import { applicationSelection, configurationSelection, reportedJobSelection, validRouteParameters } from "../src/page-input.ts";
+import { applicationRoute, configurationRoute, instanceInventoryRoute, jobDetailsRoute, readableSlug } from "../src/portal-routes.ts";
 
 const applicationId = "11111111-1111-1111-1111-111111111111", otherApplication = "22222222-2222-2222-2222-222222222222";
 const selected = { applicationId, configurationId: "country.settings", schemaVersion: "9223372036854775807" };
@@ -66,6 +66,35 @@ test("reported job detail path stays separate from its list and preserves every 
   assert.equal(url.pathname, "/applications/country-data/jobs/details");
   for (const [key, value] of Object.entries(target)) { assert.equal(url.searchParams.get(key), value); }
   assert.notEqual(url.pathname, parse(applicationRoute({ applicationId, applicationName: "Country Data", tab: "jobs" })).pathname);
+});
+
+test("instance inventory routes retain exact registration and original report independently of cosmetic names", () => {
+  const url = parse(instanceInventoryRoute({ applicationId, applicationName: "Country Data", registrationId: otherApplication,
+    report: "9223372036854775807", cursor: "instance-page", context: { fromQuery: "Country", fromEnvironment: "Development" } }));
+  assert.equal(url.pathname, `/applications/country-data/instances/${otherApplication}/inventory`);
+  assert.equal(applicationSelection("country-data", input(url)), applicationId);
+  assert.equal(url.searchParams.get("report"), "9223372036854775807");
+  assert.equal(url.searchParams.get("cursor"), "instance-page");
+  assert.equal(url.searchParams.get("fromEnvironment"), "Development");
+  for (const registrationId of ["same-instance-name", "", otherApplication.toUpperCase()]) {
+    if (registrationId !== otherApplication) { assert.throws(() => instanceInventoryRoute({ applicationId, registrationId })); }
+  }
+  for (const report of ["0", "01", "9223372036854775808"]) {
+    assert.throws(() => instanceInventoryRoute({ applicationId, registrationId: otherApplication, report }));
+  }
+});
+
+test("diagnostic bookmarks require exact registration report and job selectors while direct history stays independent", () => {
+  const target = { registration: otherApplication, report: "9007199254740993", scope: "scope / 日本語", job: "opaque-job",
+    resource: "partition-eu", mode: "future-mode", view: "task", cursor: "original-inventory-page" };
+  assert.deepEqual(reportedJobSelection(target), target, "Old Task/Event links retain diagnostic context without fabricating an association.");
+  for (const invalid of [{ registration: "named-instance" }, { report: "01" }, { registration: [otherApplication, otherApplication] },
+    { report: undefined }, { scope: "\ud800" }, { job: "" }, { cursor: "unicode-€" }]) {
+    assert.equal(reportedJobSelection({ ...target, ...invalid }), undefined);
+  }
+  const history = { scope: target.scope, job: target.job, view: "history" };
+  assert.deepEqual(reportedJobSelection(history), history);
+  assert.equal(reportedJobSelection({ ...history, registration: otherApplication }), undefined);
 });
 
 test("cosmetic slug generation is finite Unicode safe and never lets return context replace a native selector", () => {

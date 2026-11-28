@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using CIS.Management.Service.Backends;
 using CIS.Management.Service.Persistence;
 using CIS.Management.Wire;
@@ -105,17 +106,27 @@ internal sealed partial class ManagementSchedulerService
             SchedulerWorkerAuthority? worker = ordinary ? await store.ReadSchedulerWorkerAuthorityAsync(context, owner,
                 original.RegistrationId, original.Build, original.EffectivePolicy, options.Scheduler!, token) : null;
             bool historical = false;
+            bool originalEntry = delayedEntry && original.AdmissionKind != "terminalReconciliation"
+                && original.Role is ("execution" or "continuation" or "recovery");
+            bool retainedEntry = originalEntry && original.Sequence == "1";
             bool originalSettlement = originalTerminal || actualEntrySettlement || actualCleanup && (original.BusinessCompletion == "committed"
                 && original.BusinessOutcome is "succeeded" or "failed" or "cancelled" || original.EnteredAtUtc is not null)
-                || delayedEntry && original.AdmissionKind != "terminalReconciliation" && original.Role is ("execution" or "continuation" or "recovery")
+                || originalEntry && (long.Parse(original.Sequence, CultureInfo.InvariantCulture) > 2
+                    || original.Sequence == "2" && (original.CallbackEntered == true || original.EnteredAtUtc is not null))
                 || delayedProgress && original.EnteredAtUtc is not null;
-            if (worker is null && originalSettlement && await Allowed(SchedulerAuthority.WorkerLateReport,
+            if (worker is null && (originalSettlement || retainedEntry) && await Allowed(SchedulerAuthority.WorkerLateReport,
                 SchedulerAuthority.RunResource, SchedulerAuthority.Resource(applicationId, runId), token))
             {
-                chosenCapability = SchedulerAuthority.WorkerLateReport;
-                historical = true;
-                worker = await store.ReadSchedulerWorkerAuthorityAsync(context, owner, original.RegistrationId,
+                SchedulerWorkerAuthority? originalWorker = await store.ReadSchedulerWorkerAuthorityAsync(context, owner, original.RegistrationId,
                     original.Build, original.EffectivePolicy, options.Scheduler!, token, requireLive: false);
+                if (originalWorker is not null && (originalSettlement || originalWorker.RegistrationClosed))
+                {
+                    // An explicitly closed original can retain an entry observation
+                    // that never reached Management. This grants no callback entry.
+                    chosenCapability = SchedulerAuthority.WorkerLateReport;
+                    historical = true;
+                    worker = originalWorker;
+                }
             }
             if (worker is null)
             {

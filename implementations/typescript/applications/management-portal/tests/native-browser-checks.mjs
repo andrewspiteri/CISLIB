@@ -7,11 +7,11 @@ import { randomUUID } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 import { capturePortalContext, portalContextHeader, portalContextKey } from "../src/portal-context.ts";
 
-export async function verifyBrowser({ origin, applicationA, applicationB, registrationA, operatorAContext, operatorBContext, lookupOperatorContext, rollout, adoptionObservations, r08 = false, reviewCorrections = false, versionWorkflow = false, instanceStatus = false, firstVersion = false,
+export async function verifyBrowser({ origin, directory, applicationA, applicationB, registrationA, operatorAContext, operatorBContext, lookupOperatorContext, rollout, adoptionObservations, r08 = false, reviewCorrections = false, versionWorkflow = false, instanceStatus = false, firstVersion = false,
   newSaveRecovery = false, releaseConflict = false, configurationDeploy, configurationBoundary, instanceStatusBoundaries,
-  configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext, ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate, capabilityCatalog, schedulerEditor, schedulerHistory }) {
+  configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext, ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate, capabilityCatalog, schedulerEditor, schedulerHistory, schedulerCalendar }) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
-  const evidence = join(root, schedulerEditor != null ? ".artifacts/management-portal/CIS-0030/WORK-165"
+  const evidence = join(root, schedulerCalendar != null ? ".artifacts/management-portal/CIS-0030/WORK-211" : schedulerEditor != null ? ".artifacts/management-portal/CIS-0030/WORK-165"
     : schedulerHistory != null ? ".artifacts/management-portal/CIS-0030/WORK-166" : capabilityCatalog != null ? ".artifacts/management-portal/CIS-0030/WORK-175"
     : ruleEngineSchemaUpdate != null ? ".artifacts/management-portal/CIS-0031/schema-update"
     : ruleEngineInspection != null ? ".artifacts/management-portal/CIS-0031/WORK-012"
@@ -39,13 +39,16 @@ export async function verifyBrowser({ origin, applicationA, applicationB, regist
   }
   async function screenshot(page, name) { await page.screenshot({ path: join(evidence, name + ".png"), fullPage: true }); }
   try {
-    if (schedulerEditor != null || schedulerHistory != null) {
-      stage = schedulerEditor != null ? "whole-scheduled-task-editor" : "scoped-scheduler-history";
+    if (schedulerEditor != null || schedulerHistory != null || schedulerCalendar != null) {
+      stage = schedulerCalendar != null ? "weekly-calendar-scheduled-task" : schedulerEditor != null ? "whole-scheduled-task-editor" : "scoped-scheduler-history";
       const a = await context(operatorAContext), b = await context(operatorBContext);
       const page = await a.newPage(), pageB = await b.newPage();
       activePage = page;
-      const proofName = schedulerEditor != null ? "schedulerEditor" : "schedulerHistory";
-      const proof = schedulerEditor != null
+      const proofName = schedulerCalendar != null ? "schedulerCalendar" : schedulerEditor != null ? "schedulerEditor" : "schedulerHistory";
+      const proof = schedulerCalendar != null
+        ? await (await import("./native-scheduler-calendar-checks.mjs")).verifySchedulerCalendar({ page, pageB, origin, directory, applicationA, applicationB,
+          calendar: schedulerCalendar, screenshot, cases })
+        : schedulerEditor != null
         ? await (await import("./native-scheduler-editor-checks.mjs")).verifySchedulerEditor({ page, pageB, origin, applicationA, applicationB,
           editor: schedulerEditor, screenshot, cases })
         : await (await import("./native-scheduler-history-checks.mjs")).verifySchedulerHistory({ page, pageB, origin, applicationA, applicationB,
@@ -334,7 +337,10 @@ export async function verifyBrowser({ origin, applicationA, applicationB, regist
     await expect(panel).toContainText("Permission hints are advisory");
     await screenshot(page, "capability-panel-native");
     await page.getByRole("button", { name: "Close details" }).click();
-    await page.getByRole("tab", { name: "Scheduled jobs", exact: true }).click();
+    await page.getByRole("tab", { name: "Instances", exact: true }).click();
+    await instance.click();
+    await panel.getByRole("link", { name: "Instance-reported job inventory", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Instance-reported job inventory", exact: true })).toBeVisible();
     stage = "jobs-panel-and-full-details";
     const job = page.getByRole("button", { name: "Customer dormancy", exact: true });
     await expect(job).toBeVisible();
@@ -360,31 +366,29 @@ export async function verifyBrowser({ origin, applicationA, applicationB, regist
     await expect(page.locator(".report-facts").getByText(registrationA, { exact: true })).toBeVisible();
     await page.locator(".report-facts summary").click();
     await expect(page.locator(".report-facts .fact").filter({ hasText: "Reported app version" })).toContainText("1.0.0");
-    await expect(page.getByRole("link", { name: "Scheduled task details" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("link", { name: "Scheduled Tasks →", exact: true })).toBeInViewport({ ratio: 1 });
     await screenshot(page, "job-overview-native");
-    await page.getByRole("tab", { name: "Configuration", exact: true }).click();
+    await page.getByRole("tab", { name: "Reported configuration", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Reported local configuration" })).toBeVisible();
     await expect(page.locator(".fact").filter({ has: page.getByText("Local revision", { exact: true }) })).toContainText("0");
     await screenshot(page, "job-configuration-native");
     await page.getByRole("tab", { name: "Run history", exact: true }).click();
-    await expect(page.getByText("This service has no run-history API.", { exact: false })).toBeVisible();
+    await expect(page.getByText("This service does not support this Scheduler view.", { exact: true })).toBeVisible();
     await screenshot(page, "job-history-unavailable");
-    await page.getByRole("link", { name: "Scheduled task details" }).click();
-    await expect(page.getByRole("tablist", { name: "Scheduled task configuration" }).getByRole("tab")).toHaveCount(2);
-    await expect(page.getByRole("tab", { name: "Trigger", exact: true })).toBeVisible();
-    await page.getByRole("tab", { name: "Job", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Task job configuration" })).toBeVisible();
-    await page.getByRole("button", { name: "View run history" }).click();
-    await expect(page.getByText("The service has no task-history API.", { exact: false })).toBeVisible();
-    await screenshot(page, "task-history-unavailable");
-    await page.getByRole("link", { name: "← Job details", exact: true }).click();
-    await page.getByRole("link", { name: "Event details" }).click();
-    await expect(page.getByText("No immutable event record", { exact: false })).toBeVisible();
-    await screenshot(page, "event-unavailable");
-    await page.getByRole("link", { name: "← Back to scheduled jobs", exact: true }).click();
-    await expect(page.getByRole("tab", { name: "Scheduled jobs", exact: true })).toHaveAttribute("aria-selected", "true");
+    for (const legacy of ["task", "event"]) {
+      const bookmark = new URL(full); bookmark.searchParams.set("view", legacy);
+      await page.goto(bookmark.href);
+      await expect(page.getByRole("heading", { name: "Customer dormancy", exact: true })).toBeVisible();
+      await expect(page.getByRole("tablist", { name: "Scheduled task configuration", exact: true })).toHaveCount(0);
+      await expect(page.getByText("This retained link identifies an instance-reported job.", { exact: false })).toBeVisible();
+    }
+    await page.getByRole("link", { name: "← Back to instance inventory", exact: true }).click();
     await expect(job).toBeVisible();
-    cases.push("native-metadata-only-configuration", "native-feature-catalog-unavailable-and-collapsed-api-diagnostics", "native-whole-inventory-and-exact-report-navigation", "native-reported-local-configuration", "truthful-history-task-event-unavailable");
+    await page.getByRole("link", { name: "← Back to Instances", exact: true }).click();
+    await page.getByRole("tab", { name: "Scheduled Tasks", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Scheduled Tasks", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New Scheduled Task", exact: true })).toBeDisabled();
+    cases.push("native-metadata-only-configuration", "native-feature-catalog-unavailable-and-collapsed-api-diagnostics", "native-exact-instance-whole-inventory-and-original-report-navigation", "native-reported-local-configuration", "legacy-diagnostic-bookmarks-without-fabricated-task-event-editors", "scheduled-tasks-application-entry-keeps-unselected-backend-explicit");
 
     stage = "independent-browser-session-target-isolation";
     const b = await context(operatorBContext);
@@ -572,9 +576,11 @@ export async function verifyBrowser({ origin, applicationA, applicationB, regist
       try { await screenshot(activePage, "failure-" + stage); failureScreenshotSaved = true; }
       catch { /* The original assertion and all native cleanup remain required. */ }
     }
-    const sourceLine = error instanceof Error ? /(native-scheduler-editor-checks|native-scheduler-history-checks|native-rule-engine-inspection-checks|native-rule-engine-checks|native-browser-checks|native-config-save-consumer|native-config-deploy-consumer|native-configuration-menu-checks|native-deploy-session-checks|native-session-tabs-checks|native-configuration-refresh-checks|native-instance-status-boundaries-checks|native-configuration-boundaries-checks|native-instance-status-checks|native-configuration-versions-checks|native-configuration-checks|native-r08-checks|native-rollout-checks)\.mjs:(\d+):(\d+)/u.exec(error.stack ?? "") : null;
+    const sourceLine = error instanceof Error ? /(native-scheduler-calendar-checks|native-scheduler-refresh-checks|native-scheduler-editor-checks|native-scheduler-history-checks|native-rule-engine-inspection-checks|native-rule-engine-checks|native-browser-checks|native-config-save-consumer|native-config-deploy-consumer|native-configuration-menu-checks|native-deploy-session-checks|native-session-tabs-checks|native-configuration-refresh-checks|native-instance-status-boundaries-checks|native-configuration-boundaries-checks|native-instance-status-checks|native-configuration-versions-checks|native-configuration-checks|native-r08-checks|native-rollout-checks)\.mjs:(\d+):(\d+)/u.exec(error.stack ?? "") : null;
     // Source coordinates and fixed stages identify the failed assertion without persisting DOM, URLs or credentials.
     await writeFile(join(evidence, "browser-failure.json"), JSON.stringify({ stage, ruleEngineStage: error?.ruleEngineStage, completedCases: cases,
+      reactInvariantCodes: [...new Set(errors.flatMap(value => [...value.matchAll(/Minified React error #(\d{1,4})/gu)].map(match => Number(match[1]))))].slice(0, 8),
+      protectedOwnerLimitReached: errors.some(value => value.includes("The protected portal owner limit was reached.")),
       sourceFile: sourceLine === null ? null : sourceLine[1] + ".mjs",
       sourceLine: sourceLine === null ? null : Number(sourceLine[2]), sourceColumn: sourceLine === null ? null : Number(sourceLine[3]),
       ...(error?.schedulerManual === undefined ? {} : { schedulerManual: {

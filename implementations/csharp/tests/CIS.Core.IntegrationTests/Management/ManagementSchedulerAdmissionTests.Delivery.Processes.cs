@@ -437,7 +437,8 @@ public sealed partial class ManagementSchedulerAdmissionTests
             Assert.AreEqual(expected, (await publisher.PumpAsync()).Confirmed);
             for (int index = 0; index < expected; index++)
             {
-                Assert.AreEqual(MessageDispatchOutcome.Handled, (await received.NextAsync()).Outcome);
+                MessageDispatchResult dispatch = await received.NextAsync();
+                Assert.AreEqual(MessageDispatchOutcome.Handled, dispatch.Outcome, dispatch.SafeCode);
             }
             Assert.AreEqual(0, (await publisher.PumpAsync()).Attempted);
         }

@@ -353,6 +353,29 @@ internal static partial class ManagementEndpoints
         {
             return ManagementHttp.Problem(context, 404, "management.not_found");
         }
+        if (context.Request.Query.ContainsKey("registrationId"))
+        {
+            if (!ManagementDiscoveryQuery.TryReadInventoryRegistration(context, out string registrationId))
+            {
+                return ManagementHttp.Problem(context, 400, "management.invalid_query");
+            }
+            ManagementStoreResult<IReadOnlyList<ManagementInventoryEntry>> selected = await store.ReadInventoryAsync(applicationId,
+                registrationId, store.WireLimits.MaximumInventoryResponseBytes - 4096, context.RequestAborted);
+            if (selected.Code == "management.inventory.exact.unsupported")
+            {
+                return ManagementHttp.Problem(context, 501, selected.Code);
+            }
+            if (selected.Code == "management.not_found" || selected.Code is null && selected.Value is { Count: 0 } && selected.IsKnownCommitted)
+            {
+                return ManagementHttp.Problem(context, 404, "management.not_found");
+            }
+            if (selected.Code is not null || selected.Value is not { Count: 1 } || !selected.IsKnownCommitted || selected.HasMore
+                || selected.Value[0].RegistrationId != registrationId)
+            {
+                return ManagementHttp.Problem(context, 503, selected.Code ?? "management.inventory.exact.invalid_response");
+            }
+            return ManagementHttp.Json(new ManagementPage<ManagementInventoryEntry>(selected.Value), limits: store.WireLimits);
+        }
         const string endpoint = "inventory";
         if (!ManagementHttp.TryPage(context, cursors, endpoint, applicationId, out int size, out string? after))
         {

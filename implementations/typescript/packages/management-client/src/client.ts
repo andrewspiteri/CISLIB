@@ -92,6 +92,12 @@ export class ManagementClient implements ManagementApiDiscoveryClientPort {
   listInventory(applicationId: string, page?: PageRequest, context?: ClientCallContext): Promise<ManagementCallResult<Page<InventoryItem>>> {
     return this.call("GET", "inventory", () => "applications/" + uuid(applicationId) + "/inventory" + pageQuery(page), "InventoryPage", context);
   }
+  /** Reads one whole original registration report through the native application-bound selection. */
+  getInventory(applicationId: string, registrationId: string, context?: ClientCallContext): Promise<ManagementCallResult<InventoryItem>> {
+    return this.call("GET", "inventory", () => "applications/" + uuid(applicationId)
+      + "/inventory?registrationId=" + uuid(registrationId), "InventoryPage", context,
+      undefined, undefined, undefined, undefined, undefined, undefined, registrationId);
+  }
   getCapabilities(applicationId: string, context?: ClientCallContext): Promise<ManagementCallResult<Capabilities>> {
     return this.call("GET", "capabilities", () => "applications/" + uuid(applicationId) + "/capabilities", "Capabilities", context);
   }
@@ -118,7 +124,8 @@ export class ManagementClient implements ManagementApiDiscoveryClientPort {
   private async call<T>(method: "GET" | "PUT" | "DELETE", operation: string, path: () => string, responseSchema: ManagementSchema,
     context?: ClientCallContext, requestSchema?: ManagementSchema, requestBody?: unknown,
     commandHeaders?: Readonly<Record<string, string>>, operationKey?: string,
-    control?: { readonly registrationId: string; readonly attemptId: string }, applicationId?: string): Promise<ManagementCallResult<T>> {
+    control?: { readonly registrationId: string; readonly attemptId: string }, applicationId?: string,
+    inventoryRegistrationId?: string): Promise<ManagementCallResult<T>> {
     const result = await executeRequest<T, Problem>({
       operation,
       transport: this.transport,
@@ -159,6 +166,13 @@ export class ManagementClient implements ManagementApiDiscoveryClientPort {
             }
             if (responseSchema === "MetadataResult" && operationKey !== undefined && (value as MetadataResult).operation.key !== operationKey) {
               throw new ClientProtocolFailure("response.operation_key_mismatch");
+            }
+            if (inventoryRegistrationId !== undefined) {
+              const page = value as Page<InventoryItem>;
+              if (page.items.length !== 1 || page.nextCursor !== undefined || page.items[0]?.registrationId !== inventoryRegistrationId) {
+                throw new ClientProtocolFailure("response.inventory_registration_mismatch");
+              }
+              return { value: page.items[0] as T };
             }
             return { value };
           }

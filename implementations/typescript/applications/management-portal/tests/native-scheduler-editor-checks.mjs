@@ -47,7 +47,7 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   assert.match(taskId, /^[0-9a-f-]{36}$/u);
   const name = page.getByLabel("Task name", { exact: true });
   await name.fill("Portal invoice Task");
-  const enabled = page.getByLabel("Enabled desired Task", { exact: true });
+  const enabled = page.getByLabel("Task enabled", { exact: true });
   await enabled.check();
   const enabledBounds = await enabled.boundingBox();
   assert.ok(enabledBounds !== null && enabledBounds.width < 32 && enabledBounds.height < 32,
@@ -71,6 +71,9 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
       jobOptions: await page.getByLabel("Registered Job", { exact: true }).locator("option").count() };
     throw error;
   }
+  const inputMapping = page.locator("details.task-input-mapping");
+  await expect(inputMapping).not.toHaveAttribute("open", "");
+  await inputMapping.locator("summary").click();
   await expect(page.getByLabel("Resource mapping", { exact: true })).toHaveValue("constant");
   await page.getByLabel("Resource", { exact: true }).fill("invoices");
   await page.getByRole("button", { name: "Add input mapping", exact: true }).click();
@@ -128,7 +131,7 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   await expect(versions.getByLabel("Version note", { exact: true })).toHaveValue("Portal Task settings version");
   await expect(page.getByLabel("Registered Job", { exact: true })).toBeDisabled();
   await versions.getByLabel("Application JSON", { exact: true }).fill('{"Greeting":"Applied typed Task defaults","Enabled":true,"Count":2}');
-  await expect(page.getByRole("button", { name: "Preview whole Scheduled Task", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Preview task", exact: true })).toBeEnabled();
   await expect(page.getByLabel("Registered Job", { exact: true })).toBeDisabled();
   await versions.getByRole("button", { name: "Save version", exact: true }).click();
   await expect(versions.getByRole("button", { name: "Edit as new version", exact: true })).toBeVisible();
@@ -163,8 +166,19 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   await expect.poll(async () => (await read(`triggers/${editor.triggerId}`)).value.definition.configuration.releaseId).toBe(releaseId);
   await triggerPanel.getByRole("button", { name: "Use this source’s current settings in Task", exact: true }).click();
   await page.getByLabel("Reason / note", { exact: true }).fill("Create the reviewed complete Task");
-  const preview = page.getByRole("button", { name: "Preview whole Scheduled Task", exact: true });
-  await expect.poll(async () => { await preview.click(); return await page.getByText("Native Task validation passed", { exact: true }).count(); }).toBe(1);
+  const preview = page.getByRole("button", { name: "Preview task", exact: true });
+  await expect.poll(async () => {
+    await expect(preview).toBeEnabled();
+    const responsePromise = page.waitForResponse(response => response.url() === `${base}/tasks/preview` && response.request().method() === "POST");
+    await preview.click();
+    const response = await responsePromise;
+    assert.equal(response.status(), 200);
+    const reply = await response.json();
+    assert.equal(reply.state, "ready");
+    await expect(preview).toBeEnabled();
+    return reply.value.valid;
+  }, { timeout: 30000 }).toBe(true);
+  await expect(page.getByText("Native Task validation passed", { exact: true })).toBeVisible();
   await screenshot(page, "scheduler-whole-task-native-preview");
   cases.push("existing-configuration-save-deploy-actual-typed-owner-adoption-and-whole-task-preview");
 
@@ -182,7 +196,7 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
     } finally { await response.dispose(); }
   };
   await page.route(`${base}/tasks`, lost);
-  await page.getByRole("button", { name: "Save Scheduled Task", exact: true }).click();
+  await page.getByRole("button", { name: "Save task", exact: true }).click();
   await expect(page.getByText("The Task step is not fully confirmed. Its original key and your draft are retained.", { exact: true })).toBeVisible();
   await page.unroute(`${base}/tasks`, lost);
   await expect(name).toHaveValue("Portal invoice Task");
@@ -198,14 +212,14 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   assert.equal(recoveredReply.value.disposition, "applied");
   assert.equal(recoveredReply.value.original.result.kind, "taskCreated");
   await expect(originals.last().getByText("Original change committed", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Activate desired revision", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Activate", exact: true })).toBeVisible();
   assert.equal(sends, 1, "Recovery checks the retained original; it never resubmits the Task.");
   assert.equal((await read(`tasks/${taskId}`)).value.desiredRevision, "1");
-  await expect(page.getByRole("button", { name: "Activate desired revision", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Activate", exact: true })).toBeDisabled();
   await expect(name).toHaveValue("Portal invoice Task");
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Discard local Task edits", exact: true }).click();
-  await page.getByRole("button", { name: "Activate desired revision", exact: true }).click();
+  await page.getByRole("button", { name: "Activate", exact: true }).click();
   await expect.poll(async () => (await read(`tasks/${taskId}`)).value.activeRevision).toBe("1");
   await expect(page.getByText("active", { exact: true })).toBeVisible();
   const [manualRead] = await Promise.all([
@@ -232,7 +246,8 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   cases.push("lost-task-delivery-original-key-recovery-without-new-write-and-native-manual-admission");
 
   // Native competing update, not a controlled browser success. The old active capture must survive.
-  await page.getByLabel("Resource", { exact: true }).fill("invoices-local-draft");
+  if (!await inputMapping.evaluate(element => element.open)) { await inputMapping.locator("summary").click(); }
+  await inputMapping.getByLabel("Resource", { exact: true }).fill("invoices-local-draft");
   await expect(page.getByRole("button", { name: "Disable Task", exact: true })).toBeDisabled();
   await expect(name).toHaveValue("Portal invoice Task");
   const observed = await read(`tasks/${taskId}`), task = observed.value;
@@ -250,13 +265,13 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   await expect(page.getByText("Another operator changed this Task. Your draft is retained.", { exact: true })).toBeVisible();
   await expect(name).toHaveValue("Portal invoice Task");
   await expect(page.getByLabel("Resource", { exact: true })).toHaveValue("invoices-local-draft");
-  for (const action of ["Activate desired revision", "Enable Task", "Disable Task", "Retire Task", "Run now"]) {
+  for (const action of ["Activate", "Enable Task", "Disable Task", "Retire Task", "Run now"]) {
     await expect(page.getByRole("button", { name: action, exact: true })).toBeDisabled();
   }
   await page.getByRole("button", { name: "Use current revision as reviewed baseline", exact: true }).click();
   await preview.click();
   await expect(page.getByText("Native Task validation passed", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Save Scheduled Task", exact: true }).click();
+  await page.getByRole("button", { name: "Save task", exact: true }).click();
   await expect.poll(async () => (await read(`tasks/${taskId}`)).value.desiredRevision).toBe("3");
   await screenshot(page, "scheduler-desired-active-and-originals");
   cases.push("native-concurrent-task-revision-retains-local-draft-and-old-active-capture");

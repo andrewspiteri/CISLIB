@@ -23,6 +23,7 @@ public sealed partial class ManagementSchedulerJobAttemptEntry : IJobAttemptEntr
     private int entered;
     private bool enteredConfirmed;
     private bool settledConfirmed;
+    private bool noEntrySettlementConfirmed;
     private ManagementSchedulerAttemptReport? enteredReport;
     private ManagementSchedulerAttemptReport? settlementReport;
     private int admissionDisposition = -1;
@@ -86,8 +87,9 @@ public sealed partial class ManagementSchedulerJobAttemptEntry : IJobAttemptEntr
     /// <summary>Gets whether exact original reports still require confirmation; this is not permission to repeat business code.</summary>
     public bool HasUnconfirmedReports => enteredReport is not null && !Volatile.Read(ref enteredConfirmed)
         || settlementReport is not null && !Volatile.Read(ref settledConfirmed);
-    /// <summary>Gets whether the original admission acknowledgement remains unknown. A new attempt cannot resolve it.</summary>
-    public bool HasUnconfirmedAdmission => Volatile.Read(ref admissionDisposition) == (int)JobAttemptAdmissionDisposition.Unknown;
+    /// <summary>Gets whether the original admission remains unresolved by its acknowledgement or an acknowledged original no-entry settlement.</summary>
+    public bool HasUnconfirmedAdmission => Volatile.Read(ref admissionDisposition) == (int)JobAttemptAdmissionDisposition.Unknown
+        && !Volatile.Read(ref noEntrySettlementConfirmed);
 
     internal bool BelongsTo(ManagementSchedulerJobRunSource expected, AdmittedJobRun run)
         => ReferenceEquals(source, expected) && ReferenceEquals(run.AttemptEntry, this)
@@ -228,6 +230,13 @@ public sealed partial class ManagementSchedulerJobAttemptEntry : IJobAttemptEntr
             {
                 await ReportAsync(settlement, cancellationToken).ConfigureAwait(false);
                 settledConfirmed = true;
+                if (settlement is { CallbackEntered: false, CallbackSettled: true, BusinessCompletion: "notCommitted" })
+                {
+                    // This acknowledges the retained original attempt's completed
+                    // no-entry responsibility. It grants no callback permission and
+                    // leaves the one-shot admission guard and command untouched.
+                    Volatile.Write(ref noEntrySettlementConfirmed, true);
+                }
             }
         }
         finally

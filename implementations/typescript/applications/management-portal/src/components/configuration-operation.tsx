@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import type { CommandReceipt } from "../command-receipts.ts";
 import type { ConfigurationCommandIntent, ConfigurationCommandObservation } from "../configuration-command-results.ts";
 import { resolvedConfigurationOriginal } from "../configuration-command-results.ts";
@@ -10,18 +10,32 @@ import type { PortalReply } from "../portal-model.ts";
 import { ProtectedStateOwner } from "../protected-state.ts";
 import { useProtectedPortal } from "./protected-context";
 import { TechnicalDetails } from "./shared";
+import { useProtectedRegistration } from "./protected-registration";
 
 /** One existing native command family. Receipts and the caller's explicit Save/Deploy intent remain separate. */
-export function useConfigurationOperation() {
+export function useConfigurationOperation({ deferIdleRegistration = false, active = true }: {
+  readonly deferIdleRegistration?: boolean; readonly active?: boolean;
+} = {}) {
   const { owner: portal, snapshot: session } = useProtectedPortal();
   const [owner] = useState(() => new ProtectedStateOwner<ConfigurationCommandObservation>({ context: session.context, receipts: portal.receipts }));
   const [, redraw] = useState(0);
-  useEffect(() => portal.register(owner), [portal, owner]);
+  const registration = useProtectedRegistration(owner, { deferIdleRegistration });
+  const activeNow = useRef(active);
+  activeNow.current = active;
+  function ensureRegistered() {
+    if (!activeNow.current) { throw new Error("The Configuration owner is inactive."); }
+    registration.ensureRegistered();
+  }
   const snapshot = owner.view.snapshot;
   const observation = snapshot !== undefined && session.context !== undefined && !session.blocked
     && portalContextKey(snapshot.context) === portalContextKey(session.context) ? snapshot.value : undefined;
   function target(path: string, method: string) { return { requestKey: path + (method === "GET" ? "#lookup" : "#submit") }; }
   async function request(path: string, init: RequestInit, intent: ConfigurationCommandIntent, key: string, recoverySignal?: AbortSignal, retainedFact?: ConfigurationCommandObservation) {
+    ensureRegistered();
+    try { return await exchange(path, init, intent, key, recoverySignal, retainedFact); }
+    finally { registration.retireIfEmpty(); }
+  }
+  async function exchange(path: string, init: RequestInit, intent: ConfigurationCommandIntent, key: string, recoverySignal?: AbortSignal, retainedFact?: ConfigurationCommandObservation) {
     const epoch = portal.getSnapshot().epoch;
     const previousSnapshot = owner.view.snapshot, currentContext = portal.getSnapshot().context;
     const previous = retainedFact ?? (previousSnapshot !== undefined && currentContext !== undefined && portalContextKey(previousSnapshot.context) === portalContextKey(currentContext)
@@ -76,11 +90,12 @@ export function useConfigurationOperation() {
     const previous = prior !== undefined && actual.context !== undefined && !actual.blocked && portalContextKey(prior.context) === portalContextKey(actual.context) ? prior.value : undefined;
     const cleanupRetry = previous?.disposition === "applied" && previous.key === receipt.key && previous.family === intent.family
       && sameTarget(previous.target, intent.target) && !configurationOperationCanAdvance(previous);
-    return !actual.blocked && actual.context !== undefined && !portal.receipts.recoveryBusy && owner.view.pendingRequests === 0
+    return activeNow.current && !actual.blocked && actual.context !== undefined && !portal.receipts.recoveryBusy && owner.view.pendingRequests === 0
       && (!resolvedConfigurationOriginal(previous) || cleanupRetry);
   }
   async function recover(receipt: CommandReceipt, path: string) {
     if (!canRecover(receipt)) { return; }
+    ensureRegistered();
     const intent = receiptIntent(receipt);
     if (intent === undefined) { return; }
     const prior = owner.view.snapshot, actual = portal.getSnapshot();
@@ -94,9 +109,9 @@ export function useConfigurationOperation() {
   function dismiss(receipt: CommandReceipt) {
     const value = owner.view.snapshot?.value;
     if (value?.key !== receipt.key || !resolvedConfigurationOriginal(value) || portal.receipts.forgetExact(receipt).kind !== "forgotten") { return false; }
-    owner.selectTarget(undefined); redraw(value => value + 1); return true;
+    owner.selectTarget(undefined); registration.retireIfEmpty(); redraw(value => value + 1); return true;
   }
-  return { owner, observation, request, canRecover, recover, dismiss };
+  return { owner, observation, request, canRecover, recover, dismiss, ensureRegistered };
 }
 function receiptIntent(receipt: CommandReceipt): ConfigurationCommandIntent | undefined {
   switch (receipt.family) {

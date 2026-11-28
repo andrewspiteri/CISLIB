@@ -245,6 +245,7 @@ Hints remain advisory.
 | `/applications/{id}/configuration?cursor=` | 25 exact application definitions, metadata only. |
 | `/applications/{id}/capabilities` | Trusted feature definitions and separately paged participation, with separate Service API diagnostics and advisory hints. |
 | `/applications/{id}/inventory?cursor=` | One complete bounded registration inventory, never truncated jobs. |
+| `/applications/{id}/instances/{registrationId}/inventory` | One exact native application-bound instance report; missing or foreign registrations never fall back to another page. |
 
 Inventory provides a registration UUID and application version, not an instance
 label. The UI may use a label only from an already returned matching instance;
@@ -264,13 +265,14 @@ restarts application paging. Opening an application retains that filter context.
 | Instances | Each registration's reported app version, presence and timestamps. Different registrations may report different versions; there is no application-wide current version. |
 | Configuration | Exact application/environment definition metadata, with no defaults, values or publication content. |
 | Capabilities | Trusted Trigger, Job and Command definitions, separately reported participation and secondary Service API details. Descriptions and advisory hints grant no authority. |
-| Scheduled jobs | One complete registration inventory per page, with scoped job/resource identities, supported modes, actual reported mode/state and report provenance. Supporting Scheduled mode does not establish a trigger or recurrence. |
+| Scheduled Tasks | The actual configured Task list and editor, with selected Trigger and registered Job, desired/active revisions and separate run history. |
 
 Click an item for its read-only side panel. Close or Escape returns focus to the
 originating item when it still exists, otherwise to the application heading.
-The Job panel's **View full details** pins the registration, report sequence,
+Open **Instance-reported job inventory** from an exact Instance panel for its
+whole native report. The Job panel's **View full details** pins the registration, report sequence,
 scoped job and resource/mode. Its Overview retains that report's version and
-timestamps; Configuration shows only reported local revision/enablement.
+timestamps; Reported configuration shows only reported local revision/enablement.
 
 Task configuration retains **Trigger** and **Job** tabs with independent selected
 versions and drafts. Existing Configuration Save/Deploy, typed adoption checks and
@@ -286,7 +288,7 @@ Missing facts say **Not reported**. See the
 **Refresh** rereads the current pages; an existing same-page result can remain
 visible with **Refreshing…** while that read runs. Superseded reads are aborted
 and cannot replace a newer target/tab. If a pinned report disappears, return to
-Scheduled jobs and select a current item. Unavailable/denied reads show their
+that exact Instance and explicitly select its current report. Unavailable/denied reads show their
 actual state. When a read reports session expiry, the page clears protected
 content and paging and presents **Sign in**. Presence and receipt timestamps remain observations, not readiness,
 current ownership or run-history evidence.
@@ -345,8 +347,19 @@ synthetic identities. Their actual native identities remain `managed-a` and
 `managed-b`. See the [manual review data guide](../../../../docs/modules/management/portal-manual-review-data.md)
 for the regional instance versions, closed/unreported registrations, Shared and
 Application JSON examples, and reported Refresh country cache job. These are
-native snapshots; they naturally become stale without further reports. The
-fixture supplies no Scheduler execution/history or typed Task/Event records.
+native snapshots; they naturally become stale without further reports.
+
+The same manual fixture also seeds **Scheduler** and **Rule Engine**. Operator A
+can inspect two active invoice Tasks, a Billing batch source, three source events
+and six runs. One run has an actual committed fixture Operations result and a
+separate fresh resolver; another has a failed, not-committed attempt. Remaining
+runs stay pending: the fixture starts no recurring worker. Existing native
+history setup uses one execution attempt here, so manual startup adds no retry
+backoff. The Task captures preserve the already assigned review Configuration.
+The **Country eligibility** ruleset has residence, pensioner, income and referral
+columns, historical/current/newer saved versions and separate applied/rejected/lagging
+deployment reports. Operator B retains read-only Billing Rule Engine access.
+These are isolated native test records, not live application workload evidence.
 
 The manual host lease is 30–3600 seconds. Synthetic access tokens are minted at
 each sign-in for the remaining captured lease, with the ordinary 30-second
@@ -370,8 +383,8 @@ adoption reports. Operator A can author Configuration, publish/release, review
 assignment changes and inspect adoption; Operator B remains read-only. Historical
 Applied/Faulted reports are intentionally separate from the current desired map
 and do not claim fresh consumer convergence. These remain isolated test records
-served through the real native APIs, not production fallback data or Scheduler
-execution/history.
+served through the real native APIs, not production fallback data. Scheduler
+history and Rule Engine records use the same fixture owners and finite lease.
 
 Create `stop.request` in the control directory to request normal cleanup, or let
 the one-hour maximum lease expire. `status.json` reports Node host/browser/issuer

@@ -46,10 +46,20 @@ try {
   const metadata = await verifyMetadataNavigation(page, applicationA, application);
   await page.getByRole('tab',{name:'Configuration',exact:true}).click();
   await expect(page.getByRole('button',{name:'shared.settings',exact:true})).toBeVisible();
-  await page.getByRole('tab',{name:'Scheduled jobs',exact:true}).click();
+  await page.getByRole('tab',{name:'Instances',exact:true}).click();
+  await page.getByRole('button',{name:'country-api-eu-02',exact:true}).click();
+  await page.getByRole('dialog').getByRole('link',{name:'Instance-reported job inventory',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('Item unavailable');
+  await expect(page.getByRole('button',{name:'Refresh country cache',exact:true})).toHaveCount(0);
+  await page.getByRole('link',{name:'← Back to Instances',exact:true}).click();
+  await page.getByRole('button',{name:'country-api-eu-01',exact:true}).click();
+  await page.getByRole('dialog').getByRole('link',{name:'Instance-reported job inventory',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Instance-reported job inventory',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Refresh country cache',exact:true})).toBeVisible();
-  cases.push('real-configuration-metadata-and-job-report');
+  cases.push('real-configuration-metadata-and-exact-instance-job-report-with-no-fallback-for-unreported-instance');
   await page.screenshot({path:join(directory,'manual-smoke.png'),fullPage:true});
+  await page.getByRole('link',{name:'← Back to Instances',exact:true}).click();
+  const schedulerAndRules = await verifyManualSchedulerAndRules(page, applicationA);
   const signout = await Promise.allSettled([
     page.waitForURL(url => url.origin === new URL(status.portalUrl).origin && url.pathname === '/api/auth/signout'),
     page.getByRole('link',{name:'Sign out',exact:true}).click()
@@ -98,7 +108,8 @@ try {
     if (dialog.type() !== 'confirm') { await dialog.dismiss(); assert.fail('Dirty Back must use its explicit confirmation.'); }
     dirtyExitAccepted = true; await dialog.accept();
   }));
-  await repairs.getByRole('button', {name:'Back to Configuration list',exact:false}).click();
+  await repairs.getByRole('navigation', {name:'Configuration breadcrumb',exact:true})
+    .getByRole('button', {name:'Configuration',exact:true}).click();
   await expect(repairs).toHaveURL(url => url.pathname.endsWith('/configuration') && url.searchParams.get('applicationId') === applicationA);
   assert.equal(dirtyExitAccepted, true, 'Leaving the unsubmitted local buffer requires an explicit discard choice.');
   await Promise.all(dialogCaptures);
@@ -109,7 +120,7 @@ try {
   assert.ok(formObservations.length >= 4);
   assert.ok(formObservations.every(item => item.origin === new URL(status.portalUrl).origin && item.site !== 'cross-site'));
   assert.ok(formObservations.some(item => item.path === '/api/auth/signout'), 'Real browser signout must submit its maintained CSRF form.');
-  report = {passed:true,cases,formObservations,metadataProofHashes:metadata,
+  report = {passed:true,cases,formObservations,metadataProofHashes:metadata,schedulerAndRuleProof:schedulerAndRules,
     configurationProofHashes:Object.fromEntries(Object.entries(configuration).map(([name,value]) => [name.endsWith('Sha256') ? name : name+'Sha256',name.endsWith('Sha256') ? value : sha(String(value))]))};
 } catch (error) {
   original = error;
@@ -154,6 +165,80 @@ async function get(page,path) {
   try { assert.equal(response.status(),200); const reply = await response.json(); assert.equal(reply.state,'ready'); return reply.value; }
   finally { await response.dispose(); }
 }
+
+async function verifyManualSchedulerAndRules(page, applicationId) {
+  const applicationUrl = page.url();
+  await page.getByRole('tab', {name:'Scheduled Tasks',exact:true}).click();
+  await expect(page.getByRole('heading', {name:'Scheduled Tasks',exact:true})).toBeVisible();
+  await expect(page.getByRole('button', {name:'Validate UK invoice batch',exact:true})).toBeVisible();
+  await expect(page.getByRole('button', {name:'New Scheduled Task',exact:true})).toBeEnabled();
+  await page.getByRole('button', {name:'Reconcile European invoice batch',exact:true}).click();
+  let panel = page.getByRole('dialog');
+  await expect(panel.getByRole('heading', {name:'Reconcile European invoice batch',exact:true})).toBeVisible();
+  await panel.getByRole('link', {name:'View run history',exact:true}).click();
+  const taskHistory = page.getByRole('region', {name:'Task run history',exact:true});
+  await expect(taskHistory.locator('[data-run-id]')).toHaveCount(3);
+  await taskHistory.getByLabel('Run state', {exact:true}).selectOption('succeeded');
+  await taskHistory.getByRole('button', {name:'Apply history filters',exact:true}).click();
+  await expect(taskHistory.locator('[data-run-id]')).toHaveCount(1);
+  const runId = await taskHistory.locator('[data-run-id]').getAttribute('data-run-id');
+  const detail = await get(page, `/api/portal/applications/${applicationId}/scheduler/runs/${runId}`);
+  assert.equal(detail.run.state, 'succeeded');
+  assert.equal(detail.run.attemptCount, '2');
+  assert.equal(detail.originalEffectProvenance.state, 'established');
+  await taskHistory.getByRole('button', {name:'View run',exact:true}).click();
+  panel = page.getByRole('dialog');
+  await expect(panel.getByRole('heading', {name:'Original effect producer',exact:true})).toBeVisible();
+  const attempts = panel.getByRole('region', {name:'Run attempts',exact:true});
+  await expect(attempts.locator('[data-attempt-id]')).toHaveCount(2);
+  const nativeAttempts = await get(page, `/api/portal/applications/${applicationId}/scheduler/runs/${runId}/attempts`);
+  const resolver = nativeAttempts.items.find(item => item.admissionKind === 'terminalReconciliation');
+  assert.ok(resolver);
+  assert.notEqual(resolver.attemptId, detail.originalEffectProvenance.attemptId);
+  const resolverRow = attempts.locator(`[data-attempt-id="${resolver.attemptId}"]`);
+  await resolverRow.locator('summary').first().click();
+  await expect(resolverRow).toContainText('grants no business callback entry');
+  await page.screenshot({path:join(directory,'manual-scheduler-run.png'),fullPage:true});
+  await panel.getByRole('button', {name:'View source event',exact:true}).click();
+  await expect(panel.getByRole('heading', {name:'Source event details',exact:true})).toBeVisible();
+  await expect(panel.getByRole('region', {name:'Source event',exact:true})).toBeVisible();
+  await expect(panel.locator('[data-run-id]')).toHaveCount(2);
+  await expect(panel.locator(`[data-run-id="${runId}"]`)).toHaveCount(1);
+  await panel.getByRole('button', {name:'Back to run',exact:true}).click();
+  await panel.getByRole('link', {name:'Job history',exact:true}).click();
+  await expect(page.getByRole('region', {name:'Job run history',exact:true}).locator('[data-run-id]')).toHaveCount(6);
+  cases.push('manual-native-scheduler-task-list-success-filter-original-and-resolver-source-event-and-six-job-runs');
+
+  await page.goto(applicationUrl);
+  await page.getByRole('tab', {name:'Capabilities',exact:true}).click();
+  await page.getByRole('link', {name:'Rule engines',exact:true}).click();
+  await expect(page.getByRole('heading', {name:'Registered rulesets',exact:true})).toBeVisible();
+  await page.getByRole('link', {name:'Country eligibility',exact:true}).click();
+  await page.getByRole('link', {name:'Versions',exact:true}).click();
+  await expect(page.getByRole('heading', {name:'Saved versions',exact:true})).toBeVisible();
+  for (const note of ['Historical eligibility','Initial eligibility','Expanded trial']) {
+    await expect(page.getByRole('button', {name:note,exact:true})).toBeVisible();
+  }
+  await page.getByRole('button', {name:'Initial eligibility',exact:true}).click();
+  await expect(page.getByRole('heading', {name:'Initial eligibility',exact:true})).toBeVisible();
+  await expect(page.getByText('Read only', {exact:false})).toBeVisible();
+  await page.getByRole('button', {name:'View saved rules',exact:true}).click();
+  const grid = page.getByRole('region', {name:'Rules grid',exact:true});
+  for (const column of ['Residence country','Pensioner','Monthly income','Referral']) {
+    await expect(grid.getByRole('columnheader', {name:column,exact:true})).toBeVisible();
+  }
+  await expect(grid.locator('tbody > tr')).toHaveCount(2);
+  await page.screenshot({path:join(directory,'manual-rule-saved-version.png'),fullPage:true});
+  await page.getByRole('link', {name:'Deployment',exact:true}).click();
+  await expect(page.getByRole('heading', {name:'Instance adoption',exact:true})).toBeVisible();
+  await expect(page.getByRole('row').filter({has:page.getByText('Rejected', {exact:true})})).toHaveCount(1);
+  await expect(page.getByText('Applied', {exact:true})).toBeVisible();
+  await expect(page.getByText('Pending', {exact:true})).toBeVisible();
+  cases.push('manual-native-rule-engine-saved-versions-read-only-typed-grid-and-distinct-deployment-observations');
+  await page.goto(applicationUrl);
+  return {taskIdSha256:sha(detail.run.taskId),runIdSha256:sha(runId),logicalJobRuns:6,savedRuleVersions:3};
+}
+
 async function verifyDesktopBounds(page,application) {
   assert.equal(typeof application.metadata.description,'string'); assert.ok(application.metadata.description.length > 0);
   const title = page.getByRole('heading',{name:application.metadata.displayName,exact:true});

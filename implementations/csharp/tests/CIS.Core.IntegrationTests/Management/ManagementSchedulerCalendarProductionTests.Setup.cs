@@ -170,7 +170,7 @@ public sealed partial class ManagementSchedulerCalendarProductionTests
         }
     }
 
-    private static async Task<ManagementSchedulerSettingsSelection> CalendarRelease(HttpClient editor, string application,
+    internal static async Task<ManagementSchedulerSettingsSelection> CalendarRelease(HttpClient editor, string application,
         string configuration, string publication, string suffix = "")
     {
         string prefix = "applications/" + application + "/configuration/" + configuration + "/";
@@ -200,12 +200,12 @@ public sealed partial class ManagementSchedulerCalendarProductionTests
         return response;
     }
 
-    private static async Task<AuthenticateResult> CalendarAuthenticate(IServiceProvider root, ManagementHostFixture fixture,
-        string subject, CancellationToken token)
+    internal static async Task<AuthenticateResult> CalendarAuthenticate(IServiceProvider root, ManagementHostFixture fixture,
+        string subject, CancellationToken token, string? bearerToken = null)
     {
         await using AsyncServiceScope native = root.CreateAsyncScope();
         var context = new DefaultHttpContext { RequestServices = native.ServiceProvider, RequestAborted = token };
-        context.Request.Headers.Authorization = "Bearer " + fixture.Token(subject);
+        context.Request.Headers.Authorization = "Bearer " + (bearerToken ?? fixture.Token(subject));
         AuthenticateResult result = await native.ServiceProvider.GetRequiredService<IAuthenticationService>()
             .AuthenticateAsync(context, ManagementHostFixture.Profile);
         Assert.IsTrue(result.Succeeded, result.Failure?.Message);

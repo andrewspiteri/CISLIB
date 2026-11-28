@@ -9,14 +9,19 @@ import type { PortalReply } from "../portal-model.ts";
 import { ProtectedStateOwner } from "../protected-state.ts";
 import { TechnicalDetails } from "./shared";
 import { useProtectedPortal } from "./protected-context";
+import { useProtectedRegistration } from "./protected-registration";
 
-export function useSchedulerCommand(intent: SchedulerIntent) {
+export function useSchedulerCommand(intent: SchedulerIntent, { deferIdleRegistration = false, active = true }: {
+  readonly deferIdleRegistration?: boolean; readonly active?: boolean;
+} = {}) {
   const { owner: portal, snapshot: session } = useProtectedPortal();
   const [owner] = useState(() => new ProtectedStateOwner<SchedulerOperationObservation>({ context: session.context, receipts: portal.receipts }));
   const [busy, setBusy] = useState(false), [message, setMessage] = useState<string>(), [, redraw] = useState(0);
   const pending = useRef(false), known = useRef(new Map<string, SchedulerOperationObservation>());
   const identity = JSON.stringify(intent), sessionKey = session.context === undefined ? undefined : portalContextKey(session.context);
-  useEffect(() => portal.register(owner), [portal, owner]);
+  const registration = useProtectedRegistration(owner, { deferIdleRegistration });
+  const activeNow = useRef(active);
+  activeNow.current = active;
   useEffect(() => { owner.selectTarget(undefined); known.current.clear(); }, [owner, identity, sessionKey]);
   const loaded = portal.receipts.load();
   const receipts = loaded.kind === "ready" ? loaded.receipts.filter(item => item.family === intent.family
@@ -26,6 +31,7 @@ export function useSchedulerCommand(intent: SchedulerIntent) {
   const base = `/api/portal/applications/${intent.target.applicationId}/scheduler/${intent.family === "management.scheduler.task.write"
     ? "tasks" : intent.family === "management.scheduler.trigger.write" ? "triggers" : "runs"}/${schedulerObject(intent)}`;
   async function exchange(receipt: CommandReceipt, path: string, init: RequestInit, signal?: AbortSignal) {
+    registration.ensureRegistered();
     const epoch = portal.getSnapshot().epoch;
     const target = { requestKey: path + (init.method === "GET" ? "#lookup" : "#submit"), applicationId: intent.target.applicationId };
     owner.selectTarget(target);
@@ -45,6 +51,7 @@ export function useSchedulerCommand(intent: SchedulerIntent) {
         }
         if (context === undefined || reply.value.family !== receipt.family || reply.value.key !== receipt.key
           || JSON.stringify(reply.value.target) !== JSON.stringify(intent.target)) { return { state: "unavailable" }; }
+        if (ticket.signal.aborted || owner.view.target?.requestKey !== target.requestKey) { return { state: "unavailable" }; }
         const combined = mergeSchedulerOperation(known.current.get(receipt.key), reply.value);
         known.current.set(receipt.key, combined);
         return { state: "ready", context, value: combined };
@@ -58,7 +65,7 @@ export function useSchedulerCommand(intent: SchedulerIntent) {
   async function start(path: string, method: "POST" | "PUT", body: object, precondition?: string) {
     portal.checkExpiry();
     const current = portal.getSnapshot();
-    if (pending.current || current.context === undefined || current.blocked || current.verification !== undefined) { return undefined; }
+    if (!activeNow.current || pending.current || current.context === undefined || current.blocked || current.verification !== undefined) { return undefined; }
     const prior = portal.receipts.load();
     if (prior.kind !== "ready") { setMessage("Original references are unavailable. Nothing was submitted."); return undefined; }
     for (const receipt of prior.receipts.filter(item => item.family === intent.family && JSON.stringify(item.target) === JSON.stringify(intent.target))) {
@@ -69,16 +76,18 @@ export function useSchedulerCommand(intent: SchedulerIntent) {
       }
       known.current.delete(receipt.key);
     }
+    registration.ensureRegistered();
     const prepared = portal.receipts.prepare(intent);
     if (prepared.kind !== "prepared") { setMessage("The original key could not be retained. Nothing was submitted."); return undefined; }
     pending.current = true; setBusy(true); setMessage(undefined);
     try { return await exchange(prepared.receipt, path, { method, body: JSON.stringify(body), headers: {
       "Content-Type": "application/json", "Idempotency-Key": prepared.receipt.key,
       ...(precondition === "*" ? { "If-None-Match": "*" } : precondition === undefined ? {} : { "If-Match": precondition }) } }); }
-    finally { pending.current = false; setBusy(false); }
+    finally { pending.current = false; setBusy(false); registration.retireIfEmpty(); }
   }
   async function recover(receipt: CommandReceipt) {
-    if (pending.current || portal.receipts.recoveryBusy) { return; }
+    if (!activeNow.current || pending.current || portal.receipts.recoveryBusy) { return; }
+    registration.ensureRegistered();
     pending.current = true; setBusy(true); setMessage(undefined);
     const path = `${base}/operations/${encodeURIComponent(receipt.key)}`;
     try {
@@ -88,12 +97,17 @@ export function useSchedulerCommand(intent: SchedulerIntent) {
       const recovered = await portal.receipts.recover(receipt, (_original, signal) => exchange(receipt, path, { method: "GET" }, signal));
       return recovered.kind === "settled" ? recovered.value : undefined;
     }
-    finally { pending.current = false; setBusy(false); }
+    finally { pending.current = false; setBusy(false); registration.retireIfEmpty(); }
   }
   function forget(receipt: CommandReceipt) {
+    if (!activeNow.current) { return; }
     const fact = known.current.get(receipt.key);
     if (schedulerOperationResolved(fact) && fact?.transport.cleanupSucceeded && fact.original?.attemptCompletion?.cleanupSucceeded !== false) {
-      if (portal.receipts.forgetExact(receipt).kind === "forgotten") { known.current.delete(receipt.key); redraw(count => count + 1); }
+      if (portal.receipts.forgetExact(receipt).kind === "forgotten") {
+        known.current.delete(receipt.key);
+        if (deferIdleRegistration && owner.view.snapshot?.value.key === receipt.key) { owner.selectTarget(undefined); }
+        registration.retireIfEmpty(); redraw(count => count + 1);
+      }
     }
   }
   return { busy, message, receipts, observation, start, recover, forget };

@@ -38,6 +38,28 @@ Deploy the real Type Manager inventory with `CIS.CountryData`.
 
 ## Installed Job, settings and two sources
 
+The same explicit recipe can additionally select the real local catalogue refresh
+with `CountryScheduler.Configure(..., includeCacheRefresh: true)`. The ordinary
+tutorial and existing dormancy-only selection stay unchanged. Trusted metadata
+comes from `CountryCacheRefreshScheduler.Definition(application)` and the actual
+Jobs binding from `Binding()`. Its key is
+`[application,"job","country-catalogue","countries.refresh","1"]`, resource
+`country-cache`, with typed input `{"Reason":"Morning cache refresh"}`.
+Its separately enrolled HotReload settings use `country.cache-refresh.settings`,
+schema `"1"`, and `{"ExecutionTimeoutSeconds":30}`. The duration form declares
+seconds; the captured value must be from 1 through 300. That deadline cancels and
+joins the actual `CountryCatalog.OnElapsedAsync` call using the existing clock.
+The ordinary HTTP request timeout may be tighter, and the catalog's existing
+refresh/initial-load behavior is preserved.
+
+This refresh publishes a worker-local in-memory snapshot. It uses no Transactions
+commit or Operations journal, declares no durable result/checkpoint/recovery
+contract and never reports a fabricated `Committed`. A successful local callback
+returns no transaction completion; Scheduler settlement therefore preserves
+`unknown` business completion rather than claiming a durable original result.
+It proves neither a recoverable database effect nor refreshed caches across the
+fleet. The separate dormancy recipe below retains its genuine durable contracts.
+
 Install trusted definitions from `CountryScheduler.JobDefinition(application)` and
 `CustomSourceDefinition(application)`. The actual registered handler is
 `CustomerDormancyJob`, with exact Job key

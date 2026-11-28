@@ -4,6 +4,7 @@ import { CommandReceiptStore } from "../src/command-receipts.ts";
 import { PortalSessionCoordinator } from "../src/portal-session.ts";
 import { ProtectedStateOwner } from "../src/protected-state.ts";
 import { capturePortalContext } from "../src/portal-context.ts";
+import { adoptKnownProtectedContext } from "../src/protected-registration-context.ts";
 
 const applicationId = "11111111-1111-4111-8111-111111111111";
 
@@ -38,9 +39,9 @@ test("accepted document leave discards all local edit owners without forgetting 
 function context(session, operator = "1") {
   return { operatorId: operator.repeat(64), sessionAssociation: session.repeat(64), serviceAssociation: "a".repeat(64), expiresAtMs: 10000 };
 }
-function fixture() {
+function fixture(initialRaw = null) {
   let now = 1000;
-  let raw = null;
+  let raw = initialRaw;
   const storage = { getItem: () => raw, setItem: (_, value) => { raw = value; }, removeItem: () => { raw = null; } };
   const receipts = new CommandReceiptStore({ context: undefined, storage: () => storage, now: () => now,
     createKey: () => "22222222-2222-4222-8222-222222222222" });
@@ -153,10 +154,47 @@ test("a corrected clock needs an explicit fresh bootstrap and retains the origin
   assert.equal(f.portal.getSnapshot(), blocked, "Focus alone cannot restore protected state or create a retry loop.");
   assert.equal(f.portal.resumeClock(), true);
   assert.equal(owner.view.snapshot, undefined);
+  const deferred = f.owner();
+  adoptKnownProtectedContext(deferred, f.portal.getSnapshot().context);
+  assert.equal(f.raw(), original, "An empty deferred owner must preserve originals while corrected-clock bootstrap has no trusted context.");
   await owner.request(async () => {
     f.portal.observe(context("2"), f.portal.getSnapshot().epoch, owner);
     return { state: "ready", context: context("2"), value: "fresh" };
   });
   assert.equal(owner.view.snapshot.value, "fresh");
   assert.equal(f.raw(), original);
+});
+
+test("deferred empty owners preserve retained originals before trusted reload bootstrap and still obey authoritative signout", async () => {
+  const first = fixture(), writer = first.owner();
+  await writer.request(async () => {
+    first.portal.observe(context("2"), 0, writer);
+    return { state: "ready", context: context("2"), value: "original authorized view" };
+  });
+  const prepared = first.receipts.prepare({ family: "management.metadata.replace", target: { applicationId } });
+  assert.equal(prepared.kind, "prepared");
+  const retained = first.raw();
+  const reloaded = fixture(retained), deferred = reloaded.owner();
+  assert.equal(reloaded.portal.getSnapshot().context, undefined);
+  adoptKnownProtectedContext(deferred, reloaded.portal.getSnapshot().context);
+  adoptKnownProtectedContext(deferred, reloaded.portal.getSnapshot().context);
+  assert.equal(reloaded.raw(), retained, "Unknown render and request-registration context must not erase the original key.");
+  assert.equal(deferred.view.context, undefined);
+  await deferred.request(async ticket => {
+    assert.equal(ticket.context, undefined);
+    reloaded.portal.observe(context("2"), 0, deferred);
+    return { state: "ready", context: context("2"), value: "fresh authorized view" };
+  });
+  assert.equal(reloaded.receipts.load().receipts[0].key, prepared.receipt.key);
+  assert.equal(reloaded.raw(), retained);
+  const known = new ProtectedStateOwner({ context: undefined, receipts: reloaded.receipts, now: () => 1000 });
+  adoptKnownProtectedContext(known, reloaded.portal.getSnapshot().context);
+  assert.deepEqual(known.view.context, context("2"), "An actual trusted context is adopted before an empty deferred owner is used.");
+  assert.equal(reloaded.raw(), retained);
+  reloaded.portal.signOut();
+  const blocked = reloaded.owner();
+  adoptKnownProtectedContext(blocked, reloaded.portal.getSnapshot().context);
+  assert.equal(blocked.view.state, "unauthenticated");
+  assert.equal(blocked.view.snapshot, undefined);
+  assert.equal(reloaded.raw(), null, "Actual blocked-session registration still invalidates original references.");
 });

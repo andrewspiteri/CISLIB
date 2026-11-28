@@ -88,13 +88,16 @@ public sealed partial class PostgreSqlManagementStore
             {
                 return new("refused", "management.scheduler.business_attempts_exhausted");
             }
-            if (command.Role is "execution" or "continuation"
-                && business + await SchedulerUnresolvedBusinessStartsAsync(connection, transaction, run, selected, next)
-                    >= ManagementSchedulerLimits.MaximumAttempts)
+            int unresolvedStarts = await SchedulerUnresolvedBusinessStartsAsync(connection, transaction, run, selected, next);
+            long possibleStarts = business + unresolvedStarts;
+            if (command.Role == "execution"
+                    && (possibleStarts >= retry.MaximumAttempts || possibleStarts != 0 && !retry.Enabled)
+                || command.Role is ("execution" or "continuation") && possibleStarts >= ManagementSchedulerLimits.MaximumAttempts)
             {
                 // Missing entry telemetry is not proof that an admitted callback never ran.
-                // Keep its existing record as a potential start until an actual entry or
-                // a genuine settled no-entry observation resolves that responsibility.
+                // Keep its existing record against the captured retry allowance and hard
+                // ceiling until entry or a genuine no-entry settlement resolves it.
+                // Explicit checkpoint continuation retains its separate sixteen-start cap.
                 return new("deferred", "management.scheduler.capacity_exceeded");
             }
             string now = await SchedulerNowAsync(connection, transaction, next);

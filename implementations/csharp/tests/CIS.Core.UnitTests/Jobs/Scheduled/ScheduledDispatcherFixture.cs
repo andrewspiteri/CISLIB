@@ -45,7 +45,7 @@ internal sealed class ScheduledDispatcherFixture : IAsyncDisposable
     internal ScheduledDispatcherFixture(int maximumInvocations = 2, int maximumPending = 4,
         int? categoryMaximum = null, bool enabled = true, JobExecutionSettings? settings = null,
         IJobRunSource? source = null, IJobScheduleEvaluator? evaluator = null, IManagedWorkAdmission? managedAdmission = null,
-        Func<JobHandlerBinding, JobHandlerBinding>? configureBinding = null)
+        Func<JobHandlerBinding, JobHandlerBinding>? configureBinding = null, Action<IServiceCollection>? configureServices = null)
     {
         Settings = settings ?? new(JobExecutionMode.Scheduled,
             schedule: JobScheduleDescriptor.Daily(new(2, 0), "Europe/Malta", JobMissedRunPolicy.RunLatestOnce));
@@ -65,6 +65,7 @@ internal sealed class ScheduledDispatcherFixture : IAsyncDisposable
             Interlocked.Increment(ref HandlerConstructions);
             return new ScheduledHandler(this);
         });
+        configureServices?.Invoke(collection);
         services = collection.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         Runtime = new(catalog, new ScopeFactory(this), Configuration(1, enabled, categoryMaximum: categoryMaximum),
             source ?? AdmissionSource, evaluator, Clock, managedAdmission);

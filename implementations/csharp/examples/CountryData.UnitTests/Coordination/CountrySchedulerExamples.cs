@@ -25,7 +25,9 @@ public sealed class CountrySchedulerExamples
     }
 
     [TestMethod]
-    public async Task ExplicitRecipePreservesTheOneBootstrapAndPriorCountrySettingsEnrollmentWithoutPreparingCredentials()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ExplicitRecipePreservesTheOneBootstrapAndPriorCountrySettingsEnrollmentWithoutPreparingCredentials(bool includeCacheRefresh)
     {
         int prepared = 0;
         var management = new ManagementClientOptions("scheduler-unit-management") { BaseUrl = "https://management.invalid/" };
@@ -41,14 +43,19 @@ public sealed class CountrySchedulerExamples
         {
             builder.TypeManager = new(typeof(CountryApplication).Assembly);
             CountryCentralConfiguration.Configure(builder, central, TimeSpan.FromSeconds(10));
-            CountryScheduler.Configure(builder, central, nativeScheduler, TimeSpan.FromSeconds(10));
+            CountryScheduler.Configure(builder, central, nativeScheduler, TimeSpan.FromSeconds(10), includeCacheRefresh: includeCacheRefresh);
             Assert.AreSame(central, builder.CentralConfiguration);
             selected = builder.Configuration;
         });
         Assert.IsNotNull(selected);
-        Assert.HasCount(2, selected.Enrollments);
+        Assert.HasCount(includeCacheRefresh ? 3 : 2, selected.Enrollments);
         Assert.AreEqual(ConfigurationUpdateMode.RestartRequired, selected.Enrollments.Single(item => item.ConfigurationType == typeof(CountrySettings)).UpdateMode);
         Assert.AreEqual(ConfigurationUpdateMode.HotReload, selected.Enrollments.Single(item => item.ConfigurationType == typeof(CustomerDormancySettings)).UpdateMode);
+        Assert.AreEqual(includeCacheRefresh, selected.Enrollments.Any(item => item.ConfigurationType == typeof(CountryCacheRefreshSettings)));
+        if (includeCacheRefresh)
+        {
+            Assert.AreEqual(ConfigurationUpdateMode.HotReload, selected.Enrollments.Single(item => item.ConfigurationType == typeof(CountryCacheRefreshSettings)).UpdateMode);
+        }
         Assert.AreEqual(0, prepared);
     }
 

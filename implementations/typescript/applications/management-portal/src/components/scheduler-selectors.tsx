@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
-import type { CapabilityDefinition, CapabilityKey, ConfigurationAssignmentMap, Page, SchedulerSettingsSelection, SchedulerTrigger } from "@cislib/management-client";
+import { useEffect, useId, useRef, useState } from "react";
+import type { CapabilityDefinition, CapabilityKey, ConfigurationAssignmentMap, Page, SchedulerCalendar, SchedulerSettingsSelection, SchedulerTrigger } from "@cislib/management-client";
 import type { PortalApplication } from "../portal-model.ts";
 import { featureQuery } from "../portal-catalog.ts";
 import { schedulerKey } from "../scheduler-model.ts";
+import { portalContextKey } from "../portal-context.ts";
+import { useProtectedPortal } from "./protected-context";
 import { ConfigurationVersionPage } from "./configuration-version-page";
 import { Facts, Fact, Pager, ReadNotice, TechnicalDetails, queryUrl, ready, usePages, usePortalRead } from "./shared";
 
@@ -63,25 +65,43 @@ export function SchedulerSourcePicker({ applicationId, environment, sourceApplic
 }
 
 /** Reuses actual RM08 Save/Deploy/adoption owners. Selecting a map is not an adoption or activation assertion. */
-export function SchedulerConfiguration({ applicationId, definition, selected, change, title, revision, onLocalState, onExpanded, suspended = false }: {
+export function SchedulerConfiguration({ applicationId, definition, selected, change, title, revision, onLocalState, onExpanded, suspended = false,
+  active = true, onBusyChanged, onConfigurationChanged, onCandidatePayloadChanged, onCalendarCandidateChanged }: {
   readonly applicationId: string; readonly definition: CapabilityDefinition; readonly selected?: SchedulerSettingsSelection | undefined;
   readonly change: (selection: SchedulerSettingsSelection) => void; readonly title: string; readonly revision: number;
   readonly onLocalState?: ((dirtyOrBusy: boolean) => void) | undefined;
   readonly onExpanded?: ((expanded: boolean) => void) | undefined;
   readonly suspended?: boolean;
+  readonly active?: boolean;
+  readonly onBusyChanged?: ((busy: boolean) => void) | undefined;
+  readonly onConfigurationChanged?: (() => void) | undefined;
+  readonly onCandidatePayloadChanged?: ((payloadJson: string | undefined) => void) | undefined;
+  readonly onCalendarCandidateChanged?: ((calendar: SchedulerCalendar | undefined) => void) | undefined;
 }) {
   const releaseId = useId();
+  const { snapshot: session } = useProtectedPortal();
   const [open, setOpen] = useState(false), [localRevision, refresh] = useState(0), [release, choose] = useState("");
+  const [admittedScope, admitScope] = useState<string>();
   const [localBlocked, setLocalBlocked] = useState(false);
   useEffect(() => { onLocalState?.(localBlocked); }, [onLocalState, localBlocked]);
   useEffect(() => () => onLocalState?.(false), [onLocalState]);
   useEffect(() => { onExpanded?.(open); }, [onExpanded, open]);
   useEffect(() => () => onExpanded?.(false), [onExpanded]);
   const contract = definition.configurationContract;
-  const mapState = usePortalRead<ConfigurationAssignmentMap>(open || suspended || contract === undefined ? null : queryUrl(`/api/portal/applications/${applicationId}/configurations/${encodeURIComponent(contract.configurationId)}/assignments`,
+  const callbacks = useRef({ onConfigurationChanged, onCandidatePayloadChanged, onCalendarCandidateChanged });
+  callbacks.current = { onConfigurationChanged, onCandidatePayloadChanged, onCalendarCandidateChanged };
+  const definitionScope = JSON.stringify([applicationId, definition.key, contract?.configurationId, contract?.schemaVersion,
+    session.context === undefined ? null : portalContextKey(session.context)]);
+  useEffect(() => () => { callbacks.current.onCandidatePayloadChanged?.(undefined); callbacks.current.onCalendarCandidateChanged?.(undefined); }, [definitionScope]);
+  const mapState = usePortalRead<ConfigurationAssignmentMap>(!active || open || suspended || contract === undefined ? null : queryUrl(`/api/portal/applications/${applicationId}/configurations/${encodeURIComponent(contract.configurationId)}/assignments`,
     { schemaVersion: contract.schemaVersion }), revision + localRevision);
   const incoming = ready(mapState), map = incoming !== undefined && incoming.applicationId === applicationId
     && incoming.configurationId === contract?.configurationId && incoming.schemaVersion === contract.schemaVersion ? incoming : undefined;
+  const initialReleaseId = selected?.releaseId ?? (!mapState.busy && !mapState.stale ? map?.defaultReleaseId : undefined);
+  const currentMap = !mapState.busy && !mapState.stale ? map : undefined;
+  useEffect(() => {
+    if (active && !session.blocked && session.context !== undefined && (initialReleaseId !== undefined || currentMap !== undefined)) { admitScope(definitionScope); }
+  }, [active, session.blocked, session.context, initialReleaseId, currentMap, definitionScope]);
   const releases = [...new Set([...(map?.defaultReleaseId === undefined ? [] : [map.defaultReleaseId]), ...(map?.overrides.map(item => item.releaseId) ?? [])])];
   return <section className="card"><h3>{title}</h3><p>Persistent settings use the existing Configuration Save and Deploy flow. Invocation mappings are separate.</p>
     {contract === undefined ? <p className="notice">This definition supplies no editable Configuration contract.</p> : <>
@@ -99,9 +119,11 @@ export function SchedulerConfiguration({ applicationId, definition, selected, ch
       <p className="muted">A selected deployment still requires the actual owner’s adoption. Whole-task preview checks the inherited workload and exact settings; it can refuse a different targeted release.</p>
       <TechnicalDetails fields={[{ label: "Selected release", value: selected?.releaseId }, { label: "Selected assignment generation", value: selected?.assignmentGeneration },
         { label: "Current assignment generation", value: map?.generation }]} />
-      {!open ? null : <ConfigurationVersionPage key={JSON.stringify([applicationId, contract.configurationId, contract.schemaVersion])}
+      {!open && admittedScope !== definitionScope || session.blocked ? null : <ConfigurationVersionPage key={definitionScope}
         applicationId={applicationId} configurationId={contract.configurationId} schemaVersion={contract.schemaVersion} context={{}}
-        embedded fields={contract.shape} onLocalState={setLocalBlocked} />}
+        {...(initialReleaseId === undefined ? {} : { initialReleaseId })}
+        embedded ownerForm={!open} active={active} fields={contract.shape} form={definition.form} onLocalState={setLocalBlocked} onBusyChanged={onBusyChanged}
+        onConfigurationChanged={onConfigurationChanged} onCandidatePayloadChanged={onCandidatePayloadChanged} onCalendarCandidateChanged={onCalendarCandidateChanged} />}
     </>}
   </section>;
 }

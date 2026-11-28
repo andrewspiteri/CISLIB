@@ -310,7 +310,7 @@ public sealed partial class PostgreSqlManagementStore
         {
             try
             {
-                _ = ManagementSchedulerCalendarProvider.ReadSettings(payload, calendarActivation);
+                _ = ManagementSchedulerCalendarProvider.ReadSettings(payload, sourceProvider, calendarActivation);
             }
             catch (Exception error) when (error is ArgumentException or JsonException or TimeZoneNotFoundException or InvalidTimeZoneException)
             {

@@ -9,6 +9,8 @@ namespace CIS.Management;
 /// <remarks>No local queue, ownership lease or business retry policy is created. Unknown runs are observed, never automatically replayed.</remarks>
 public sealed class ManagementSchedulerWorker : IManagedStateReconciler, IHeartbeatSubscriber, IAsyncDisposable
 {
+    private const int MaximumRetainedAttempts = 100;
+
     private readonly object gate = new();
     private readonly SemaphoreSlim scanning = new(1, 1);
     private readonly CancellationTokenSource scanStopping = new();
@@ -200,7 +202,7 @@ public sealed class ManagementSchedulerWorker : IManagedStateReconciler, IHeartb
                     Interval = options.ScanInterval,
                     InitialDelay = options.ScanInterval
                 });
-                ready = retainedAttempts.Count < 100;
+                ready = retainedAttempts.Count < MaximumRetainedAttempts;
                 lastFailure = null;
             }
             return true;
@@ -339,7 +341,7 @@ public sealed class ManagementSchedulerWorker : IManagedStateReconciler, IHeartb
                 lock (gate)
                 {
                     retainedAttempts.Add(attempt);
-                    if (retainedAttempts.Count >= 100)
+                    if (retainedAttempts.Count >= MaximumRetainedAttempts)
                     {
                         ready = false;
                     }

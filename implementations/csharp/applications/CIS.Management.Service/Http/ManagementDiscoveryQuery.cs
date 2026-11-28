@@ -29,6 +29,18 @@ internal static class ManagementDiscoveryQuery
         return ManagementWire.IsPageRequest(new(size, cursor));
     }
 
+    internal static bool TryReadInventoryRegistration(HttpContext context, out string registrationId)
+    {
+        registrationId = string.Empty;
+        if (!TryReadValues(context, ["registrationId"], out Dictionary<string, string> values)
+            || values.Count != 1 || !values.TryGetValue("registrationId", out string? selected) || !ManagementWire.IsUuid(selected))
+        {
+            return false;
+        }
+        registrationId = selected;
+        return true;
+    }
+
     internal static bool TryRead(HttpContext context, bool filters, out ManagementApplicationQuery query,
         out int size, out string? cursor)
     {

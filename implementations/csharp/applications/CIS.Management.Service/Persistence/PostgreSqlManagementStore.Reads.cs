@@ -71,9 +71,19 @@ public sealed partial class PostgreSqlManagementStore
     /// <summary>Locks bounded candidate metadata before fetching only complete byte-admitted bodies.</summary>
     public Task<ManagementStoreResult<IReadOnlyList<ManagementInventoryEntry>>> ReadInventoryAsync(string applicationId,
         string? afterRegistrationId, int take, int maximumEncodedBytes, CancellationToken cancellationToken = default)
+        => ReadInventoryCoreAsync(applicationId, afterRegistrationId, take, maximumEncodedBytes, null, cancellationToken);
+
+    /// <summary>Uses the same complete-body byte admission for one exact application-owned registration.</summary>
+    public Task<ManagementStoreResult<IReadOnlyList<ManagementInventoryEntry>>> ReadInventoryAsync(string applicationId,
+        string registrationId, int maximumEncodedBytes, CancellationToken cancellationToken = default)
+        => ReadInventoryCoreAsync(applicationId, null, 1, maximumEncodedBytes, registrationId, cancellationToken);
+
+    private Task<ManagementStoreResult<IReadOnlyList<ManagementInventoryEntry>>> ReadInventoryCoreAsync(string applicationId,
+        string? afterRegistrationId, int take, int maximumEncodedBytes, string? registrationId, CancellationToken cancellationToken)
     {
         Guid appId = ManagementSql.Uuid(applicationId, nameof(applicationId));
         Guid? after = afterRegistrationId is null ? null : ManagementSql.Uuid(afterRegistrationId, nameof(afterRegistrationId));
+        Guid? registration = registrationId is null ? null : ManagementSql.Uuid(registrationId, nameof(registrationId));
         Page(take);
         if (maximumEncodedBytes < 1 || maximumEncodedBytes > Options.WireLimits.MaximumInventoryResponseBytes)
         {
@@ -87,14 +97,20 @@ public sealed partial class PostgreSqlManagementStore
                 SELECT r.registration_id,r.application_version,r.inventory_bytes,r.inventory_received_at
                 FROM {Table("management_registration")} r WHERE r.application_id=@application_id AND r.inventory_body IS NOT NULL
                     {(after is null ? string.Empty : "AND r.registration_id>@after")}
+                    {(registration is null ? string.Empty : "AND r.registration_id=@registration_id")}
                 ORDER BY r.registration_id LIMIT @take FOR SHARE OF r
-                """, ("application_id", appId), ("after", after), ("take", take + 1)))
+                """, ("application_id", appId), ("after", after), ("registration_id", registration), ("take", take + 1)))
             {
                 await using DbDataReader reader = await command.ExecuteReaderAsync(sqlToken).ConfigureAwait(false);
                 while (await reader.ReadAsync(sqlToken).ConfigureAwait(false))
                 {
                     candidates.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetInt64(2), ManagementSql.Timestamp(reader, 3)));
                 }
+            }
+
+            if (registration is not null && candidates.Count == 0)
+            {
+                return Candidate<IReadOnlyList<ManagementInventoryEntry>>.Refused("management.not_found");
             }
 
             // Includes the bounded cursor/wrapper and conservative escaped per-entry provenance.
@@ -120,7 +136,8 @@ public sealed partial class PostgreSqlManagementStore
             foreach (InventoryCandidate candidate in selected)
             {
                 await using var read = ManagementSql.Command(connection, transaction,
-                    $"SELECT inventory_body FROM {Table("management_registration")} WHERE registration_id=@id", ("id", candidate.Id));
+                    $"SELECT inventory_body FROM {Table("management_registration")} WHERE application_id=@application_id AND registration_id=@id",
+                    ("application_id", appId), ("id", candidate.Id));
                 byte[] body = (byte[])(await read.ExecuteScalarAsync(sqlToken).ConfigureAwait(false))!;
                 entries.Add(new(candidate.Id.ToString("D"), candidate.ApplicationVersion, candidate.ReceivedAtUtc,
                     DecodeRequest<ManagementInventorySnapshot>(body)));

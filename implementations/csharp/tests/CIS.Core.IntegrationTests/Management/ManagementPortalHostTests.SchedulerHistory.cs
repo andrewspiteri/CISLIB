@@ -93,16 +93,21 @@ public sealed partial class ManagementPortalHostTests
     public async Task ActualSchedulerHistoryPreservesOriginalAndResolverFactsIndependentPagesAndCapturedContentPermissions()
         => await RunFixtureAsync(browser: true, schedulerHistory: true);
 
-    private static IReadOnlyList<CapabilityGrant> PortalSchedulerEditorGrants(string issuer, string applicationId)
+    private static IReadOnlyList<CapabilityGrant> PortalSchedulerEditorGrants(string issuer, params string[] applicationIds)
     {
-        var grants = new List<CapabilityGrant> { MetadataGrant(issuer, OperatorA, applicationId, SchedulerAuthority.DefinitionsRead) };
+        var grants = new List<CapabilityGrant>();
         // Generic application API hints use the application resource. The actual
         // create/preview below independently requires its Scheduler object grants.
-        foreach (string capability in new[] { SchedulerAuthority.TaskWrite, SchedulerAuthority.TriggerWrite,
-            SchedulerAuthority.OperationsRead, SchedulerAuthority.Preview })
+        foreach (string applicationId in applicationIds.Distinct(StringComparer.Ordinal))
         {
-            grants.Add(MetadataGrant(issuer, OperatorA, applicationId, capability));
+            grants.Add(MetadataGrant(issuer, OperatorA, applicationId, SchedulerAuthority.DefinitionsRead));
+            foreach (string capability in new[] { SchedulerAuthority.TaskWrite, SchedulerAuthority.TriggerWrite,
+                SchedulerAuthority.OperationsRead, SchedulerAuthority.Preview })
+            {
+                grants.Add(MetadataGrant(issuer, OperatorA, applicationId, capability));
+            }
         }
+
         foreach (string capability in new[] { SchedulerAuthority.TriggerRead, SchedulerAuthority.TriggerWrite, SchedulerAuthority.TaskRead,
             SchedulerAuthority.TaskWrite, SchedulerAuthority.Preview, SchedulerAuthority.OperationsRead, SchedulerAuthority.ManualRun,
             SchedulerAuthority.RunRead, SchedulerAuthority.RunCancel })

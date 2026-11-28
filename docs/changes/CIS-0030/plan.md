@@ -78,3 +78,11 @@ Derived under `cislib:CIS-0030:outcome:1bd0878814134335b822d2827a100e02` by Code
 | WORK-158 | [Implement atomic event fanout, manual admission and protected receipts](agent-tasks/WORK-158.md) | Complete | WORK-157 |
 | WORK-172 | [Qualify Scheduler Task action and recovery grants](agent-tasks/WORK-172.md) | Complete | WORK-151, WORK-152, WORK-157, WORK-158, WORK-160 |
 | WORK-205 | [Integrate completed Scheduler delivery with current main](agent-tasks/WORK-205.md) | Complete | WORK-170 |
+| WORK-206 | [Provide bounded local Scheduler and Rule Engine manual review](agent-tasks/WORK-206.md) | InProgress | WORK-205 |
+| WORK-207 | [Repair Scheduler attempt authority and unknown-entry retry accounting](agent-tasks/WORK-207.md) | InProgress | WORK-205 |
+| WORK-208 | [Resolve original worker admission retention and portable artifact builds](agent-tasks/WORK-208.md) | InProgress | WORK-205 |
+| WORK-209 | [Render trusted owner forms and complete calendar configuration controls](agent-tasks/WORK-209.md) | InProgress | WORK-205 |
+| WORK-210 | [Restore approved Scheduled Task navigation and editor interactions](agent-tasks/WORK-210.md) | InProgress | WORK-205 |
+| WORK-211 | [Provide real central calendar and CountryData operator review journey](agent-tasks/WORK-211.md) | InProgress | WORK-205 |
+| WORK-212 | [Provide bounded exact Instance inventory selection](agent-tasks/WORK-212.md) | InProgress | WORK-205 |
+| WORK-213 | [Register maintained CountryData cache refresh as an explicit scheduled capability](agent-tasks/WORK-213.md) | InProgress | WORK-205 |

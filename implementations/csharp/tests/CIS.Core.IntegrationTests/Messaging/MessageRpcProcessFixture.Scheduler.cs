@@ -14,15 +14,16 @@ internal sealed partial class MessageRpcProcessFixture
 
     internal async Task<string> BuildSchedulerArtifactBAsync()
     {
-        string project = System.IO.Path.Combine(CandidatePackageFixture.Repository(),
-            "implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/CrashHost/CrashHost.csproj");
+        string language = System.IO.Path.Combine(CandidatePackageFixture.Repository(), "implementations", "csharp");
+        string project = System.IO.Path.Combine(language, "tests", "CIS.Core.IntegrationTests", "Messaging", "CrashHost", "CrashHost.csproj");
+        (string host, string sdk, string runtime) = SchedulerBuildToolchain(language);
         string output = Directory.CreateDirectory(System.IO.Path.Combine(Path, "artifact-B")).FullName;
-        ProcessResult build = await ProcessRunner.RunAsync("dotnet",
-            ["exec", "--fx-version", "10.0.12", "C:/Program Files/dotnet/sdk/10.0.401/dotnet.dll", "build", project,
+        ProcessResult build = await ProcessRunner.RunAsync(host,
+            ["exec", "--fx-version", runtime, "--roll-forward", "Disable", sdk, "build", project,
                 "-c", "Release", "--no-restore", "--disable-build-servers", "-m:1", "-nr:false",
                 "-p:UseSharedCompilation=false", "-p:SchedulerFixtureArtifact=B",
                 "-p:OutputPath=" + output + System.IO.Path.DirectorySeparatorChar, "--nologo"],
-            CandidatePackageFixture.Repository(), TimeSpan.FromSeconds(90), maximumCapturedBytesPerStream: 65_536);
+            language, TimeSpan.FromSeconds(90), maximumCapturedBytesPerStream: 65_536);
         Assert.AreEqual(0, build.ExitCode, build.StandardError + build.StandardOutput);
         Assert.IsTrue(build.OutputDrained && !build.CaptureTruncated);
         string binary = System.IO.Path.Combine(output, "CIS.Messaging.RpcCrashFixture.dll");
@@ -30,6 +31,33 @@ internal sealed partial class MessageRpcProcessFixture
         Assert.AreNotEqual(CandidatePackageFixture.Hash(Binary), CandidatePackageFixture.Hash(binary),
             "A/B are genuinely different compiled existing-fixture artifacts, never a relabelled or copied original.");
         return binary;
+    }
+
+    private static (string Host, string Sdk, string Runtime) SchedulerBuildToolchain(string language)
+    {
+        using JsonDocument global = JsonDocument.Parse(File.ReadAllBytes(System.IO.Path.Combine(language, "global.json")));
+        JsonElement sdkPolicy = global.RootElement.GetProperty("sdk");
+        string sdkVersion = sdkPolicy.GetProperty("version").GetString()!;
+        Assert.AreEqual("disable", sdkPolicy.GetProperty("rollForward").GetString(), "The fixture requires the repository's exact SDK selection.");
+        Assert.IsFalse(sdkPolicy.GetProperty("allowPrerelease").GetBoolean());
+
+        using JsonDocument policy = JsonDocument.Parse(File.ReadAllBytes(System.IO.Path.Combine(language, "eng", "toolchain.json")));
+        string runtimeVersion = policy.RootElement.GetProperty("targetRuntime").GetString()!;
+        Assert.AreEqual(sdkVersion, policy.RootElement.GetProperty("sdk").GetString());
+        var selectedRuntime = new DirectoryInfo(System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!);
+        Assert.AreEqual(runtimeVersion, selectedRuntime.Name, "Build B through the actual pinned test-host runtime installation.");
+        Assert.AreEqual("Microsoft.NETCore.App", selectedRuntime.Parent?.Name);
+        DirectoryInfo? selectedRoot = selectedRuntime.Parent?.Parent?.Parent;
+        Assert.IsNotNull(selectedRoot);
+
+        string host = System.Environment.GetEnvironmentVariable("DOTNET_HOST_PATH")
+            ?? System.IO.Path.Combine(selectedRoot.FullName, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+        Assert.IsTrue(System.IO.Path.IsPathFullyQualified(host) && File.Exists(host), "The selected .NET host must be an existing absolute executable.");
+        // The executing shared framework identifies the actual installation even
+        // when the selected native host is reached through a platform symlink.
+        string sdk = System.IO.Path.Combine(selectedRoot.FullName, "sdk", sdkVersion, "dotnet.dll");
+        Assert.IsTrue(File.Exists(sdk), "The selected .NET installation must contain the repository's pinned SDK.");
+        return (host, sdk, runtimeVersion);
     }
 
     internal async Task<RpcChild> StartSchedulerAsync(SchedulerProcessInput input, string binary,

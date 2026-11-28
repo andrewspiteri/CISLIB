@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { ConfigurationCandidatePreview, ConfigurationPreview, ConfigurationShape } from "@cislib/management-client";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ConfigurationCandidatePreview, ConfigurationPreview, ConfigurationShape, FormDescription, SchedulerCalendar } from "@cislib/management-client";
 import type { ConfigurationInitialDraft } from "../configuration-creation-model.ts";
 import { initialConfigurationDraftMatches } from "../configuration-creation-model.ts";
 import type { ConfigurationEditorSnapshot } from "../configuration-editor-model.ts";
@@ -21,6 +21,8 @@ import { useProtectedPortal } from "./protected-context";
 import { ReadNotice, TechnicalDetails, queryUrl, ready, usePortalRead } from "./shared";
 import { ConfigurationOperationStatus, configurationOperationClean, useConfigurationOperation } from "./configuration-operation";
 import { ConfigurationFields } from "./configuration-fields";
+import { configurationCandidatePayload, configurationMutationIdentity } from "../configuration-form.ts";
+import { useProtectedRegistration } from "./protected-registration";
 
 export interface ConfigurationSavedCompletion {
   readonly applicationId: string; readonly configurationId: string; readonly schemaVersion: string; readonly sessionKey: string;
@@ -32,27 +34,35 @@ interface SaveAttempt { readonly intent: ConfigurationVersionSaveIntent; publica
 
 /** The one local JSON owner and the fixed two-original Save sequence, reused after a known native creation. */
 export function ConfigurationVersionEditor({ applicationId, configurationId, schemaVersion, baseVersion, initialDraft, autoSave = false, firstVersion = false,
-  initialNote = "", creation, refreshRevision = 0, onDraftAccepted, onContentLost, onBusy, onCancel, onSaved, fields, onDirty }: {
+  initialNote = "", creation, refreshRevision = 0, onDraftAccepted, onContentLost, onBusy, onCancel, onSaved, fields, form, ownerForm = false, onDirty,
+  onConfigurationChanged, onCandidatePayloadChanged, onCalendarCandidateChanged, active = true, deferIdleRegistration = false }: {
   applicationId: string; configurationId: string; schemaVersion: string; baseVersion?: ConfigurationVersionSnapshot;
   initialDraft?: ConfigurationInitialDraft; initialNote?: string; autoSave?: boolean; firstVersion?: boolean; creation?: ConfigurationCommandObservation; refreshRevision?: number;
   onDraftAccepted?(): void; onContentLost?(): void; onBusy?(busy: boolean): void; onCancel(): void; onSaved(completion: ConfigurationSavedCompletion, keepEditing: boolean): void
-  fields?: ConfigurationShape; onDirty?(dirty: boolean): void;
+  fields?: ConfigurationShape; form?: FormDescription | undefined; ownerForm?: boolean; onDirty?(dirty: boolean): void;
+  onConfigurationChanged?: (() => void) | undefined; onCandidatePayloadChanged?: ((payloadJson: string | undefined) => void) | undefined;
+  onCalendarCandidateChanged?: ((calendar: SchedulerCalendar | undefined) => void) | undefined;
+  active?: boolean; deferIdleRegistration?: boolean;
 }) {
+  const controlId = useId(), jsonId = ownerForm ? `${controlId}-configuration-json` : "configuration-version-json",
+    noteId = ownerForm ? `${controlId}-configuration-note` : "configuration-version-note";
   const { owner: portal, snapshot: session } = useProtectedPortal();
   const [draftOwner] = useState(() => new ProtectedStateOwner<ConfigurationEditorSnapshot>({ context: session.context, receipts: portal.receipts }));
   const [previewOwner] = useState(() => new ProtectedStateOwner<ConfigurationCandidatePreview | ConfigurationPreview>({ context: session.context, receipts: portal.receipts }));
-  const publication = useConfigurationOperation(), release = useConfigurationOperation();
+  const previewRegistration = useProtectedRegistration(previewOwner, { deferIdleRegistration });
+  const publication = useConfigurationOperation({ deferIdleRegistration, active }), release = useConfigurationOperation({ deferIdleRegistration, active });
   const [revision, refresh] = useState(0), [, redraw] = useState(0), [note, setNote] = useState(initialNote);
   const readRevision = revision + refreshRevision;
   const [progress, setProgress] = useState<ConfigurationVersionSaveProgress>(), [message, setMessage] = useState<string>(), [busy, setBusy] = useState(false);
   const [pendingFields, setPendingFields] = useState<readonly string[]>([]);
-  const pending = useRef(false), alive = useRef(true), admitted = useRef(false), automatic = useRef(false);
+  const pending = useRef(false), alive = useRef(true), admitted = useRef(false), automatic = useRef(false), activeNow = useRef(active);
+  activeNow.current = active;
   const appliedRead = useRef<{ reply: unknown; revision: number; url: string } | undefined>(undefined);
   const attempt = useRef<SaveAttempt | undefined>(undefined), rawNow = useRef<string | undefined>(undefined), noteNow = useRef(note), currentData = useRef<ConfigurationEditorSnapshot | undefined>(undefined);
   const sessionKey = session.context === undefined ? undefined : portalContextKey(session.context);
   const base = `/api/portal/applications/${applicationId}/configurations/${encodeURIComponent(configurationId)}`;
   const url = queryUrl(base + "/editor", { schemaVersion, source: "application" });
-  const read = usePortalRead<ConfigurationEditorSnapshot>(url, readRevision);
+  const read = usePortalRead<ConfigurationEditorSnapshot>(active ? url : null, readRevision);
   const incoming = ready(read), snapshot = draftOwner.view.snapshot;
   const incomingContext = read.reply?.state === "ready" ? capturePortalContext(read.reply.context) : undefined;
   const admissible = read.reply === undefined || read.reply.state === "unavailable" || incoming !== undefined && incomingContext !== undefined
@@ -70,15 +80,30 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
   const originals = loaded.kind === "ready" ? loaded.receipts.filter(item => item.family === "management.configuration.source.publish"
     ? sourceId === undefined || item.target.sourceId === sourceId : item.family === "management.configuration.release.create"
       && item.target.applicationId === applicationId && item.target.configurationId === configurationId && item.target.schemaVersion === schemaVersion) : [];
-  const editable = data !== undefined && data.context.defaults.state === "available" && !session.blocked && !busy
+  const candidateAvailable = data !== undefined && data.context.defaults.state === "available" && !session.blocked
     && ["ready", "stale", "loading"].includes(draftOwner.view.state) && allowed(data, "source", "publishConfigurationSource");
+  const editable = active && candidateAvailable && !busy;
   const savable = editable && draftOwner.view.canWrite && pendingFields.length === 0 && !read.busy && !read.stale && loaded.kind === "ready" && originals.length === 0;
   const locallyDirty = draftOwner.view.navigationBlocked || pendingFields.length > 0;
+  const callbacks = useRef({ onConfigurationChanged, onCandidatePayloadChanged });
+  callbacks.current = { onConfigurationChanged, onCandidatePayloadChanged };
+  const lastMutation = useRef<Record<string, string>>({});
+  const candidate = configurationCandidatePayload(raw, locallyDirty, candidateAvailable, busy, pendingFields.length);
+  useEffect(() => { callbacks.current.onCandidatePayloadChanged?.(candidate); return () => callbacks.current.onCandidatePayloadChanged?.(undefined); },
+    [candidate, applicationId, configurationId, schemaVersion, sessionKey]);
+  useEffect(() => {
+    for (const observation of [publication.observation, release.observation]) {
+      const identity = configurationMutationIdentity(observation);
+      if (observation !== undefined && identity !== undefined && lastMutation.current[observation.family] !== identity) {
+        lastMutation.current[observation.family] = identity; callbacks.current.onConfigurationChanged?.();
+      }
+    }
+  }, [publication.observation, release.observation]);
   useEffect(() => { onDirty?.(locallyDirty); }, [onDirty, locallyDirty]);
   useEffect(() => () => onDirty?.(false), [onDirty]);
   const recoveryReady = !read.busy && read.reply !== undefined && appliedRead.current !== undefined
-    && appliedRead.current.reply === read.reply && appliedRead.current.revision === readRevision && appliedRead.current.url === url;
-  useEffect(() => { const a = portal.register(draftOwner), b = portal.register(previewOwner); return () => { a(); b(); }; }, [portal, draftOwner, previewOwner]);
+    && active && appliedRead.current.reply === read.reply && appliedRead.current.revision === readRevision && appliedRead.current.url === url;
+  useEffect(() => portal.register(draftOwner), [portal, draftOwner]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     let active = true;
@@ -140,9 +165,15 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
   function isCurrent(intent: ConfigurationVersionSaveIntent, phase: "publication" | "release") {
     portal.checkExpiry();
     const actual = portal.getSnapshot();
-    return alive.current && !actual.blocked && actual.context !== undefined && draftOwner.view.canWrite
+    return alive.current && activeNow.current && !actual.blocked && actual.verification === undefined && actual.context !== undefined && draftOwner.view.canWrite
       && configurationVersionSaveMatches(intent, currentData.current, portalContextKey(actual.context), phase)
       && (phase === "release" || rawNow.current === intent.raw && noteNow.current === intent.note);
+  }
+  function retirePreview() {
+    if (previewOwner.view.pendingRequests === 0) {
+      if (deferIdleRegistration) { previewOwner.selectTarget(undefined); }
+      previewRegistration.retireIfEmpty();
+    }
   }
   async function perform(captured: SaveAttempt, knownPublication?: ConfigurationCommandObservation) {
     const intent = captured.intent;
@@ -150,6 +181,7 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
       isCurrent: phase => isCurrent(intent, phase),
       preview: async command => {
         const epoch = portal.getSnapshot().epoch;
+        previewRegistration.ensureRegistered();
         previewOwner.selectTarget({ requestKey: url + "#save-preview", applicationId, definitionId: configurationId, schemaVersion });
         await previewOwner.request(async ticket => {
           if (ticket.context === undefined) { return { state: "unauthenticated" }; }
@@ -167,6 +199,8 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
         return result.value;
       },
       publish: async (command, ifMatch) => {
+        retirePreview();
+        publication.ensureRegistered();
         const nativeIntent = { family: "management.configuration.source.publish" as const, target: { sourceId: intent.sourceId } };
         const prepared = portal.receipts.prepare(nativeIntent);
         if (prepared.kind !== "prepared") { throw new Error("The publication original could not be retained."); }
@@ -178,6 +212,8 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
         return value;
       },
       release: async (command, ifMatch) => {
+        retirePreview();
+        release.ensureRegistered();
         const nativeIntent = { family: "management.configuration.release.create" as const, target: { applicationId, configurationId, schemaVersion } };
         const prepared = portal.receipts.prepare(nativeIntent);
         if (prepared.kind !== "prepared") { throw new Error("The saved-version original could not be retained."); }
@@ -219,7 +255,7 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
         if (error instanceof ConfigurationVersionSaveInterrupted && attempt.current !== undefined) { acceptProgress(error.progress, attempt.current); }
         setMessage("Save did not confirm every stage. Keep its exact references and recover the original result; no automatic replacement was submitted.");
       }
-    } finally { pending.current = false; onBusy?.(false); if (alive.current) { setBusy(false); redraw(count => count + 1); } }
+    } finally { pending.current = false; retirePreview(); onBusy?.(false); if (alive.current) { setBusy(false); redraw(count => count + 1); } }
   }
   async function continueSave() {
     const captured = attempt.current, known = publication.owner.view.snapshot?.value;
@@ -233,6 +269,7 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
         if (actual.context === undefined || actual.blocked || editor === undefined) { return; }
         const intent = rebindConfigurationVersionRelease(captured.intent, editor, portalContextKey(actual.context), known, captured.previousRelease, captured.dismissedReleaseKey);
         const epoch = actual.epoch;
+        previewRegistration.ensureRegistered();
         previewOwner.selectTarget({ requestKey: url + "#release-preview", applicationId, definitionId: configurationId, schemaVersion });
         await previewOwner.request(async ticket => {
           if (ticket.context === undefined) { return { state: "unauthenticated" }; }
@@ -254,7 +291,7 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
       acceptProgress(await perform(selected, known), selected);
     }
     catch (error) { if (alive.current) { if (error instanceof ConfigurationVersionSaveInterrupted) { setProgress(error.progress); } setMessage("The remaining Save stage is not confirmed. Recover its exact original result."); } }
-    finally { pending.current = false; onBusy?.(false); if (alive.current) { setBusy(false); redraw(count => count + 1); } }
+    finally { pending.current = false; retirePreview(); onBusy?.(false); if (alive.current) { setBusy(false); redraw(count => count + 1); } }
   }
   async function recoverOriginal(receipt: (typeof originals)[number]) {
     const owner = receipt.family === "management.configuration.source.publish" ? publication : release;
@@ -275,18 +312,21 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
     } catch { if (alive.current) { setMessage("The original result is unavailable. Its exact reference is retained."); } }
     finally { pending.current = false; onBusy?.(false); if (alive.current) { setBusy(false); redraw(count => count + 1); } }
   }
-  return <section className="card configuration-version-editor" aria-label="Edit new version"><div className="configuration-version-heading"><h2>Edit a new version</h2><span className="badge warning">Unsaved changes</span></div>
+  const jsonEditor = raw === undefined ? null : <><div className="configuration-json-toolbar"><label htmlFor={jsonId}>Application JSON</label><button disabled={!editable} onClick={() => { const result = formatConfigurationJson(raw); if (result.valid) { change(result.json); } else { setMessage(result.message); } }}>Format JSON</button></div>
+    <textarea id={jsonId} className="configuration-json" spellCheck={false} value={raw} disabled={!editable} onChange={event => change(event.target.value)} />
+    <p className="muted">{configurationDraftBytes(raw)} / 262144 UTF-8 bytes</p></>;
+  return <section className="card configuration-version-editor" aria-label="Edit new version"><div className="configuration-version-heading"><h2>{ownerForm ? "Persistent settings" : "Edit a new version"}</h2><span className="badge warning">{ownerForm && !locallyDirty ? "Local settings draft" : "Unsaved changes"}</span></div>
     <ReadNotice state={read} />{message === undefined ? null : <p className="notice" role="status">{message}</p>}
     {raw === undefined ? <p>Current JSON editing context is unavailable. Original-result recovery remains separate below.</p> : <>
-      {fields === undefined ? null : <ConfigurationFields shape={fields} raw={raw} disabled={!editable} change={change}
+      {fields === undefined ? null : <ConfigurationFields shape={fields} form={form} applicationId={applicationId} onCalendarCandidateChanged={onCalendarCandidateChanged}
+        raw={raw} disabled={!editable} change={change}
         pendingChanged={(path, pending) => setPendingFields(current => {
           const next = [...current.filter(item => item !== path), ...(pending ? [path] : [])];
           draftOwner.setIntentDirty(initialDraft !== undefined || noteNow.current !== initialNote || next.length > 0);
           return next;
         })} />}
-      <div className="configuration-json-toolbar"><label htmlFor="configuration-version-json">Application JSON</label><button disabled={!editable} onClick={() => { const result = formatConfigurationJson(raw); if (result.valid) { change(result.json); } else { setMessage(result.message); } }}>Format JSON</button></div>
-      <textarea id="configuration-version-json" className="configuration-json" spellCheck={false} value={raw} disabled={!editable} onChange={event => change(event.target.value)} />
-      <p className="muted">{configurationDraftBytes(raw)} / 262144 UTF-8 bytes</p><label htmlFor="configuration-version-note">Version note</label><input id="configuration-version-note" value={note} maxLength={1024} disabled={!editable}
+      {ownerForm ? <details><summary>Exact source JSON</summary>{jsonEditor}</details> : jsonEditor}
+      <label htmlFor={noteId}>Version note</label><input id={noteId} value={note} maxLength={1024} disabled={!editable}
         onChange={event => { noteNow.current = event.target.value; setNote(event.target.value); draftOwner.setIntentDirty(true); }} />
       <div className="configuration-save-actions"><p>Saving does not deploy this version.</p><button disabled={busy} onClick={onCancel}>Cancel edits</button><button className="primary" disabled={!savable || note.length === 0} onClick={() => { void save(); }}>{busy ? "Saving…" : "Save version"}</button></div>
     </>}

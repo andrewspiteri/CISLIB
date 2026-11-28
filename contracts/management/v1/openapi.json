@@ -12139,6 +12139,7 @@
       "get": {
         "operationId": "listInventory",
         "summary": "listInventory",
+        "description": "Lists complete instance reports with the existing bounded cursor profile. Optional registrationId selects exactly one report owned by this application and is mutually exclusive with pageSize and cursor; the response remains InventoryPage with one complete item and no continuation. An absent report or mismatched application returns 404. Older backend adapters may return 501 for exact selection.",
         "security": [
           {
             "workloadCertificate": []
@@ -12155,6 +12156,19 @@
             "name": "applicationId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "x-cis-nonempty-uuid": true
+            }
+          },
+          {
+            "name": "registrationId",
+            "in": "query",
+            "required": false,
+            "description": "Exact instance registration UUID. This is the only query parameter in exact-selection mode; pageSize and cursor cannot accompany it.",
             "schema": {
               "type": "string",
               "minLength": 36,
@@ -12376,6 +12390,16 @@
                   "current": {
                     "$ref": "#/components/examples/Problem500"
                   }
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Exact inventory selection is unsupported by the selected older backend adapter.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./contract.schema.json#/$defs/Problem"
                 }
               }
             }

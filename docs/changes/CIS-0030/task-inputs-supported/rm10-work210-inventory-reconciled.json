@@ -1,0 +1,27 @@
+{
+  "tasks": [
+    {
+      "title": "Restore approved Scheduled Task navigation and editor interactions",
+      "scopeIds": [
+        "scheduler",
+        "portal",
+        "integration"
+      ],
+      "paths": [
+        "implementations/typescript/applications/management-portal",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/changes/CIS-0030",
+        "docs/modules/management",
+        "implementations/csharp/applications/CIS.Management.Service",
+        "contracts/management/v1"
+      ],
+      "dependsOn": [
+        "WORK-205"
+      ],
+      "complexity": "medium",
+      "category": "implementation",
+      "acceptanceCriteria": "Make ScheduledTasks application scheduler entry; move original instance-reported inventory into the correct Instance context, preserving provenance and diagnostic/history links. Restore agreed task-level selectors and exactlyTrigger/Jobtabs, collapsed input mappings with visible validation, primary Previewtask, separate History and truthful Save/Activate outcomes. Invalidate preview for relevant task/configuration changes and preserve exact scoped drafts. Existing native API has no exact-registration inventory read: extend its existing inventory GET with a closed optional registration selector, a compatible default backend overload and exact PostgreSQL application/registration equality. Preserve whole-report byte bounds, original paging and501 for unsupported adapters.",
+      "validation": "Extend existing navigation/editor unit+rendered native browser checks for instance provenance, two tabs, mapping disclosure, selection changes/draft preservation, side-effect-free preview, Configuration adoption vs Task activation and uncertain original-command recovery. Use approvedscreens with no new design gate."
+    }
+  ]
+}

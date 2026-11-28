@@ -12,7 +12,9 @@ import type { ConfigurationRow } from "./configuration-list";
 import { InstanceGroups } from "./instance-list";
 import { TrustedCapabilityGroup } from "./trusted-capabilities";
 import { instancePresence } from "../instance-groups.ts";
-import { applicationRoute, configurationRoute, jobDetailsRoute, readableSlug } from "../portal-routes.ts";
+import { applicationRoute, configurationRoute, instanceInventoryRoute, jobDetailsRoute, readableSlug } from "../portal-routes.ts";
+import { ApplicationNavigation } from "./application-navigation";
+import type { ApplicationNavigationTab } from "./application-navigation";
 import { ruleEngineRoute } from "../rule-engine-routes.ts";
 import { schedulerRoute } from "../scheduler-routes.ts";
 import type { PortalApplication, PortalCapabilities, PortalCapability, PortalInstance, PortalInventory, PortalJob, PortalJobObservation, PortalPage } from "../portal-model";
@@ -20,12 +22,12 @@ import { applicationSelection, configurationSelection as captureConfigurationSel
 import type { PageInput } from "../page-input.ts";
 import { Badge, Empty, Fact, Facts, Pager, Panel, ReadNotice, Shell, TechnicalDetails, Timestamp, isUnauthenticated, queryUrl, ready, reportedLabel, usePages, usePortalRead } from "./shared";
 
-export type ApplicationTab = "instances" | "configuration" | "capabilities" | "jobs";
+export type ApplicationTab = "instances" | "configuration" | "capabilities";
 export interface ListContext { readonly fromQuery?: string; readonly fromEnvironment?: string; readonly fromCursor?: string }
 interface JobSelection { readonly report: PortalInventory; readonly job: PortalJob; readonly observation?: PortalJobObservation }
 interface ConfigurationSelection { readonly configurationId: string; readonly schemaVersion: string; readonly source?: "common" | "application" }
 type Selected = { readonly kind: "instance"; readonly item: PortalInstance } | { readonly kind: "configuration"; readonly target: ConfigurationSelection; readonly item?: ConfigurationRow | undefined }
-  | { readonly kind: "capability"; readonly item: PortalCapability } | { readonly kind: "job"; readonly item: JobSelection };
+  | { readonly kind: "capability"; readonly item: PortalCapability };
 
 export function ApplicationDetail({ applicationId, initialTab = "instances", initialCursor, initialConfiguration, context }: {
   applicationId: string; initialTab?: ApplicationTab; initialCursor?: string; initialConfiguration?: ConfigurationSelection; context: ListContext
@@ -43,8 +45,8 @@ export function ApplicationDetail({ applicationId, initialTab = "instances", ini
   const pages = usePages(JSON.stringify([applicationId, tab]), initialCursor);
   const currentPages = useRef(pages);
   currentPages.current = pages;
-  const contentUrl = tab === "jobs" ? "inventory" : tab === "configuration" ? "configuration-summaries" : tab;
-  const listState = usePortalRead<PortalPage<PortalInstance | ConfigurationRow | PortalInventory> | PortalCapabilities>(
+  const contentUrl = tab === "configuration" ? "configuration-summaries" : tab;
+  const listState = usePortalRead<PortalPage<PortalInstance | ConfigurationRow> | PortalCapabilities>(
     ready(appState) === undefined ? null : queryUrl(`${base}/${contentUrl}`, { cursor: tab === "capabilities" ? undefined : pages.cursor }), revision);
   const blocked = isUnauthenticated(appState, listState);
   const application = blocked ? undefined : ready(appState);
@@ -87,7 +89,8 @@ export function ApplicationDetail({ applicationId, initialTab = "instances", ini
     select({ tab, key });
   }
   const applicationName = application?.metadata.displayName || application?.application;
-  function navigateTab(next: ApplicationTab) {
+  function navigateTab(next: ApplicationNavigationTab) {
+    if (next === "scheduled-tasks") { router.push(schedulerRoute({ applicationId, applicationName, context })); return; }
     if (selectedTab.current === next) { return; }
     selectedTab.current = next;
     select(undefined); selectConfiguration(undefined); setTab(next);
@@ -113,20 +116,13 @@ export function ApplicationDetail({ applicationId, initialTab = "instances", ini
         <button disabled={appState.busy || listState.busy} onClick={() => refresh(value => value + 1)}>Refresh</button></div></div>
     <ReadNotice state={blocked && listState.reply?.state === "unauthenticated" ? listState : appState} />
     {application !== undefined ? <>
-      <Tabs.Root value={tab} onValueChange={value => navigateTab(value as ApplicationTab)}>
-        <Tabs.List className="tabs" aria-label="Application details">{([
-          ["instances", "Instances"], ["configuration", "Configuration"], ["capabilities", "Capabilities"], ["jobs", "Scheduled jobs"]
-        ] as const).map(([name, label]) => <Tabs.Trigger key={name} value={name} asChild onMouseDown={event => {
-          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { event.preventDefault(); }
-        }}>
-          <Link href={applicationRoute({ applicationId, applicationName, tab: name, context })}
-            onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) { event.preventDefault(); } }}>{label}</Link>
-        </Tabs.Trigger>)}</Tabs.List>
+      <Tabs.Root value={tab} onValueChange={value => navigateTab(value as ApplicationNavigationTab)}>
+        <ApplicationNavigation applicationId={applicationId} applicationName={applicationName} context={context} intercept />
         <Tabs.Content className="tab-content" value={tab}>
-          {tab !== "instances" ? <div className="section-heading"><div><h2>{({ configuration: "Configurations", capabilities: "Capabilities", jobs: "Scheduled jobs" })[tab]}</h2>
-            <p>{({ configuration: "Inspect the assigned JSON or prepare changes for this application.", capabilities: "Registered application features. Service API details are separate diagnostics.", jobs: "One selected instance report at a time. Reported modes do not establish configured tasks or schedules." })[tab]}</p></div>
+          {tab !== "instances" ? <div className="section-heading"><div><h2>{({ configuration: "Configurations", capabilities: "Capabilities" })[tab]}</h2>
+            <p>{({ configuration: "Inspect the assigned JSON or prepare changes for this application.", capabilities: "Registered application features. Service API details are separate diagnostics." })[tab]}</p></div>
             {tab === "configuration" ? <Link className="button primary" href={queryUrl(`/applications/${readableSlug(applicationName, "application")}/configuration/new`, { applicationId, cursor: pages.cursor, ...context })}>New configuration</Link>
-              : tab === "jobs" ? <Link className="button" href={schedulerRoute({ applicationId, applicationName, context })}>Scheduled Tasks</Link> : null}
+              : null}
           </div> : null}
           <ReadNotice state={listState} restart={() => { select(undefined); pages.reset(); }} />
           {value !== undefined ? tab === "configuration" && "items" in value
@@ -134,13 +130,14 @@ export function ApplicationDetail({ applicationId, initialTab = "instances", ini
             : <DetailList tab={tab} value={value} open={open}
               rulesets={tab === "capabilities" ? { applicationId, href: ruleEngineRoute({ applicationId, applicationName, context }),
                 label: `${application.metadata.displayName || application.application} · ${application.environment}`, revision } : undefined} /> : null}
-          {value !== undefined && "items" in value ? <Pager pages={pages} nextCursor={value.nextCursor} busy={listState.busy} changed={() => select(undefined)} label={tab === "jobs" ? "Registration inventories" : `${value.items.length} items on this page`} /> : null}
+          {value !== undefined && "items" in value ? <Pager pages={pages} nextCursor={value.nextCursor} busy={listState.busy} changed={() => select(undefined)} label={`${value.items.length} items on this page`} /> : null}
         </Tabs.Content>
       </Tabs.Root>
       <TechnicalDetails fields={[{ label: "Application ID", value: application.applicationId }, { label: "Application identity", value: application.application }, { label: "Metadata revision", value: application.metadataRevision }]} />
-      <Panel open={selected !== undefined} wide={selected?.kind === "configuration"} close={closePanel} title={selectedTitle(selected)} eyebrow={selected?.kind === "job" ? "Reported job" : selected?.kind === "capability" ? "Service API" : selected?.kind === "configuration" ? "Configuration details" : "Details"}
+      <Panel open={selected !== undefined} wide={selected?.kind === "configuration"} close={closePanel} title={selectedTitle(selected)} eyebrow={selected?.kind === "capability" ? "Service API" : selected?.kind === "configuration" ? "Configuration details" : "Details"}
         subtitle={`${application.metadata.displayName || application.application} · ${application.environment}`} origin={panelOrigin.current} fallback={heading.current}
-        footer={selected?.kind === "job" ? <Link className="button primary" href={jobLink(applicationId, selected.item, pages.cursor, context, undefined, applicationName)}>View full details</Link> : undefined}>
+        footer={selected?.kind === "instance" ? <Link className="button primary" href={instanceInventoryRoute({ applicationId, applicationName,
+          registrationId: selected.item.registrationId, report: selected.item.inventorySequence, cursor: pages.cursor, context })}>Instance-reported job inventory</Link> : undefined}>
         {selected?.kind === "configuration" ? <ConfigurationDetails applicationId={applicationId} configurationId={selected.target.configurationId} schemaVersion={selected.target.schemaVersion}
           {...(selected.target.source === undefined ? {} : { source: selected.target.source })} {...(selected.item === undefined ? {} : { definition: selected.item })} context={context} /> : selected !== undefined ? <SelectedDetails selected={selected} /> : null}
       </Panel>
@@ -148,7 +145,7 @@ export function ApplicationDetail({ applicationId, initialTab = "instances", ini
   </Shell>;
 }
 
-function DetailList({ tab, value, open, rulesets }: { tab: ApplicationTab; value: PortalPage<PortalInstance | ConfigurationRow | PortalInventory> | PortalCapabilities;
+function DetailList({ tab, value, open, rulesets }: { tab: ApplicationTab; value: PortalPage<PortalInstance | ConfigurationRow> | PortalCapabilities;
   open: (key: string, event: MouseEvent<HTMLButtonElement>) => void; rulesets: { applicationId: string; href: string; label: string; revision: number } | undefined }) {
   if (tab === "capabilities" && "serviceApis" in value) {
     return <><div className="feature-groups">
@@ -167,16 +164,7 @@ function DetailList({ tab, value, open, rulesets }: { tab: ApplicationTab; value
   if (!("items" in value)) { return null; }
   if (tab === "instances") { return <InstanceGroups items={value.items as readonly PortalInstance[]} open={open} />; }
   if (tab === "configuration") { return null; }
-  const reports = value.items as readonly PortalInventory[];
-  return <>{reports.length === 0 ? <div className="table-frame"><Empty title="No job inventory reported">No complete inventory is available for this application.</Empty></div> : null}
-    {reports.map(report => <section key={report.registrationId} aria-label="Registration inventory"><div className="inventory-summary"><strong>Reported inventory</strong>
-      <span>Reported app version {report.applicationVersion}</span><span>Observed <Timestamp value={report.inventory.observedAtUtc} /></span><span>Received <Timestamp value={report.receivedAtUtc} /></span>
-      <TechnicalDetails fields={[{ label: "Registration ID", value: report.registrationId }, { label: "Report sequence", value: report.inventory.sequence }]} /></div>
-      <div className="table-frame"><table><thead><tr><th>Job</th><th>Resource / mode</th><th>Reported state</th><th>Last outcome</th></tr></thead><tbody>{jobRows(report).map(item => <tr key={jobKey(item)}>
-        <td><Item onClick={event => open(jobKey(item), event)}>{reportedLabel(item.job.displayName, "Reported job")}</Item><span className="row-description">{categoryName(report, item.job)}</span></td>
-        <td>{item.observation === undefined ? "Not reported" : <>{reportedLabel(item.observation.resourceId, "Reported resource")}<span className="row-subtitle">{item.observation.mode}</span></>}</td><td><Badge>{item.observation?.state ?? "Not reported"}</Badge></td><td>{item.observation?.lastOutcome ?? "Not reported"}</td>
-      </tr>)}</tbody></table>{report.inventory.jobs.length === 0 ? <Empty title="No jobs in this report">The selected registration reported an empty job inventory.</Empty> : null}</div>
-    </section>)}</>;
+  return null;
 }
 
 function RuleEngineCapability({ applicationId, href, label, revision }: { readonly applicationId: string; readonly href: string; readonly label: string; readonly revision: number }) {
@@ -195,17 +183,16 @@ function capabilityKey(item: PortalCapability) { return JSON.stringify([item.ope
 export function jobRows(report: PortalInventory): readonly JobSelection[] {
   return report.inventory.jobs.flatMap<JobSelection>(job => job.observations?.length ? job.observations.map(observation => ({ report, job, observation })) : [{ report, job }]);
 }
-function jobKey(item: JobSelection) { return JSON.stringify([item.report.registrationId, item.report.inventory.sequence, item.job.executionScope, item.job.jobId, item.observation?.resourceId, item.observation?.mode]); }
+export function jobKey(item: JobSelection) { return JSON.stringify([item.report.registrationId, item.report.inventory.sequence, item.job.executionScope, item.job.jobId, item.observation?.resourceId, item.observation?.mode]); }
 export function categoryName(report: PortalInventory, job: PortalJob) { return reportedLabel(report.inventory.categories.find(category => category.executionScope === job.executionScope && category.categoryId === job.categoryId)?.displayName ?? job.categoryId, "Reported category"); }
-function findSelection(tab: ApplicationTab, value: PortalPage<PortalInstance | ConfigurationRow | PortalInventory> | PortalCapabilities, key: string): Selected | undefined {
+function findSelection(tab: ApplicationTab, value: PortalPage<PortalInstance | ConfigurationRow> | PortalCapabilities, key: string): Selected | undefined {
   if (tab === "capabilities" && "serviceApis" in value) { const item = value.serviceApis.find(item => capabilityKey(item) === key); return item === undefined ? undefined : { kind: "capability", item }; }
   if (!("items" in value)) { return undefined; }
   if (tab === "instances") { const item = (value.items as readonly PortalInstance[]).find(item => item.registrationId === key); return item === undefined ? undefined : { kind: "instance", item }; }
   if (tab === "configuration") { return undefined; }
-  const item = (value.items as readonly PortalInventory[]).flatMap(jobRows).find(item => jobKey(item) === key);
-  return item === undefined ? undefined : { kind: "job", item };
+  return undefined;
 }
-function selectedTitle(value: Selected | undefined) { if (value === undefined) { return "Item details"; } return value.kind === "instance" ? reportedLabel(value.item.reportedInstanceId, "Reported instance") : value.kind === "configuration" ? reportedLabel(value.target.configurationId, "Configuration") : value.kind === "capability" ? value.item.operationId : reportedLabel(value.item.job.displayName, "Reported job"); }
+function selectedTitle(value: Selected | undefined) { if (value === undefined) { return "Item details"; } return value.kind === "instance" ? reportedLabel(value.item.reportedInstanceId, "Reported instance") : value.kind === "configuration" ? reportedLabel(value.target.configurationId, "Configuration") : value.item.operationId; }
 function SelectedDetails({ selected }: { selected: Exclude<Selected, { readonly kind: "configuration" }> }) {
   switch (selected.kind) {
     case "instance": { const item = selected.item; return <><Facts><Fact label="Reported app version">{item.applicationVersion}</Fact><Fact label="Presence">{instancePresence(item.presence).label}</Fact>
@@ -220,7 +207,6 @@ function SelectedDetails({ selected }: { selected: Exclude<Selected, { readonly 
       <TechnicalDetails fields={[{ label: "Operation ID", value: item.operationId }, { label: "Path", value: item.path },
         { label: "Required capabilities", value: item.requiredCapabilities.length === 0 ? "None reported" : item.requiredCapabilities.join(", ") }]} />
       <p className="notice">Descriptors describe the Management service APIs. Permission hints are advisory and grant no authority.</p></>; }
-    case "job": return <><JobFacts {...selected.item} /><ReportFacts report={selected.item.report} /></>;
   }
 }
 export function JobFacts(selection: JobSelection) { return <><JobDefinitionFacts {...selection} /><JobObservationFacts {...selection} /></>; }
@@ -233,5 +219,5 @@ export function ReportFacts({ report, compact = false }: { report: PortalInvento
   <TechnicalDetails fields={[{ label: "Registration ID", value: report.registrationId }, { label: "Report sequence", value: report.inventory.sequence }]} /></section>; }
 export function jobLink(applicationId: string, item: JobSelection, cursor: string | undefined, context: ListContext, view?: string, applicationName?: string) {
   return jobDetailsRoute({ applicationId, applicationName, target: { registration: item.report.registrationId, report: item.report.inventory.sequence,
-    scope: item.job.executionScope, job: item.job.jobId, resource: item.observation?.resourceId, mode: item.observation?.mode, cursor, view }, context });
+    scope: item.job.executionScope, job: item.job.jobId, resource: item.observation?.resourceId, mode: item.observation?.mode, instanceCursor: cursor, view }, context });
 }

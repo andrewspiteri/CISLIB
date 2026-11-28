@@ -283,7 +283,7 @@ public sealed partial class PostgreSqlManagementStore
         }
         if (localCalendar)
         {
-            _ = ManagementSchedulerCalendarProvider.ReadSettings(payload);
+            _ = ManagementSchedulerCalendarProvider.ReadSettings(payload, sourceProvider!);
         }
         return new(selection, payload, sha);
     }

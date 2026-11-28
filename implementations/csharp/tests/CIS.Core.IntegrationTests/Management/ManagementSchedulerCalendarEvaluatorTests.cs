@@ -1,7 +1,11 @@
 using System.Globalization;
+using System.Text.Json;
 using CIS.CommonTesting;
 using CIS.Management;
+using CIS.Management.Service.Configuration;
+using CIS.Management.Service.Persistence;
 using CIS.Management.Service.Scheduler;
+using CIS.Management.Wire;
 
 namespace CIS.Tests.IntegrationTests.Management;
 
@@ -9,6 +13,97 @@ namespace CIS.Tests.IntegrationTests.Management;
 [TestCategory("ManagementService")]
 public sealed class ManagementSchedulerCalendarEvaluatorTests
 {
+    [TestMethod]
+    public void ExplicitCalendarFormVersionPreservesLegacyDefinitionAndUsesTheSameNativeEvaluator()
+    {
+        var contract = new ManagementConfigurationContractReference("calendar.settings", "1", ManagementSchedulerCalendarProvider.FormSettingsShape);
+        ManagementCapabilityDefinition legacy = ManagementSchedulerCalendarProvider.Definition(contract);
+        ManagementCapabilityDefinition current = ManagementSchedulerCalendarProvider.DefinitionWithForm(contract);
+        Assert.AreEqual("1", legacy.Key.DefinitionVersion);
+        Assert.IsNull(legacy.Form);
+        Assert.AreEqual("2", current.Key.DefinitionVersion);
+        Assert.AreNotEqual(legacy.SemanticDigest, current.SemanticDigest);
+        Assert.IsTrue(current.IsSupported);
+        Assert.IsTrue(ManagementSchedulerCalendarProvider.IsCalendar(legacy.Key));
+        Assert.IsTrue(ManagementSchedulerCalendarProvider.IsCalendar(current.Key));
+        Assert.IsFalse(ManagementSchedulerCalendarProvider.IsCalendar(new(current.Key.OwnerApplication, "triggerProvider", current.Key.ExecutionScope, "calendar", "3")));
+        ManagementCapabilityDefinition decoded = ManagementSchedulerWire.DecodeResponse<ManagementCapabilityDefinition>(ManagementSchedulerWire.EncodeResponse(current))!;
+        Assert.AreEqual("/calendar", decoded.Form!.Fields.Single().Path);
+        Assert.AreEqual("calendar", decoded.Form.Fields.Single().Editor);
+        ManagementSchedulerCalendar weekly = ManagementSchedulerCalendarProvider.ReadSettings("""
+            {"calendar":{"form":"weekly","missedRunPolicy":"skip","localTime":"09:00:00.0000000","timeZoneId":"Europe/Malta","weekdays":[1,2,3,4,5]}}
+            """);
+        Assert.AreEqual(Utc("2026-11-30T08:00:00Z"), ManagementSchedulerCalendarEvaluator.Preview(weekly, Utc("2026-11-28T00:00:00Z"), 1).Single());
+    }
+
+    [TestMethod]
+    [DataRow("daily")]
+    [DataRow("weekly")]
+    [DataRow("fixedDelay")]
+    public void FormVersionTwoComposesCompleteNullableDefaultsAndUsesTheStrictNativeCalendarEvaluator(string form)
+    {
+        const string declared = """{"form":"daily","missedRunPolicy":"skip","delayMs":null,"initialDelayMs":null,"localTime":"09:00:00.0000000","timeZoneId":"Europe/Malta","weekdays":null,"maximumCatchUp":null,"catchUpWindowMs":null,"runImmediately":false,"failurePolicy":"pause"}""";
+        string payload = form switch
+        {
+            "daily" => "{\"calendar\":" + declared + "}",
+            "weekly" => """{"calendar":{"form":"weekly","missedRunPolicy":"skip","delayMs":null,"initialDelayMs":null,"localTime":"09:00:00.0000000","timeZoneId":"Europe/Malta","weekdays":[1,2,3,4,5],"maximumCatchUp":null,"catchUpWindowMs":null,"runImmediately":false,"failurePolicy":"pause"}}""",
+            _ => """{"calendar":{"form":"fixedDelay","missedRunPolicy":"skip","delayMs":"250","initialDelayMs":null,"localTime":null,"timeZoneId":null,"weekdays":null,"maximumCatchUp":null,"catchUpWindowMs":null,"runImmediately":false,"failurePolicy":"pause"}}"""
+        };
+        ManagementConfigurationManifest original = ManagementConfigurationCatalogTests.Deployment().Manifest;
+        var schema = new ManagementConfigurationSchema("shared.settings", "1", ManagementSchedulerCalendarProvider.FormSettingsShape,
+            "{\"calendar\":" + declared + "}")
+        {
+            ObjectDefaults = [new("/members/calendar", declared)]
+        };
+        var selected = new ManagementConfigurationOptions(JsonSerializer.Serialize(original with
+        {
+            Definitions = [schema]
+        }, ManagementConfigurationOptions.Json),
+            32L * 1024 * 1024);
+        ManagementConfigurationSchema captured = selected.Manifest.Definitions.Single();
+        var binding = new ManagementConfigurationBindingResource(Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"),
+            "managed-a", "Development", "shared.settings", "1", "FirstHost", captured.Shape, captured.DefaultsJson, true, null, null)
+        {
+            ObjectDefaults = captured.ObjectDefaults
+        };
+        string digest = ManagementConfigurationWire.ComputePayloadSha256(payload);
+        var source = new ManagementConfigurationSourceContent("present", Guid.NewGuid().ToString("D"), digest, payload);
+        string composed = ManagementConfigurationComposition.Compose(binding, new(source, new("absent"))).ToJsonString();
+        ManagementSchedulerCalendar calendar = ManagementSchedulerCalendarProvider.ReadSettings(composed, ManagementSchedulerCalendarProvider.FormKey);
+        Assert.AreEqual(form, calendar.Form);
+        Assert.AreEqual("skip", calendar.MissedRunPolicy);
+        Assert.AreEqual(form == "fixedDelay" ? "250" : null, calendar.DelayMs);
+        Assert.AreEqual(form == "fixedDelay" ? null : "Europe/Malta", calendar.TimeZoneId);
+        if (form == "weekly")
+        {
+            CollectionAssert.AreEqual(new[] { 1, 2, 3, 4, 5 }, calendar.Weekdays!.ToArray());
+        }
+        else
+        {
+            Assert.IsNull(calendar.Weekdays);
+        }
+        Assert.IsNotNull(ManagementSchedulerWire.DecodeRequest<ManagementSchedulerCalendar>(ManagementSchedulerWire.EncodeRequest(calendar)));
+        Assert.HasCount(form == "fixedDelay" ? 1 : 3, ManagementSchedulerCalendarEvaluator.Preview(calendar, Utc("2026-11-28T00:00:00Z"), 3));
+        Assert.AreEqual(payload, source.PayloadJson, "Native interpretation cannot reserialize the original Configuration source.");
+        Assert.AreEqual(digest, source.Sha256);
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerCalendarProvider.ReadSettings(composed));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerCalendarProvider.ReadSettings(composed, ManagementSchedulerCalendarProvider.Key));
+    }
+
+    [TestMethod]
+    [DataRow("{\"calendar\":{\"form\":null,\"missedRunPolicy\":\"skip\"}}")]
+    [DataRow("{\"calendar\":{\"form\":\"daily\",\"missedRunPolicy\":null}}")]
+    [DataRow("{\"calendar\":{\"form\":\"daily\",\"missedRunPolicy\":\"skip\",\"localTime\":\"09:00:00.0000000\",\"timeZoneId\":\"UTC\",\"runImmediately\":null}}")]
+    [DataRow("{\"calendar\":{\"form\":\"daily\",\"missedRunPolicy\":\"skip\",\"localTime\":\"09:00:00.0000000\",\"timeZoneId\":\"UTC\",\"failurePolicy\":null}}")]
+    [DataRow("{\"calendar\":{\"form\":\"daily\",\"missedRunPolicy\":\"skip\",\"localTime\":\"09:00:00.0000000\",\"timeZoneId\":\"UTC\",\"unknown\":null}}")]
+    [DataRow("{\"calendar\":{\"form\":\"daily\",\"missedRunPolicy\":\"skip\",\"localTime\":\"09:00:00.0000000\",\"timeZoneId\":\"UTC\",\"delayMs\":null,\"delayMs\":null}}")]
+    [DataRow("{\"calendar\":{\"form\":\"fixedDelay\",\"missedRunPolicy\":\"skip\",\"delayMs\":250}}")]
+    [DataRow("{\"calendar\":{\"form\":\"weekly\",\"missedRunPolicy\":\"skip\",\"localTime\":\"09:00:00.0000000\",\"timeZoneId\":\"UTC\",\"weekdays\":[1,null]}}")]
+    public void FormVersionTwoNullNormalizationRetainsRequiredUnknownDuplicateAndTypeRejection(string payload)
+    {
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerCalendarProvider.ReadSettings(payload, ManagementSchedulerCalendarProvider.FormKey));
+    }
+
     [TestMethod]
     public void DailyPreviewSkipsNonexistentTimeAndChoosesEarlierRepeatedInstant()
     {

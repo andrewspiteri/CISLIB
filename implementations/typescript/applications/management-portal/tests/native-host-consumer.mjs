@@ -27,10 +27,10 @@ const ruleEngineWorkflow = input.ruleEngineWorkflow;
 const ruleEngineInspection = input.ruleEngineInspection;
 const ruleEngineSchemaUpdate = input.ruleEngineSchemaUpdate;
 const capabilityCatalog = input.capabilityCatalog;
-const schedulerEditor = input.schedulerEditor, schedulerHistory = input.schedulerHistory;
-const schedulerScenario = schedulerEditor != null || schedulerHistory != null;
-const expectedApplicationsA = configurationBoundary?.scenario === "Predeployment"
-  ? [input.applicationA, configurationBoundary.applicationId] : [input.applicationA];
+const schedulerEditor = input.schedulerEditor, schedulerHistory = input.schedulerHistory, schedulerCalendar = input.schedulerCalendar;
+const schedulerScenario = schedulerEditor != null || schedulerHistory != null || schedulerCalendar != null;
+const expectedApplicationsA = schedulerCalendar != null ? [input.applicationA, schedulerCalendar.sourceApplicationId]
+  : configurationBoundary?.scenario === "Predeployment" ? [input.applicationA, configurationBoundary.applicationId] : [input.applicationA];
 const hasBoundaryJourney = configurationBoundary != null || instanceStatusBoundaries != null || configurationMenus != null || editorRefresh != null
   || input.sessionTabs === true || ruleEngineWorkflow != null || ruleEngineSchemaUpdate != null || capabilityCatalog != null || schedulerScenario;
 const manual = captureManualSession(input.manual);
@@ -44,7 +44,7 @@ const fixtureSubjects = Object.freeze(manual === undefined ? [input.operatorA, i
 const portalDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
 const evidenceDirectory = join(resolve(portalDirectory, "../../../.."), ".artifacts", "management-portal",
   capabilityCatalog != null || schedulerScenario ? "CIS-0030" : ruleEngineInspection == null && ruleEngineSchemaUpdate == null ? "CIS-0029" : "CIS-0031",
-  schedulerEditor != null ? "WORK-165" : schedulerHistory != null ? "WORK-166" : capabilityCatalog != null ? "WORK-175"
+  schedulerCalendar != null ? "WORK-211" : schedulerEditor != null ? "WORK-165" : schedulerHistory != null ? "WORK-166" : capabilityCatalog != null ? "WORK-175"
     : ruleEngineSchemaUpdate != null ? "schema-update" : ruleEngineInspection != null ? "WORK-012"
       : manual === undefined ? "WORK-004" : "WORK-006", "native-host-" + randomUUID());
 mkdirSync(evidenceDirectory, { recursive: true });
@@ -105,7 +105,7 @@ let ruleEngineWorkflowProof;
 let ruleEngineInspectionProof;
 let ruleEngineSchemaUpdateProof;
 let capabilityCatalogProof;
-let schedulerEditorProof, schedulerHistoryProof;
+let schedulerEditorProof, schedulerHistoryProof, schedulerCalendarProof;
 recordPhase("preparation");
 if (manual !== undefined) { await publishManualStatus("starting"); }
 const ownerStore = createSessionStore(captureStoreConfig({ CIS_PORTAL_SESSION_DATABASE: input.sessionOwnerUrl,
@@ -258,7 +258,7 @@ try {
     assert.equal(definitions.state, "ready");
     assert.deepEqual(responseContext(definitions), contextA);
     const sharedBoundary = configurationBoundary?.scenario === "SharedReferenceDiff" || configurationBoundary?.scenario === "SessionStorage" || editorRefresh != null || input.sessionTabs === true;
-    assert.equal(definitions.value.items.length, configurationMenus != null ? configurationMenus.rows.length
+    assert.equal(definitions.value.items.length, schedulerCalendar != null ? 2 : configurationMenus != null ? configurationMenus.rows.length
       : input.reviewCorrections === true || input.versionWorkflow === true || input.releaseConflict === true || sharedBoundary ? 2 : 1);
     const typedDefinitions = definitions.value.items.filter(item => item.configurationId === "shared.settings");
     assert.equal(typedDefinitions.length, 1);
@@ -353,7 +353,7 @@ try {
       if (browserOperatorA !== a) { await login(browserOperatorA, idp, origin, input.operatorA); }
       const { verifyBrowser } = await import("./native-browser-checks.mjs");
       const desktop = await verifyBrowser({ origin, applicationA: input.applicationA, applicationB: input.applicationB, capabilityCatalog: input.capabilityCatalog,
-        schedulerEditor, schedulerHistory,
+        schedulerEditor, schedulerHistory, schedulerCalendar,
         registrationA: input.registrationA, operatorAContext: browserOperatorA, operatorBContext: b, lookupOperatorContext: lookupProof.lookup,
         directory, rollout: input.rollout, adoptionObservations: input.adoptionObservations, r08: input.r08 === true,
         reviewCorrections: input.reviewCorrections === true, versionWorkflow: input.versionWorkflow === true,
@@ -385,6 +385,7 @@ try {
       capabilityCatalogProof = desktop.capabilityCatalog;
       schedulerEditorProof = desktop.schedulerEditor;
       schedulerHistoryProof = desktop.schedulerHistory;
+      schedulerCalendarProof = desktop.schedulerCalendar;
     }
     // Exercise this changed UI first while retaining every legacy API assertion
     // below. A later native crash still fails the test, but cannot erase saved
@@ -586,6 +587,7 @@ if (failures.length !== 0) {
     ...(capabilityCatalogProof === undefined ? {} : { capabilityCatalog: capabilityCatalogProof }),
     ...(schedulerEditorProof === undefined ? {} : { schedulerEditor: schedulerEditorProof }),
     ...(schedulerHistoryProof === undefined ? {} : { schedulerHistory: schedulerHistoryProof }),
+    ...(schedulerCalendarProof === undefined ? {} : { schedulerCalendar: schedulerCalendarProof }),
     hostClosed, socketsDrained: true, browserChecked: manual === undefined && input.browser,
     ...(manual === undefined ? {} : { manualSession: true, manualStopReason, manualTokenExchanges, manualBrowserClosed }) };
   writeFileSync(join(evidenceDirectory, "report.json"), JSON.stringify(report, null, 2));

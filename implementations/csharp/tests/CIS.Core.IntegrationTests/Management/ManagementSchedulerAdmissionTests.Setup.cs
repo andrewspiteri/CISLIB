@@ -150,10 +150,10 @@ public sealed partial class ManagementSchedulerAdmissionTests
 
     private static async Task<ManagementSchedulerTask> AddTask(ManagementHostFixture fixture, AdmissionSetup setup,
         IReadOnlyList<ManagementSchedulerInputMapping>? mappings = null, bool activate = true,
-        ManagementSchedulerResourceMapping? resource = null, ManagementCapabilityKey? jobKey = null)
+        ManagementSchedulerResourceMapping? resource = null, ManagementCapabilityKey? jobKey = null, string? name = null)
     {
         string taskId = Guid.NewGuid().ToString("D");
-        var draft = new ManagementSchedulerTaskDraft("Exact admission target", new(fixture.ApplicationB, setup.TriggerId), jobKey ?? JobKey,
+        var draft = new ManagementSchedulerTaskDraft(name ?? "Exact admission target", new(fixture.ApplicationB, setup.TriggerId), jobKey ?? JobKey,
             resource ?? new("constant", "customer-set"), mappings ?? [new("/Value", "field", SourcePath: "/Value")],
             setup.JobSettings, setup.TriggerSettings, Enabled: true);
         ManagementStoreResult<ManagementSchedulerTaskPreview> preview = await setup.Store.PreviewSchedulerTaskAsync(fixture.ApplicationA,

@@ -57,6 +57,35 @@ test("control never inherits read retries and its attempt is not a mutation oper
   assert.equal(result.attempts, 1); assert.equal(result.operationKey, undefined); assert.equal(result.mutationUncertain, false);
 });
 
+test("exact instance inventory reads retain the native app scope and unwrap one whole matching report", async () => {
+  const report = { registrationId, applicationVersion: "2.4.2+original", receivedAtUtc: timestamp,
+    inventory: { ...inventory, sequence: "9007199254740993", categories: [{ executionScope: "scope", categoryId: "maintenance", displayName: "Maintenance" }],
+      jobs: [{ executionScope: "scope", jobId: "job", categoryId: "maintenance",
+      displayName: "Refresh country cache", supportedModes: ["scheduled"], observations: [{ resourceId: "Europe", mode: "scheduled", state: "released" }] }] } };
+  let cleaned = 0;
+  const client = new ManagementClient({ baseUrl: "https://example.test/prefix", transport: { async send(request) {
+    assert.equal(request.url, `https://example.test/prefix/management/v1/applications/${id}/inventory?registrationId=${registrationId}`);
+    assert.equal(request.method, "GET");
+    return { ...response(request, 200, { items: [report] }), async dispose() { cleaned++; } };
+  } } });
+  const result = await client.getInventory(id, registrationId);
+  assert.equal(result.kind, "http"); assert.deepEqual(result.value, report); assert.equal(cleaned, 1);
+  assert.equal(result.value.inventory.sequence, "9007199254740993");
+});
+
+test("exact instance inventory refuses wrong registrations extra reports or continuation before returning a value", async () => {
+  const report = { registrationId, applicationVersion: "1", receivedAtUtc: timestamp, inventory };
+  for (const page of [{ items: [{ ...report, registrationId: id }] }, { items: [] }, { items: [report, report] }, { items: [report], nextCursor: "another-page" }]) {
+    let cleaned = 0;
+    const client = new ManagementClient({ baseUrl: "https://example.test/", transport: { async send(request) {
+      return { ...response(request, 200, page), async dispose() { cleaned++; } };
+    } } });
+    const result = await client.getInventory(id, registrationId);
+    assert.equal(result.kind, "protocolFailure"); assert.equal(result.code, "response.inventory_registration_mismatch");
+    assert.equal(result.value, undefined); assert.equal(cleaned, 1);
+  }
+});
+
 test("control rejects mismatched attempt or registration echoes inside decode and joins response cleanup", async () => {
   for (const mismatch of [{ registrationId: id }, { attemptId: id }]) {
     let cleaned = 0;

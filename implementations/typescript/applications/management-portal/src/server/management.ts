@@ -59,7 +59,7 @@ export async function handlePortalRead(request: Request, path: readonly string[]
       return respond(await runtime.management.listEnvironments({ ...page, pageSize: 32 }, context), value =>
         projectPage(value, item => ({ environment: item.environment })));
     }
-    if (path[0] !== "applications" || path.length < 2 || path.length > 3) {
+    if (path[0] !== "applications" || path.length < 2 || path.length > 5) {
       return failure("not-found", "This view is unavailable.", 404);
     }
     let applicationId: string;
@@ -69,6 +69,24 @@ export async function handlePortalRead(request: Request, path: readonly string[]
       only(parameters, []);
       return respond(await runtime.management.getApplication(applicationId, context), projectApplication);
     }
+    if (path.length === 5 && path[2] === "instances" && path[4] === "inventory") {
+      only(parameters, []);
+      let registrationId: string;
+      try { registrationId = guid(path[3]!); }
+      catch { throw new PortalQueryInvalid(); }
+      const application = await runtime.management.getApplication(applicationId, context);
+      if (application.kind !== "http" || application.status !== 200 || application.value === undefined || !application.cleanupSucceeded) {
+        return respond(application, projectApplication);
+      }
+      if (application.value.applicationId !== applicationId) { throw new Error("Unrelated application response."); }
+      // Native selection binds both application and registration before returning
+      // one complete bounded report. Never search an unrelated application page.
+      return respond(await runtime.management.getInventory(applicationId, registrationId, context), value => {
+        if (value.registrationId !== registrationId) { throw new Error("Unrelated instance inventory response."); }
+        return projectInventory(value);
+      });
+    }
+    if (path.length !== 3) { return failure("not-found", "This view is unavailable.", 404); }
     switch (path[2]) {
       case "capability-definitions":
       case "capability-definition":

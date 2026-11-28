@@ -46,17 +46,24 @@ public sealed partial class ManagementSchedulerAdmissionTests
     }
 
     internal static async Task<PortalHistorySeed> SeedPortalHistoryAsync(ManagementHostFixture fixture, PostgresOperationFixture business,
-        HttpClient actor, HttpClient worker, HttpClient producer)
+        HttpClient actor, HttpClient worker, HttpClient producer, bool manualReview = false)
     {
         var selections = new List<ManagementSchedulerSettingsSelection>();
         foreach (string app in new[] { fixture.ApplicationA, fixture.ApplicationB })
         {
             ManagementConfigurationAssignmentMap map = await Map(actor, app);
-            string release = (await CreateRelease(actor, app, map.ETag, Guid.NewGuid().ToString("D"),
-                new(1, new("absent"), new("absent"), "History fixture exact defaults"))).Result!.ReleaseId!;
-            ManagementConfigurationOperationResult assigned = await Assign(actor, app, map.ETag, Guid.NewGuid().ToString("D"),
-                new(1, "replace", release, [], "Select history fixture defaults"));
-            selections.Add(new(app, "shared.settings", "1", release, assigned.Result!.Generation!));
+            if (manualReview && map.DefaultReleaseId is not null)
+            {
+                selections.Add(new(app, "shared.settings", "1", map.DefaultReleaseId, map.Generation!));
+            }
+            else
+            {
+                string release = (await CreateRelease(actor, app, map.ETag, Guid.NewGuid().ToString("D"),
+                    new(1, new("absent"), new("absent"), "History fixture exact defaults"))).Result!.ReleaseId!;
+                ManagementConfigurationOperationResult assigned = await Assign(actor, app, map.ETag, Guid.NewGuid().ToString("D"),
+                    new(1, "replace", release, [], "Select history fixture defaults"));
+                selections.Add(new(app, "shared.settings", "1", release, assigned.Result!.Generation!));
+            }
         }
         await Adopt(worker, selections[0]);
         await Adopt(producer, selections[1]);
@@ -67,15 +74,20 @@ public sealed partial class ManagementSchedulerAdmissionTests
         {
             await store.ApplySchedulerCatalogAsync(context, selected, CancellationToken.None);
             return await store.DecideSchedulerTriggerAsync(context,
-                new(fixture.ApplicationB, "*", true, new(1, triggerId, new("Cross-application history source", ProviderKey, selections[1], true), "Seed history source")),
+                new(fixture.ApplicationB, "*", true, new(1, triggerId,
+                    new(manualReview ? "European billing batch completed" : "Cross-application history source", ProviderKey, selections[1], true), "Seed history source")),
                 Editor, selected, CancellationToken.None);
         });
         var setup = new AdmissionSetup(store, selected, triggerId, selections[0], selections[1]);
-        ManagementCapabilityKey job = selected.Definitions.Single(item => item.Key.Kind == "job").Key;
-        ManagementSchedulerTask first = await AddTask(fixture, setup, resource: new("constant", "account-alpha"), jobKey: job);
-        ManagementSchedulerTask second = await AddTask(fixture, setup, resource: new("constant", "\uFFFD"), jobKey: job);
+        ManagementCapabilityKey job = selected.Definitions.Single(item => item.Key.Kind == "job" && item.Key.DefinitionId == "portal.history").Key;
+        ManagementSchedulerTask first = await AddTask(fixture, setup, resource: new("constant", "account-alpha"), jobKey: job,
+            name: manualReview ? "Reconcile European invoice batch" : null);
+        ManagementSchedulerTask second = await AddTask(fixture, setup,
+            resource: new("constant", manualReview ? "account-beta" : "\uFFFD"), jobKey: job,
+            name: manualReview ? "Validate UK invoice batch" : null);
         string firstEvent = "";
-        for (int number = 0; number < 13; number++)
+        int eventCount = manualReview ? 3 : 13;
+        for (int number = 0; number < eventCount; number++)
         {
             string eventId = Guid.NewGuid().ToString("D");
             if (number == 0)
@@ -83,7 +95,8 @@ public sealed partial class ManagementSchedulerAdmissionTests
                 firstEvent = eventId;
             }
             using HttpResponseMessage submitted = await Submit(producer, fixture, setup,
-                new(1, eventId, Timestamp(), EventContract, "{\"Value\":\"PORTAL_EVENT_PAYLOAD_PRIVATE\"}"));
+                new(1, eventId, Timestamp(), EventContract,
+                    manualReview ? "{\"Value\":\"European invoice batch ready\"}" : "{\"Value\":\"PORTAL_EVENT_PAYLOAD_PRIVATE\"}"));
             await Receipt(submitted);
         }
         ManagementSchedulerRunCapsule[] capsules = await Capsules(fixture);
@@ -100,17 +113,20 @@ public sealed partial class ManagementSchedulerAdmissionTests
         var buildA = new ManagementWorkerBuildReference("1.0.0", "observed-portal-original-A", "observed-portal-handler-A");
         string path = "applications/" + fixture.ApplicationA + "/scheduler/runs/" + main.RunId;
         ManagementSchedulerAttemptCommand? original = null;
-        for (int number = 1; number <= 12; number++)
+        int executionAttempts = manualReview ? 1 : 12;
+        for (int number = 1; number <= executionAttempts; number++)
         {
             original = new(1, Guid.NewGuid().ToString("D"), registration, "execution", main.ExecutionContract, buildA,
                 number.ToString(CultureInfo.InvariantCulture), Guid.NewGuid().ToString("D"));
             ManagementSchedulerAttemptAdmission accepted = await HistorySend<ManagementSchedulerAttemptAdmission>(worker, HttpMethod.Post, path + "/attempts", original);
             Assert.AreEqual("admitted", accepted.Disposition, accepted.ReasonCode);
             Assert.AreEqual(number.ToString(CultureInfo.InvariantCulture), accepted.Attempt!.Number);
-            if (number == 12)
+            if (number == executionAttempts)
             {
                 break;
             }
+            // These setup attempts never invoke a callback; retain that known fact
+            // so the paged history fixture uses the genuine no-entry exemption.
             await HistorySend<ManagementReportReceipt>(worker, HttpMethod.Put, path + "/attempts/" + original.AttemptId + "/report",
                 new ManagementSchedulerAttemptReport(1, "2", Timestamp(), "settled", "failed", "notCommitted", true, true) { CallbackEntered = false });
             await Task.Delay(TimeSpan.FromMilliseconds(5050));
@@ -164,10 +180,10 @@ public sealed partial class ManagementSchedulerAdmissionTests
                 path + "/reconcile", new ManagementSchedulerReconciliationCommand(1, resolverAttempt, resolverRegistration, main.ExecutionContract,
                     buildB, main.OriginalOperation, original.AttemptId, main.OriginalResultContract!, Timestamp(), "succeeded", "{\"Data\":\"Original result retained\"}"));
             Assert.AreEqual("settled", resolved.Disposition);
-            Assert.AreEqual("13", resolved.Attempt!.Number);
+            Assert.AreEqual((executionAttempts + 1).ToString(CultureInfo.InvariantCulture), resolved.Attempt!.Number);
             Assert.IsNull(resolved.Attempt.EnteredAtUtc);
         }
-        const string privateMarker = "PORTAL_RESTRICTED_SUMMARY_166";
+        string privateMarker = manualReview ? "Invoice batch validation rejected before commit" : "PORTAL_RESTRICTED_SUMMARY_166";
         string privatePath = "applications/" + fixture.ApplicationA + "/scheduler/runs/" + privateRun.RunId;
         string privateAttempt = Guid.NewGuid().ToString("D");
         ManagementSchedulerAttemptAdmission privateAdmission = await HistorySend<ManagementSchedulerAttemptAdmission>(worker, HttpMethod.Post,
@@ -187,7 +203,7 @@ public sealed partial class ManagementSchedulerAdmissionTests
             "The restricted summary is really retained before testing a status-only reader's redaction.");
         Assert.IsNotNull(privileged.Capsule);
         ManagementSchedulerEvent privilegedEvent = await HistoryGet<ManagementSchedulerEvent>(actor, EventPath(fixture, setup) + "/" + firstEvent);
-        Assert.IsTrue(privilegedEvent.PayloadJson!.Contains("PORTAL_EVENT_PAYLOAD_PRIVATE", StringComparison.Ordinal));
+        Assert.IsTrue(privilegedEvent.PayloadJson!.Contains(manualReview ? "European invoice batch ready" : "PORTAL_EVENT_PAYLOAD_PRIVATE", StringComparison.Ordinal));
         Assert.IsNotNull(privilegedEvent.SourceSettings);
         return new(first.TaskId, second.TaskId, main.RunId, privateRun.RunId, fixture.ApplicationB, triggerId, firstEvent,
             job, original.AttemptId, resolverAttempt, buildA.BuildId!, buildB.BuildId!, privateMarker);

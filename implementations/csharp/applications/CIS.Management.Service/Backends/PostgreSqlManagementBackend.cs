@@ -61,6 +61,9 @@ internal sealed partial class PostgreSqlManagementBackend : IManagementBackend
     public Task<ManagementStoreResult<IReadOnlyList<ManagementInventoryEntry>>> ReadInventoryAsync(string applicationId, string? afterRegistrationId,
         int take, int maximumEncodedBytes, CancellationToken cancellationToken = default)
         => store.ReadInventoryAsync(applicationId, afterRegistrationId, take, maximumEncodedBytes, cancellationToken);
+    public Task<ManagementStoreResult<IReadOnlyList<ManagementInventoryEntry>>> ReadInventoryAsync(string applicationId, string registrationId,
+        int maximumEncodedBytes, CancellationToken cancellationToken = default)
+        => store.ReadInventoryAsync(applicationId, registrationId, maximumEncodedBytes, cancellationToken);
     public Task<ManagementMetadataResponse> ReplaceMetadataAsync(ManagementApplication application, string key, string ifMatch,
         ManagementMetadataCommand command, CancellationToken cancellationToken = default) => metadata.ReplaceAsync(application, key, ifMatch, command, cancellationToken);
     public Task<ManagementMetadataResponse> LookupMetadataAsync(ManagementApplication application, string key,

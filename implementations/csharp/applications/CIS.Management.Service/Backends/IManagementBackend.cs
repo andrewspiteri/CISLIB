@@ -37,6 +37,14 @@ public interface IManagementBackend
         int take, CancellationToken cancellationToken = default);
     Task<ManagementStoreResult<IReadOnlyList<ManagementInventoryEntry>>> ReadInventoryAsync(string applicationId, string? afterRegistrationId,
         int take, int maximumEncodedBytes, CancellationToken cancellationToken = default);
+    /// <summary>Reads one complete report for the exact application and registration; old adapters explicitly remain unsupported.</summary>
+    Task<ManagementStoreResult<IReadOnlyList<ManagementInventoryEntry>>> ReadInventoryAsync(string applicationId, string registrationId,
+        int maximumEncodedBytes, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new ManagementStoreResult<IReadOnlyList<ManagementInventoryEntry>>(
+            null, "management.inventory.exact.unsupported", null, false));
+    }
     Task<ManagementMetadataResponse> ReplaceMetadataAsync(ManagementApplication application, string key, string ifMatch,
         ManagementMetadataCommand command, CancellationToken cancellationToken = default);
     Task<ManagementMetadataResponse> LookupMetadataAsync(ManagementApplication application, string key, CancellationToken cancellationToken = default);

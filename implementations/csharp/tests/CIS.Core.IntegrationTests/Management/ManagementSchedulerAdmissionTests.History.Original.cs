@@ -75,28 +75,10 @@ public sealed partial class ManagementSchedulerAdmissionTests
             }
             var noCode = new ManagementSchedulerAttemptReport(1, "2", Timestamp(), "settled", "failed", "notCommitted", true, true, SummaryJson: summary)
             {
-                CallbackEntered = number == 1 ? null : false
+                CallbackEntered = false
             };
             await HistorySend<ManagementReportReceipt>(fixture.Client("workload-a", 2), HttpMethod.Put,
                 path + "/attempts/" + last.AttemptId + "/report", noCode);
-            if (number == 1)
-            {
-                ManagementSchedulerRunDetail legacy = await HistoryGet<ManagementSchedulerRunDetail>(fixture.Client("operator-a", 2), path);
-                Assert.IsNull(legacy.Attempts.Single().CallbackEntered);
-                await HistorySend<ManagementReportReceipt>(fixture.Client("workload-a", 2), HttpMethod.Put,
-                    path + "/attempts/" + last.AttemptId + "/report", noCode with
-                    {
-                        Sequence = "3",
-                        ObservedAtUtc = Timestamp(),
-                        CallbackEntered = false
-                    });
-                ManagementSchedulerRunDetail clarified = await HistoryGet<ManagementSchedulerRunDetail>(fixture.Client("operator-a", 2), path);
-                Assert.IsFalse(clarified.Attempts.Single().CallbackEntered);
-                Assert.IsNull(clarified.Attempts.Single().EnteredAtUtc);
-                Assert.AreEqual(legacy.Run.State, clarified.Run.State);
-                Assert.AreEqual(legacy.Run.WaitingReason, clarified.Run.WaitingReason);
-                Assert.AreEqual(legacy.Run.NextAttemptAtUtc, clarified.Run.NextAttemptAtUtc);
-            }
             // These attempts settled before entry and consumed no business start. Honor the actual
             // captured backoff rather than rewriting database authority time to accelerate a test.
             await Task.Delay(TimeSpan.FromMilliseconds(5050));
@@ -208,7 +190,9 @@ public sealed partial class ManagementSchedulerAdmissionTests
         Assert.IsNull(settled.Attempt.AcquisitionId);
         await HistorySend<ManagementSchedulerReconciliationResult>(fixture.Client("workload-a", 2), HttpMethod.Post, path + "/reconcile", proof);
         Assert.AreEqual(65L, await Rows(fixture, "scheduler_attempt"));
-        ManagementSchedulerRunDetail detail = await HistoryGet<ManagementSchedulerRunDetail>(fixture.Client("operator-a"), path);
+        // One unchanged native claim set owns detail continuation and its attempt pages.
+        HttpClient historyReader = fixture.Client("operator-a");
+        ManagementSchedulerRunDetail detail = await HistoryGet<ManagementSchedulerRunDetail>(historyReader, path);
         Assert.AreEqual("succeeded", detail.Run.State);
         Assert.AreEqual(buildA, detail.OriginalEffectProvenance!.Build);
         Assert.AreEqual(last.AttemptId, detail.OriginalEffectProvenance.AttemptId);
@@ -220,7 +204,7 @@ public sealed partial class ManagementSchedulerAdmissionTests
         while (next is not null)
         {
             ManagementPage<ManagementSchedulerAttempt> page = await HistoryGet<ManagementPage<ManagementSchedulerAttempt>>(
-                fixture.Client("operator-a"), path + "/attempts?pageSize=100&cursor=" + Uri.EscapeDataString(next));
+                historyReader, path + "/attempts?pageSize=100&cursor=" + Uri.EscapeDataString(next));
             Assert.IsTrue(ManagementSchedulerWire.EncodeResponse(page).Length <= ManagementSchedulerLimits.MaximumHttpBytes);
             Assert.IsNotEmpty(page.Items);
             all.AddRange(page.Items);

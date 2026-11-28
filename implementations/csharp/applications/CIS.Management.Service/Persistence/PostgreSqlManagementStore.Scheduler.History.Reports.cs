@@ -64,11 +64,16 @@ public sealed partial class PostgreSqlManagementStore
             bool entryKnowledgeResolution = !committed && !establishedOriginal && original.Value.State == "settled"
                 && original.Value.CallbackSettled == true && original.Value.CallbackEntered is null
                 && report.Phase == "settled" && report.CallbackSettled == true && report.CallbackEntered is not null;
+            bool currentNoEntryResolution = entryKnowledgeResolution && original.Value.Number == control.Run.AttemptCount
+                && control.Run.State == "outcomeUnknown" && report.CallbackEntered == false
+                && report.BusinessCompletion == "notCommitted";
             bool plainEntry = report.Phase == "entered" && sequence == 2
                 && report.BusinessCompletion is null && report.BusinessOutcome is null && report.CallbackSettled is null
                 && report.CleanupSucceeded is null && report.Progress is null && report.SummaryJson is null && report.DurationMs is null;
-            bool historicalEntry = historical && plainEntry;
             bool lateEntry = plainEntry && sequence < original.Sequence;
+            bool historicalEntry = historical && plainEntry
+                && (lateEntry || sequence == original.Sequence && previouslyEntered
+                    || original.Value.Sequence == "1" && original.Sequence == 0 && original.ReportDigest is null && worker.RegistrationClosed);
             bool historicalProgress = historical && report.Phase == "progress" && original.Value.EnteredAtUtc is not null
                 && report.Progress is not null && report.BusinessCompletion is null && report.BusinessOutcome is null
                 && report.CallbackSettled is null && report.CleanupSucceeded is null && report.SummaryJson is null && report.DurationMs is null;
@@ -230,6 +235,7 @@ public sealed partial class PostgreSqlManagementStore
                     Sequence = accepted.ToString(CultureInfo.InvariantCulture),
                     CallbackEntered = report.CallbackEntered,
                     BusinessCompletion = report.CallbackEntered == false ? "notCommitted" : original.Value.BusinessCompletion,
+                    BusinessOutcome = currentNoEntryResolution ? report.BusinessOutcome ?? original.Value.BusinessOutcome : original.Value.BusinessOutcome,
                     ObservedAtUtc = report.ObservedAtUtc,
                     ReceivedAtUtc = now
                 };
@@ -290,7 +296,8 @@ public sealed partial class PostgreSqlManagementStore
                 };
                 established = true;
             }
-            else if (control.Run.State is not ("succeeded" or "failed" or "cancelled"))
+            else if (original.Value.Number == control.Run.AttemptCount
+                && control.Run.State is not ("succeeded" or "failed" or "cancelled"))
             {
                 if (!historicalEntry && !historicalProgress && !lateEntry && !entryKnowledgeResolution)
                 {
@@ -309,7 +316,8 @@ public sealed partial class PostgreSqlManagementStore
                         WaitingReason = "management.scheduler.original_outcome_unknown"
                     };
                 }
-                if (!entryKnowledgeResolution && report.Phase == "settled" && report.BusinessCompletion == "notCommitted" && report.CallbackSettled == true)
+                if ((!entryKnowledgeResolution || currentNoEntryResolution) && report.Phase == "settled"
+                    && report.BusinessCompletion == "notCommitted" && report.CallbackSettled == true)
                 {
                     ManagementSchedulerRetryPolicy retry = await SchedulerHistoryRetryAsync(connection, transaction, capsule, next);
                     int business;
@@ -318,11 +326,12 @@ public sealed partial class PostgreSqlManagementStore
                     {
                         business = (int)(await count.ExecuteScalarAsync(next))!;
                     }
-                    bool retryable = attempt.CallbackEntered != true && attempt.EnteredAtUtc is null
-                        || retry.Enabled && business < retry.MaximumAttempts;
+                    int possibleStarts = business + await SchedulerUnresolvedBusinessStartsAsync(connection, transaction, run, selected, next);
+                    bool confirmedNoEntry = attempt.CallbackEntered == false && attempt.EnteredAtUtc is null;
+                    bool retryable = confirmedNoEntry || retry.Enabled && possibleStarts < retry.MaximumAttempts;
                     if (retryable && report.BusinessOutcome is "failed" or "deferred" or "busy")
                     {
-                        long delay = SchedulerRetryDelayMilliseconds(retry, business);
+                        long delay = SchedulerRetryDelayMilliseconds(retry, possibleStarts);
                         updated = updated with
                         {
                             State = "retryPending",

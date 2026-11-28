@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import * as Tabs from "@radix-ui/react-tabs";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Page, SchedulerTask } from "@cislib/management-client";
@@ -9,6 +10,7 @@ import { schedulerRoute } from "../scheduler-routes.ts";
 import { applicationRoute } from "../portal-routes.ts";
 import type { ListContext } from "./application-detail";
 import { SchedulerTaskEditor } from "./scheduler-task-editor";
+import { ApplicationNavigation } from "./application-navigation";
 import { useProtectedPortal } from "./protected-context";
 import { Badge, Empty, Facts, Fact, Pager, Panel, ReadNotice, Shell, TechnicalDetails, queryUrl, ready, usePages, usePortalRead } from "./shared";
 
@@ -21,10 +23,26 @@ export function ScheduledTasksPage(props: ScheduledTasksProps) {
     : <ScheduledTasksScope key={JSON.stringify([snapshot.epoch, props.applicationId, props.taskId, props.create])} {...props} />;
 }
 function ScheduledTasksScope({ applicationId, taskId, create = false, context, history }: ScheduledTasksProps) {
+  const { snapshot: session } = useProtectedPortal();
   const [revision, refresh] = useState(0), [selectedId, choose] = useState<string>();
   const origin = useRef<HTMLElement | null>(null), heading = useRef<HTMLHeadingElement>(null);
+  const retainedApplication = useRef<{ epoch: number; value: PortalApplication } | undefined>(undefined);
   const applicationState = usePortalRead<PortalApplication>(`/api/portal/applications/${applicationId}`, revision);
-  const application = ready(applicationState), pages = usePages(JSON.stringify([applicationId, "scheduled-tasks"]), undefined);
+  const receivedApplication = ready(applicationState);
+  if (retainedApplication.current !== undefined
+    && (retainedApplication.current.epoch !== session.epoch || retainedApplication.current.value.applicationId !== applicationId)) {
+    retainedApplication.current = undefined;
+  }
+  if (receivedApplication !== undefined) {
+    retainedApplication.current = receivedApplication.applicationId === applicationId ? { epoch: session.epoch, value: receivedApplication } : undefined;
+  } else if (applicationState.reply !== undefined && applicationState.reply.state !== "unavailable") {
+    retainedApplication.current = undefined;
+  }
+  // A same-application refresh must not remove the private Task/Configuration
+  // owners. Authority loss clears them; a transient read only blocks new writes.
+  const application = retainedApplication.current?.value, pages = usePages(JSON.stringify([applicationId, "scheduled-tasks"]), undefined);
+  const applicationReadBlocked = applicationState.busy || applicationState.stale === true
+    || receivedApplication?.applicationId !== applicationId || session.blocked || session.verification !== undefined;
   const list = usePortalRead<Page<SchedulerTask>>(taskId !== undefined || application === undefined ? null
     : queryUrl(`/api/portal/applications/${applicationId}/scheduler/tasks`, { cursor: pages.cursor }), revision);
   const capabilities = usePortalRead<readonly { operationId: string; allowed: boolean }[]>(taskId !== undefined || application === undefined ? null
@@ -32,16 +50,18 @@ function ScheduledTasksScope({ applicationId, taskId, create = false, context, h
   const value = ready(list);
   const selected = value?.items.find(task => task.taskId === selectedId);
   const allowedCreate = ready(capabilities)?.some(item => item.operationId === "createSchedulerTask" && item.allowed) === true
-    && !capabilities.busy && !capabilities.stale;
+    && !capabilities.busy && !capabilities.stale && !applicationReadBlocked;
   return <Shell wide signedIn={applicationState.reply?.state !== "unauthenticated"}>
-    <Link className="back-link" href={taskId === undefined ? applicationRoute({ applicationId, applicationName: application?.application, tab: "jobs", context })
-      : schedulerRoute({ applicationId, applicationName: application?.application, context })}>{taskId === undefined ? "← Application scheduled jobs" : "← Scheduled Tasks"}</Link>
+    <Link className="back-link" href={taskId === undefined ? applicationRoute({ applicationId, applicationName: application?.application, tab: "instances", context })
+      : schedulerRoute({ applicationId, applicationName: application?.application, context })}>{taskId === undefined ? "← Application Instances" : "← Scheduled Tasks"}</Link>
     <div className="page-heading"><div><div className="eyebrow">{application === undefined ? "Application" : `${application.metadata.displayName || application.application} · ${application.environment}`}</div>
       <h1 ref={heading} tabIndex={-1}>{taskId === undefined ? "Scheduled Tasks" : history === undefined ? "Scheduled Task" : "Task run history"}</h1></div>
       <button onClick={() => { choose(undefined); refresh(value => value + 1); }}>Refresh</button></div>
     <ReadNotice state={applicationState} />
+    {application === undefined ? null : <Tabs.Root value="scheduled-tasks" activationMode="manual"><ApplicationNavigation applicationId={applicationId}
+      applicationName={application.metadata.displayName || application.application} context={context} /></Tabs.Root>}
     {application === undefined ? null : taskId !== undefined ? history ?? <SchedulerTaskEditor key={JSON.stringify([applicationId, taskId, create])}
-      application={application} taskId={taskId} create={create} context={context} /> : <>
+      application={application} taskId={taskId} create={create} context={context} externalRevision={revision} applicationReadBlocked={applicationReadBlocked} /> : <>
       <p>Actual configured Tasks are independent of reported Job inventory. Desired and active revisions remain separate.</p>
       <ReadNotice state={list} restart={pages.reset} /><ReadNotice state={capabilities} />
       <button className="primary" disabled={!allowedCreate} onClick={() => window.location.assign(schedulerRoute({ applicationId,

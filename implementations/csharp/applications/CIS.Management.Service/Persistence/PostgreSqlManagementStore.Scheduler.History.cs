@@ -17,6 +17,10 @@ internal sealed record SchedulerWorkerAuthority(ManagementRegistrationOwner Owne
     {
         get; init;
     }
+    internal bool RegistrationClosed
+    {
+        get; init;
+    }
 }
 
 internal sealed record SchedulerReportEffect(ManagementReportReceipt? Receipt, string? RejectionCode = null);
@@ -52,7 +56,8 @@ public sealed partial class PostgreSqlManagementStore
             }
             return new SchedulerWorkerAuthority(owner, registrationId, build, effectivePolicy)
             {
-                ReportedInstanceId = row.Request.ReportedInstanceId
+                ReportedInstanceId = row.Request.ReportedInstanceId,
+                RegistrationClosed = row.ClosedAtUtc is not null
             };
         }, cancellationToken);
     }

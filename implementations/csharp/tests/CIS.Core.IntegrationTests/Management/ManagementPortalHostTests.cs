@@ -105,10 +105,11 @@ public sealed partial class ManagementPortalHostTests
         ConfigurationBoundaryScenario configurationBoundary = ConfigurationBoundaryScenario.None, bool instanceStatusBoundaries = false,
         bool configurationMenus = false, bool sessionTabs = false, bool editorRefresh = false, bool ruleEngineWorkflow = false,
         bool ruleEngineInspection = false, bool ruleEngineSchemaUpdate = false, bool capabilityCatalog = false,
-        bool schedulerEditor = false, bool schedulerHistory = false)
+        bool schedulerEditor = false, bool schedulerHistory = false, bool schedulerCalendar = false)
     {
-        bool schedulerScenario = schedulerEditor || schedulerHistory;
-        if (schedulerScenario && (!browser || schedulerEditor && schedulerHistory || rollout || r08 || reviewCorrections || versionWorkflow || instanceStatus
+        bool schedulerScenario = schedulerEditor || schedulerHistory || schedulerCalendar;
+        if (schedulerScenario && (!browser || new[] { schedulerEditor, schedulerHistory, schedulerCalendar }.Count(value => value) != 1
+            || rollout || r08 || reviewCorrections || versionWorkflow || instanceStatus
             || firstVersion || hostShutdown || canceledHostRead || newSaveRecovery || releaseConflict || deployControls || metadataOnlyDeploy
             || configurationBoundary != ConfigurationBoundaryScenario.None || instanceStatusBoundaries || configurationMenus || sessionTabs
             || editorRefresh || ruleEngineWorkflow || ruleEngineInspection || capabilityCatalog))
@@ -199,6 +200,10 @@ public sealed partial class ManagementPortalHostTests
                 throw new InvalidOperationException("Manual portal sessions require an explicit owned directory, a lease of at most one hour and the host-only fixture entry.");
             }
         }
+        bool manualFeatures = manualDirectory is not null;
+        bool seedRuleEngine = ruleEngineWorkflow || manualFeatures;
+        bool seedScheduler = schedulerScenario || manualFeatures;
+        bool seedCalendar = schedulerCalendar || manualFeatures;
         bool seedConfigurationRollout = rollout || instanceStatus || instanceStatusBoundaries || manualDirectory is not null;
         bool seedSharedConfiguration = reviewCorrections || versionWorkflow || releaseConflict || manualDirectory is not null || sessionTabs || editorRefresh
             || configurationBoundary is ConfigurationBoundaryScenario.SharedReferenceDiff or ConfigurationBoundaryScenario.SessionStorage;
@@ -219,6 +224,8 @@ public sealed partial class ManagementPortalHostTests
         PostgresOperationFixture? historyBusiness = null;
         CancellationTokenSource? schedulerAdoptionStop = null;
         Task<PortalSchedulerAdoptionProof>? schedulerAdoption = null;
+        CancellationTokenSource? calendarAdoptionStop = null;
+        Task<PortalSchedulerCalendarAdoptionProof>? calendarAdoption = null;
         try
         {
             TlsFixtureFiles.Write(files.Path);
@@ -228,29 +235,42 @@ public sealed partial class ManagementPortalHostTests
             string issuer = authority + "/" + Tenant + "/v2.0";
             var metadata = new OpenIdConnectConfiguration { Issuer = issuer };
             metadata.SigningKeys.Add(new RsaSecurityKey(signing) { KeyId = "rm09-portal-owned-key" });
-            historyBusiness = schedulerHistory ? await PostgresOperationFixture.CreateAsync() : null;
-            fixture = await ManagementHostFixture.CreateAsync(replicas: 1, start: !ruleEngineWorkflow && !schedulerScenario,
-                configuration: PortalConfigurationDeployment(seedConfigurationRollout || deployControls, seedSharedConfiguration, manualDirectory is not null,
-                    configurationMenus, ruleEngineWorkflow),
+            historyBusiness = schedulerHistory || manualFeatures ? await PostgresOperationFixture.CreateAsync() : null;
+            bool calendarEntra = false;
+            ManagementConfigurationOptions configurationDeployment = PortalConfigurationDeployment(seedConfigurationRollout || deployControls,
+                seedSharedConfiguration, manualDirectory is not null, configurationMenus, seedRuleEngine);
+            ManagementSchedulerOptions? schedulerDeployment = capabilityCatalog ? PortalCapabilityDeployment()
+                : schedulerEditor || schedulerCalendar ? PortalSchedulerEditorDeployment(issuer)
+                : historyBusiness is null ? null : ManagementSchedulerAdmissionTests.PortalHistoryDeployment(historyBusiness, issuer);
+            if (seedCalendar)
+            {
+                configurationDeployment = WithPortalCalendarConfiguration(configurationDeployment);
+                schedulerDeployment = WithPortalCalendarDeployment(schedulerDeployment!, issuer, async (root, token) =>
+                    await ManagementSchedulerCalendarProductionTests.CalendarAuthenticate(root, fixture!, PortalCalendarNativeSubject, token,
+                        calendarEntra ? PortalCalendarToken(signing, issuer) : null));
+            }
+            fixture = await ManagementHostFixture.CreateAsync(replicas: 1, start: !seedRuleEngine && !seedScheduler,
+                configuration: configurationDeployment,
                 initialInstanceNameA: manualDirectory is null ? "seed-a" : "country-api-eu-01",
                 initialInstanceNameB: manualDirectory is null ? "seed-b" : "billing-worker-eu-01",
                 ruleAuditManagedApplication: ruleEngineInspection ? "managed-a" : null,
-                scheduler: capabilityCatalog ? PortalCapabilityDeployment() : schedulerEditor ? PortalSchedulerEditorDeployment(issuer)
-                    : historyBusiness is null ? null : ManagementSchedulerAdmissionTests.PortalHistoryDeployment(historyBusiness, issuer));
-            if (schedulerScenario)
+                scheduler: schedulerDeployment);
+            if (seedScheduler || seedRuleEngine)
             {
                 // These are passive captured mappings only. Initial setup retains its
                 // existing native provider; actual Scheduler actors use Entra below.
-                await fixture.StartReplicaAsync(source => ManagementSchedulerAdmissionTests.PortalSchedulerNativeMappings(source, issuer));
-            }
-            if (ruleEngineWorkflow)
-            {
-                await fixture.StartReplicaAsync(source => WithPortalRuleSeeder(source, fixture, ruleEngineInspection));
+                await fixture.StartReplicaAsync(source =>
+                {
+                    ManagementSecurityOptions selected = seedScheduler
+                        ? ManagementSchedulerAdmissionTests.PortalSchedulerNativeMappings(source, issuer) : source;
+                    selected = seedCalendar ? WithPortalCalendarNativeSecurity(selected, issuer) : selected;
+                    return seedRuleEngine ? WithPortalRuleSeeder(selected, fixture, ruleEngineInspection) : selected;
+                });
             }
             HttpClient catalogActor = fixture.Client("operator-a");
             await ManagementConfigurationCatalogTests.Apply(catalogActor,
                 await ManagementConfigurationCatalogTests.Catalog(catalogActor), "portal-catalog");
-            RulePortalSeed? ruleSeed = ruleEngineWorkflow ? await SeedPortalRulesAsync(fixture, catalogActor, ruleEngineInspection) : null;
+            RulePortalSeed? ruleSeed = seedRuleEngine ? await SeedPortalRulesAsync(fixture, catalogActor, ruleEngineInspection) : null;
             RuleInspectionSeed? inspectionSeed = ruleEngineInspection ? await SeedPortalRuleInspectionAsync(fixture, catalogActor, ruleSeed!) : null;
             ManagementPage<ManagementConfigurationDefinition> configurationDefinitions = await ManagementConfigurationCatalogTests.Definitions(catalogActor);
             ConfigurationMenuSeed? menuSeed = configurationMenus ? CaptureConfigurationMenuSeed(fixture, configurationDefinitions.Items) : null;
@@ -274,6 +294,9 @@ public sealed partial class ManagementPortalHostTests
             Assert.IsNull(configurationBaseline.Generation);
             Assert.IsEmpty(configurationBaseline.Overrides);
             PortalSchedulerEditorSeed? schedulerEditorSeed = schedulerEditor ? await SeedPortalSchedulerEditorAsync(fixture, catalogActor, definition) : null;
+            PortalSchedulerCalendarSeed? schedulerCalendarSeed = seedCalendar
+                ? await SeedPortalSchedulerCalendarAsync(fixture, catalogActor, definition, configurationDefinitions.Items,
+                    Path.Combine(files.Path, "scheduler-calendar-adoption.hold")) : null;
             ManagementSchedulerAdmissionTests.PortalHistorySeed? schedulerHistorySeed = null;
             ConfigurationDeploySeed? configurationDeploySeed = deployControls || metadataOnlyDeploy
                 ? await SeedConfigurationDeployAsync(fixture, catalogActor, definition, commonDefinition, readonlyDefinition, metadataOnlyDeploy)
@@ -294,7 +317,7 @@ public sealed partial class ManagementPortalHostTests
             // Seed through the existing temporary native subject in manual sessions too.
             // Its write/read grants are removed before the ordinary A/B sign-in chooser opens.
             bool seedLookup = !hostShutdown && !canceledHostRead;
-            bool seedSchedulerHistory = schedulerHistory;
+            bool seedSchedulerHistory = schedulerHistory || manualFeatures;
             string? manualBillingReleaseId = null;
             Func<ManagementSecurityOptions, ManagementSecurityOptions> selectSecurity = source => new()
             {
@@ -318,7 +341,8 @@ public sealed partial class ManagementPortalHostTests
                 EntraMetadataManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata),
                 IdentityMappings =
                 [
-                    .. !schedulerScenario ? Array.Empty<SecurityIdentityMapping>() : PortalSchedulerWorkloadMappings(issuer),
+                    .. !seedScheduler ? Array.Empty<SecurityIdentityMapping>() : PortalSchedulerWorkloadMappings(issuer),
+                    .. !seedCalendar ? Array.Empty<SecurityIdentityMapping>() : new[] { PortalCalendarMapping(issuer) },
                     new(new(issuer, OperatorA), "management-portal", EnvironmentOptions.EnvironmentName,
                         clientApplicationId: PortalClient, actorKind: SecurityActorKind.User),
                     new(new(issuer, OperatorB), "management-portal", EnvironmentOptions.EnvironmentName,
@@ -339,10 +363,13 @@ public sealed partial class ManagementPortalHostTests
                 Grants =
                 [
                     ReadGrant(issuer, OperatorA, fixture.ApplicationA),
-                    .. !schedulerScenario ? Array.Empty<CapabilityGrant>() : PortalSchedulerWorkloadGrants(issuer),
+                    .. schedulerCalendarSeed is null ? Array.Empty<CapabilityGrant>()
+                        : PortalSchedulerCalendarGrants(issuer, schedulerCalendarSeed, configurationDefinitions.Items),
+                    .. !seedScheduler ? Array.Empty<CapabilityGrant>() : PortalSchedulerWorkloadGrants(issuer),
                     .. !seedSchedulerHistory ? Array.Empty<CapabilityGrant>() : PortalSchedulerHistorySeedGrants(issuer, fixture.ApplicationB),
                     .. !schedulerEditor ? Array.Empty<CapabilityGrant>() : PortalSchedulerEditorGrants(issuer, fixture.ApplicationA),
                     .. schedulerHistorySeed is null ? Array.Empty<CapabilityGrant>() : PortalSchedulerHistoryGrants(issuer, fixture.ApplicationA, schedulerHistorySeed),
+                    .. !manualFeatures ? Array.Empty<CapabilityGrant>() : PortalSchedulerEditorGrants(issuer, fixture.ApplicationA, fixture.ApplicationB),
                     .. capabilitySeed is null ? Array.Empty<CapabilityGrant>() : new[]
                     {
                         MetadataGrant(issuer, OperatorA, fixture.ApplicationA, "management.capabilities.read")
@@ -414,8 +441,9 @@ public sealed partial class ManagementPortalHostTests
                         "management.application", definition.ApplicationId!) } : Array.Empty<CapabilityGrant>()
                 ]
             };
+            calendarEntra = seedCalendar;
             await fixture.StartReplicaAsync(selectSecurity, serviceOptions: updatedRuleOptions);
-            if (historyBusiness is not null)
+            if (historyBusiness is not null && !manualFeatures)
             {
                 int seededReplica = fixture.Origins.Count - 1;
                 schedulerHistorySeed = await ManagementSchedulerAdmissionTests.SeedPortalHistoryAsync(fixture, historyBusiness,
@@ -443,11 +471,30 @@ public sealed partial class ManagementPortalHostTests
                     manualBillingReleaseId = await SeedManualReviewStateAsync(fixture, signing, issuer,
                         definition, commonDefinition, billingDefinition, billingCommon);
                 }
+                if (manualFeatures)
+                {
+                    int seededReplica = fixture.Origins.Count - 1;
+                    schedulerHistorySeed = await ManagementSchedulerAdmissionTests.SeedPortalHistoryAsync(fixture, historyBusiness!,
+                        fixture.Client(subject: null, replica: seededReplica, explicitToken: LookupToken(signing, issuer, OperatorA)),
+                        fixture.Client(subject: null, replica: seededReplica, explicitToken: PortalSchedulerWorkloadToken(signing, issuer)),
+                        fixture.Client(subject: null, replica: seededReplica, explicitToken: PortalSchedulerWorkloadToken(signing, issuer, source: true)),
+                        manualReview: true);
+                    seedSchedulerHistory = false;
+                }
                 await fixture.StopReplicasAsync();
                 seedLookup = false;
                 await fixture.StartReplicaAsync(selectSecurity, serviceOptions: updatedRuleOptions);
             }
             string portalManagementOrigin = fixture.Origins[^1];
+            if (schedulerCalendarSeed is not null)
+            {
+                using HttpResponseMessage calendarRegistration = await ManagementServiceTests.Put(
+                    fixture.Client(subject: null, replica: fixture.Origins.Count - 1, explicitToken: PortalSchedulerWorkloadToken(signing, issuer)),
+                    "registrations/" + schedulerCalendarSeed.JobRegistrationId, schedulerCalendarSeed.JobRegistrationRequest);
+                Assert.AreEqual(HttpStatusCode.OK, calendarRegistration.StatusCode, await calendarRegistration.Content.ReadAsStringAsync());
+                calendarAdoptionStop = new CancellationTokenSource();
+                calendarAdoption = ObservePortalSchedulerCalendarAdoptionAsync(fixture, signing, issuer, schedulerCalendarSeed, calendarAdoptionStop.Token);
+            }
             if (schedulerEditorSeed is not null)
             {
                 await VerifyPortalSchedulerEditorSelectorsAsync(fixture,
@@ -531,6 +578,8 @@ public sealed partial class ManagementPortalHostTests
                     : JsonSerializer.SerializeToElement(schedulerEditorSeed, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
                 schedulerHistory = schedulerHistorySeed is null ? (JsonElement?)null
                     : JsonSerializer.SerializeToElement(schedulerHistorySeed, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                schedulerCalendar = schedulerCalendarSeed is null ? (JsonElement?)null
+                    : JsonSerializer.SerializeToElement(schedulerCalendarSeed, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
                 r08,
                 reviewCorrections,
                 versionWorkflow,
@@ -646,6 +695,12 @@ public sealed partial class ManagementPortalHostTests
                             explicitToken: LookupToken(signing, issuer, OperatorA));
                         await VerifyPortalRuleSchemaUpdateAsync(fixture, schemaActor, ruleSeed!, report.RootElement.GetProperty("ruleEngineSchemaUpdate"));
                     }
+                    else if (schedulerCalendarSeed is not null)
+                    {
+                        calendarAdoptionStop!.Cancel();
+                        PortalSchedulerCalendarAdoptionProof adoption = await calendarAdoption!;
+                        await VerifyPortalSchedulerCalendarAsync(fixture, schedulerCalendarSeed, report.RootElement.GetProperty("schedulerCalendar"), adoption);
+                    }
                     else if (schedulerEditorSeed is not null)
                     {
                         schedulerAdoptionStop!.Cancel();
@@ -759,6 +814,19 @@ public sealed partial class ManagementPortalHostTests
         finally
         {
             var errors = new List<Exception>();
+            if (calendarAdoptionStop is not null)
+            {
+                calendarAdoptionStop.Cancel();
+                try
+                {
+                    if (calendarAdoption is not null)
+                    {
+                        await calendarAdoption;
+                    }
+                }
+                catch (Exception error) { errors.Add(error); }
+                calendarAdoptionStop.Dispose();
+            }
             if (schedulerAdoptionStop is not null)
             {
                 schedulerAdoptionStop.Cancel();
