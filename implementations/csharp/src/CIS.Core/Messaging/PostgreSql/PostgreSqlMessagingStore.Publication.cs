@@ -13,14 +13,24 @@ public sealed partial class PostgreSqlMessagingStore
         try
         {
             ValidateOutgoing(record);
-            await RunAsync(context, async (connection, transaction, token) =>
+            MessageDeliveryExpiryBinding? binding = DeliveryExpiryBindings.FirstOrDefault(candidate =>
+                candidate.Application == record.Application && candidate.Environment == record.Environment
+                && candidate.RouteAlias == record.Destination.RouteAlias);
+            if (binding is not null)
+            {
+                MessageDeliveryExpiryBinding.ValidateSelectedRecord(record, binding);
+            }
+
+            MessageDeliveryExpiry? expiry = await RunAsync(context, async (connection, transaction, token) =>
             {
                 await InitializeBudgetAsync(connection, transaction, record.Application, record.Environment, token).ConfigureAwait(false);
-                await InsertOutgoingAsync(connection, transaction, record, token).ConfigureAwait(false);
-                return true;
+                return await InsertOutgoingAsync(connection, transaction, record, token, binding).ConfigureAwait(false);
             }, cancellationToken).ConfigureAwait(false);
             return new(record.RecordId, record.Message.Envelope.MessageId, context.DatabaseName,
-                record.Application, record.Environment, record.Message.Digest);
+                record.Application, record.Environment, record.Message.Digest)
+            {
+                DeliveryExpiry = expiry
+            };
         }
         catch
         {
@@ -36,21 +46,44 @@ public sealed partial class PostgreSqlMessagingStore
         }
     }
 
-    private async Task InsertOutgoingAsync(DbConnection connection, DbTransaction transaction, MessageOutgoingRecord record, CancellationToken token)
+    private async Task<MessageDeliveryExpiry?> InsertOutgoingAsync(DbConnection connection, DbTransaction transaction, MessageOutgoingRecord record,
+        CancellationToken token, MessageDeliveryExpiryBinding? binding = null)
     {
         if (record.Purpose == MessageRecordPurpose.Reply)
         {
             await ValidateReplyAnchorAsync(connection, transaction, record, token).ConfigureAwait(false);
         }
         await AccountAsync(connection, transaction, record.Application, record.Environment, record.Message.Length, token).ConfigureAwait(false);
+
+        const string ordinaryValues = """
+            @id, @application, @environment, @message, @route, @target_subscription, @reply_application, @reply_environment, @reply_endpoint,
+            @purpose, @digest, @envelope, @length, @processing_application, @processing_environment, @subscription, @original,
+            @ordinal, @generation, @provenance,
+            """;
+        string expiryColumnNames = binding is null ? "" : """
+            ,created_at,updated_at,expiry_policy_id,expiry_policy_version,expiry_policy_fingerprint,expiry_configuration_revision,
+            expiry_store_alias,expiry_contract_name,expiry_contract_version,expiry_window_micros,expiry_deadline,
+            expiry_metadata_micros,expiry_metadata_deadline
+            """;
+        string values = binding is null
+            ? $"VALUES ({ordinaryValues} clock_timestamp()+@delay::bigint*INTERVAL '1 microsecond',@code,@retention,@rejection,@reply_to)"
+            : $"""
+                SELECT {ordinaryValues} deadlines.recorded_at+@delay::bigint*INTERVAL '1 microsecond',@code,NULL,@rejection,@reply_to,
+                    deadlines.recorded_at,deadlines.recorded_at,@policy,@policy_version,@fingerprint,@revision,@store,@contract,@contract_version,
+                    @window,deadlines.deadline,@metadata,deadlines.deadline+@metadata::bigint*INTERVAL '1 microsecond'
+                FROM
+                (
+                    SELECT observed.recorded_at,observed.recorded_at+@window::bigint*INTERVAL '1 microsecond' AS deadline
+                    FROM (SELECT clock_timestamp() AS recorded_at) AS observed
+                ) AS deadlines
+                RETURNING created_at,expiry_deadline,expiry_metadata_deadline
+                """;
         await using DbCommand command = Command(connection, transaction, $"""
             INSERT INTO {Outbox}
                 (record_id, application, environment, message_id, route_alias, target_subscription, reply_application, reply_environment, reply_endpoint,
                  purpose, digest, envelope, encoded_length, processing_application, processing_environment, subscription, original_message_id,
-                 ordinal, generation, provenance, eligible_at, safe_code, payload_retention_micros, rejection_id, reply_to_message_id)
-            VALUES (@id, @application, @environment, @message, @route, @target_subscription, @reply_application, @reply_environment, @reply_endpoint,
-                 @purpose, @digest, @envelope, @length, @processing_application, @processing_environment, @subscription, @original,
-                 @ordinal, @generation, @provenance, clock_timestamp() + @delay::bigint * INTERVAL '1 microsecond', @code, @retention, @rejection, @reply_to)
+                 ordinal, generation, provenance, eligible_at, safe_code, payload_retention_micros, rejection_id, reply_to_message_id{expiryColumnNames})
+            {values}
             """);
         AddOwner(command, record.Application, record.Environment);
         Parameter(command, "id", DbType.Guid, record.RecordId);
@@ -76,43 +109,122 @@ public sealed partial class PostgreSqlMessagingStore
         Parameter(command, "provenance", DbType.String, record.OriginalProvenance is null ? null : Json(record.OriginalProvenance));
         Parameter(command, "delay", DbType.Int64, Microseconds(record.Delay));
         Parameter(command, "code", DbType.String, record.DiagnosticCode);
-        Parameter(command, "retention", DbType.Int64, settings.Retention.PublishedPayloadRetention is { } retention ? Microseconds(retention) : null);
-        await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        if (binding is null)
+        {
+            Parameter(command, "retention", DbType.Int64,
+                settings.Retention.PublishedPayloadRetention is { } retention ? Microseconds(retention) : null);
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            return null;
+        }
+
+        MessageDeliveryExpiryPolicy policy = binding.Policy;
+        Parameter(command, "policy", DbType.String, policy.PolicyId);
+        Parameter(command, "policy_version", DbType.Int32, policy.PolicyVersion);
+        Parameter(command, "fingerprint", DbType.Binary, policy.Fingerprint.CopyBytes());
+        Parameter(command, "revision", DbType.String, binding.ConfigurationRevision);
+        Parameter(command, "store", DbType.String, binding.StoreAlias);
+        Parameter(command, "contract", DbType.String, binding.Contract.Name);
+        Parameter(command, "contract_version", DbType.Int32, binding.Contract.Version);
+        Parameter(command, "window", DbType.Int64, policy.WindowMicroseconds);
+        Parameter(command, "metadata", DbType.Int64, policy.MetadataMicroseconds);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        if (!await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("The finite source insert returned no captured lifetime.");
+        }
+
+        return new MessageDeliveryExpiry(policy.PolicyId, policy.PolicyVersion, policy.Fingerprint, binding.ConfigurationRevision,
+            policy.Window, policy.ExpiryMetadataRetention, Time(reader, 0), Time(reader, 1), ExpiryTime(reader, 2))
+        {
+            StoreAlias = binding.StoreAlias,
+            Contract = binding.Contract
+        };
     }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<MessageReservation>> ReserveAsync(ILocalTransactionContext context, MessageReservationRequest request,
+        CancellationToken cancellationToken = default) => ReserveCoreAsync(context, request, includeFinite: false, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<MessageReservation>> ReserveForPublicationAsync(ILocalTransactionContext context, MessageReservationRequest request,
         CancellationToken cancellationToken = default)
+    {
+        RequireDeliveryExpiry();
+        return ReserveCoreAsync(context, request, includeFinite: true, cancellationToken);
+    }
+
+    private Task<IReadOnlyList<MessageReservation>> ReserveCoreAsync(ILocalTransactionContext context, MessageReservationRequest request,
+        bool includeFinite, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ValidateOwner(request.Application, request.Environment);
         MessageText.Id(request.Owner, nameof(request.Owner));
         MessageText.Range(request.MaximumRecords, 1, 32, nameof(request.MaximumRecords));
+        if (includeFinite && request.StoreAlias is { } storeAlias)
+        {
+            MessageText.Alias(storeAlias, nameof(request.StoreAlias));
+        }
+
         TimeSpan duration = MessageText.Duration(request.Duration ?? TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(1), TimeSpan.FromMinutes(15), nameof(request.Duration));
         return RunAsync<IReadOnlyList<MessageReservation>>(context, async (connection, transaction, token) =>
         {
+            string finiteSelection = !SupportsDeliveryExpiry ? "" : includeFinite
+                ? """
+                    AND (expiry_policy_id IS NULL OR (expiry_recorded_at IS NULL AND NOT expiry_confirmation_observed
+                        AND clock_timestamp()<expiry_deadline AND (@expiry_store::text IS NULL OR expiry_store_alias=@expiry_store)))
+                    """
+                : "AND expiry_policy_id IS NULL";
+            const string leaseDuration = "@duration::bigint*INTERVAL '1 microsecond'";
+            string lease = !includeFinite ? "clock_timestamp()+" + leaseDuration
+                : $"LEAST(observation.observed_at+{leaseDuration},COALESCE(outgoing.expiry_deadline,'infinity'::timestamptz))";
+            string observed = includeFinite ? "observation.observed_at" : "clock_timestamp()";
+            string observation = includeFinite ? """
+                , observation AS MATERIALIZED
+                (
+                    SELECT clock_timestamp() AS observed_at FROM (SELECT count(*) AS locked FROM selected) AS acquired WHERE acquired.locked>0
+                )
+                """ : "";
+            string source = includeFinite ? "selected CROSS JOIN observation" : "selected";
+            string stillEligible = includeFinite
+                ? "AND (outgoing.expiry_policy_id IS NULL OR observation.observed_at<outgoing.expiry_deadline)"
+                : "";
+            string expiryFields = includeFinite
+                ? $",{DeliveryExpiryColumns("outgoing")}"
+                : "";
+            string displacedEvidence = includeFinite ? """
+                ,expiry_uncertainty_observed=outgoing.expiry_uncertainty_observed
+                    OR (outgoing.expiry_policy_id IS NOT NULL AND outgoing.state=1
+                        AND outgoing.expiry_admission_sequence>0 AND outgoing.expiry_last_outcome_at IS NULL)
+                """ : "";
             await using DbCommand command = Command(connection, transaction, $"""
-                WITH selected AS
+                WITH selected AS MATERIALIZED
                 (
                     SELECT record_id FROM {Outbox}
                     WHERE application=@application AND environment=@environment AND envelope IS NOT NULL
                         AND (state=0 AND eligible_at<=clock_timestamp() OR state=1 AND reserved_until<=clock_timestamp())
                         AND reservation_version<9223372036854775807
+                        {finiteSelection}
                     ORDER BY eligible_at, record_id FOR UPDATE SKIP LOCKED LIMIT @maximum
-                )
+                ) {observation}
                 UPDATE {Outbox} AS outgoing SET state=1, reservation_owner=@owner,
-                    reservation_version=outgoing.reservation_version+1,
-                    reserved_until=clock_timestamp()+@duration::bigint*INTERVAL '1 microsecond',
-                    attempts=LEAST(outgoing.attempts::bigint+1,2147483647)::integer, updated_at=clock_timestamp()
-                FROM selected WHERE outgoing.record_id=selected.record_id
+                    reservation_version=outgoing.reservation_version+1, reserved_until={lease},
+                    attempts=LEAST(outgoing.attempts::bigint+1,2147483647)::integer, updated_at={observed}
+                    {displacedEvidence}
+                FROM {source} WHERE outgoing.record_id=selected.record_id {stillEligible}
                 RETURNING outgoing.record_id,outgoing.message_id,outgoing.route_alias,outgoing.reply_application,outgoing.reply_environment,outgoing.reply_endpoint,
                     outgoing.purpose,outgoing.ordinal,outgoing.generation,outgoing.processing_application,outgoing.processing_environment,outgoing.subscription,outgoing.original_message_id,
-                    outgoing.digest,outgoing.encoded_length,outgoing.reservation_version,outgoing.reserved_until,outgoing.created_at,outgoing.attempts,outgoing.safe_code,outgoing.target_subscription
+                    outgoing.digest,outgoing.encoded_length,outgoing.reservation_version,outgoing.reserved_until,outgoing.created_at,outgoing.attempts,
+                    outgoing.safe_code,outgoing.target_subscription{expiryFields}
                 """);
             AddOwner(command, request.Application, request.Environment);
             Parameter(command, "owner", DbType.Guid, request.Owner);
             Parameter(command, "maximum", DbType.Int32, request.MaximumRecords);
             Parameter(command, "duration", DbType.Int64, Microseconds(duration));
+            if (includeFinite)
+            {
+                Parameter(command, "expiry_store", DbType.String, request.StoreAlias ?? DeliveryExpiryBindings.FirstOrDefault()?.StoreAlias);
+            }
+
             var result = new List<MessageReservation>();
             await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
             while (await reader.ReadAsync(token).ConfigureAwait(false))
@@ -122,7 +234,10 @@ public sealed partial class PostgreSqlMessagingStore
                 result.Add(new(reader.GetGuid(0), reader.GetGuid(1), request.Application, request.Environment,
                     new(reader.GetString(2), reply), (MessageRecordPurpose)reader.GetInt16(6), reader.GetInt32(7), reader.GetInt32(8), processing,
                     new(reader.GetFieldValue<byte[]>(13)), reader.GetInt32(14), request.Owner, reader.GetInt64(15), Time(reader, 16), Time(reader, 17),
-                    reader.GetInt32(18), NullableText(reader, 19), NullableText(reader, 20)));
+                    reader.GetInt32(18), NullableText(reader, 19), NullableText(reader, 20))
+                {
+                    DeliveryExpiry = includeFinite ? ReadDeliveryExpiry(reader, 21) : null
+                });
             }
             return result.AsReadOnly();
         }, cancellationToken);
@@ -135,10 +250,12 @@ public sealed partial class PostgreSqlMessagingStore
         ValidateReservation(reservation);
         return RunAsync(context, async (connection, transaction, token) =>
         {
+            string legacyOnly = SupportsDeliveryExpiry ? "AND expiry_policy_id IS NULL" : "";
             EncodedMessage? message = await ReadEncodedAsync(connection, transaction, $"""
                 SELECT encoded_length,envelope FROM {Outbox}
                 WHERE record_id=@id AND application=@application AND environment=@environment
                     AND state=1 AND reservation_owner=@owner AND reservation_version=@version AND reserved_until>clock_timestamp()
+                    {legacyOnly}
                 """, command => AddFence(command, reservation), token).ConfigureAwait(false);
             if (message is not null && (message.Length != reservation.EncodedLength || !message.Digest.Equals(reservation.Digest)
                 || message.Envelope.MessageId != reservation.MessageId))
@@ -167,6 +284,7 @@ public sealed partial class PostgreSqlMessagingStore
                 ? (short)MessageOutboxState.Blocked : (short)MessageOutboxState.Pending;
         return RunAsync(context, async (connection, transaction, token) =>
         {
+            string legacyOnly = SupportsDeliveryExpiry ? "AND expiry_policy_id IS NULL" : "";
             await using DbCommand command = Command(connection, transaction, $"""
                 UPDATE {Outbox} SET state=@state, reply_expired=@expired, reservation_owner=NULL, reserved_until=NULL,
                     published_at=CASE WHEN @state=2 THEN clock_timestamp() ELSE published_at END,
@@ -177,6 +295,7 @@ public sealed partial class PostgreSqlMessagingStore
                 WHERE record_id=@id AND application=@application AND environment=@environment AND state=1
                     AND reservation_owner=@owner AND reservation_version=@version AND reserved_until>clock_timestamp()
                     AND (NOT @expired OR purpose=3)
+                    {legacyOnly}
                 RETURNING true
                 """);
             AddFence(command, update.Reservation);

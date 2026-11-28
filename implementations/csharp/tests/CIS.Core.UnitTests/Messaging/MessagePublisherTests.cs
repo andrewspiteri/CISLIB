@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CIS.Messaging;
 using CIS.Transactions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -6,7 +7,7 @@ namespace CIS.Tests.UnitTests.Messaging;
 
 [TestClass]
 [DoNotParallelize]
-public sealed class MessagePublisherTests
+public sealed partial class MessagePublisherTests
 {
     [TestMethod]
     [DataRow(TransactionOutcome.Unknown)]
@@ -156,6 +157,120 @@ public sealed class MessagePublisherTests
     }
 
     [TestMethod]
+    [DataRow(TransactionOutcome.Unknown, MessagePublicationAdmissionDisposition.Prepared)]
+    [DataRow(TransactionOutcome.NotCommitted, MessagePublicationAdmissionDisposition.Prepared)]
+    [DataRow(TransactionOutcome.Committed, MessagePublicationAdmissionDisposition.AlreadyAdmitted)]
+    [DataRow(TransactionOutcome.Committed, MessagePublicationAdmissionDisposition.Expired)]
+    public async Task FiniteAttemptNeverInvokesWithoutANewKnownCommittedAdmission(TransactionOutcome outcome,
+        MessagePublicationAdmissionDisposition disposition)
+    {
+        await using var fixture = new PublicationUnitFixture(finite: true);
+        fixture.Store.AdmissionDisposition = disposition;
+        fixture.Script(TransactionOutcome.Committed, TransactionOutcome.Committed, outcome);
+
+        MessagePumpResult result = await fixture.Publisher.PumpAsync();
+
+        MessagePublicationAttempt attempt = result.Attempts.Single();
+        Assert.AreEqual(outcome, attempt.AdmissionCompletion!.Outcome);
+        Assert.AreEqual(disposition, attempt.AdmissionDisposition);
+        Assert.AreEqual(1, fixture.Store.AdmissionCalls);
+        Assert.AreEqual(0, fixture.Broker.Calls);
+        Assert.IsNull(fixture.Store.LastFiniteUpdate);
+        Assert.IsNull(fixture.Store.LastUpdate);
+    }
+
+    [TestMethod]
+    public async Task FiniteAdmissionWhoseLocalBudgetElapsedRecordsNonInvocationRatherThanANativeOutcome()
+    {
+        await using var fixture = new PublicationUnitFixture(finite: true);
+        fixture.Store.BeforeAdmissionReturn = () => fixture.Clock.Advance(TimeSpan.FromSeconds(5));
+        fixture.Store.FiniteScheduling = MessagePublicationSchedulingDisposition.Expired;
+        fixture.Script(TransactionOutcome.Committed, TransactionOutcome.Committed, TransactionOutcome.Committed, TransactionOutcome.Committed);
+
+        MessagePublicationAttempt attempt = (await fixture.Publisher.PumpAsync()).Attempts.Single();
+
+        Assert.AreEqual(MessagePublicationAdmissionDisposition.Prepared, attempt.AdmissionDisposition);
+        Assert.AreEqual(TransactionOutcome.Committed, attempt.AdmissionCompletion!.Outcome);
+        Assert.AreEqual(MessagePublicationNotInvokedReason.Expired, attempt.NotInvoked);
+        Assert.AreEqual(MessagePublicationSchedulingDisposition.Expired, attempt.FiniteSettlement!.Scheduling);
+        Assert.IsNull(attempt.Result);
+        Assert.IsFalse(attempt.Published);
+        Assert.AreEqual(0, fixture.Broker.Calls);
+        Assert.AreEqual(MessagePublicationNotInvokedReason.Expired, fixture.Store.LastFiniteUpdate!.NotInvoked);
+        Assert.IsNull(fixture.Store.LastFiniteUpdate.Result);
+    }
+
+    [TestMethod]
+    public async Task FiniteDeadlineRequestsCancellationButJoinsTheNativeCallAndRetainsItsActualConfirmation()
+    {
+        await using var fixture = new PublicationUnitFixture(finite: true);
+        fixture.Store.FiniteScheduling = MessagePublicationSchedulingDisposition.Expired;
+        fixture.Script(TransactionOutcome.Committed, TransactionOutcome.Committed, TransactionOutcome.Committed, TransactionOutcome.Unknown);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Broker.OnPublish = async (_, token) =>
+        {
+            Assert.AreEqual(3, fixture.Transactions.CreatedTransactions.Count);
+            Assert.IsTrue(fixture.Transactions.CreatedTransactions.All(owner => owner.DisposeRequested));
+            using CancellationTokenRegistration registration = token.Register(() => cancelled.TrySetResult());
+            entered.TrySetResult();
+            await release.Task;
+            return new(MessagePublicationDisposition.Confirmed);
+        };
+        Task<MessagePumpResult> pumping = fixture.Publisher.PumpAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.Clock.SetUtcNow(DateTimeOffset.UnixEpoch.AddDays(365));
+            Assert.IsFalse(cancelled.Task.IsCompleted);
+            fixture.Clock.Advance(TimeSpan.FromSeconds(5));
+            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.IsFalse(pumping.IsCompleted);
+            Assert.IsFalse(fixture.Resources.TryAcquireBytes(PublicationUnitFixture.ByteCapacity, out _));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        MessagePublicationAttempt attempt = (await pumping.WaitAsync(TimeSpan.FromSeconds(5))).Attempts.Single();
+        Assert.AreEqual(MessagePublicationDisposition.Confirmed, attempt.Result!.Disposition);
+        Assert.AreEqual(MessagePublicationSchedulingDisposition.Expired, attempt.FiniteSettlement!.Scheduling);
+        Assert.AreEqual(TransactionOutcome.Unknown, attempt.SettlementCompletion!.Outcome);
+        Assert.IsNull(attempt.NotInvoked);
+        Assert.AreEqual(MessagePublicationDisposition.Confirmed, fixture.Store.LastFiniteUpdate!.Result!.Disposition);
+        using IDisposable allBytes = await fixture.Resources.AcquireAsync(PublicationUnitFixture.ByteCapacity);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task FiniteSettlementPreservesOriginalBrokerConfirmationAndRecognizedAvailabilityFault(bool transient)
+    {
+        await using var fixture = new PublicationUnitFixture(finite: true);
+        var fault = new SettlementDbException(transient);
+        fixture.Store.FiniteSettlementFault = fault;
+        fixture.Script(TransactionOutcome.Committed, TransactionOutcome.Committed, TransactionOutcome.Committed, TransactionOutcome.Committed);
+
+        if (!transient)
+        {
+            SettlementDbException thrown = await Assert.ThrowsExactlyAsync<SettlementDbException>(() => fixture.Publisher.PumpAsync());
+            Assert.AreSame(fault, thrown);
+            return;
+        }
+
+        MessagePublicationAttempt attempt = (await fixture.Publisher.PumpAsync()).Attempts.Single();
+
+        Assert.AreEqual(MessagePublicationDisposition.Confirmed, attempt.Result!.Disposition);
+        Assert.AreEqual(MessagePublicationSchedulingDisposition.RecordUnavailable, attempt.FiniteSettlement!.Scheduling);
+        Assert.AreEqual(MessagePublicationEvidenceDisposition.EvidenceUnavailable, attempt.FiniteSettlement.Evidence);
+        Assert.AreSame(fault, attempt.SettlementFault);
+        Assert.AreSame(fixture.Transactions.CreatedTransactions[^1].Completion, attempt.SettlementCompletion);
+        Assert.AreEqual(TransactionOutcome.NotCommitted, attempt.SettlementCompletion!.Outcome);
+    }
+
+    [TestMethod]
     public async Task ProgrammingFaultsRemainOriginalAfterBestEffortUnknownSettlement()
     {
         await using var fixture = new PublicationUnitFixture();
@@ -178,5 +293,9 @@ public sealed class MessagePublisherTests
         await fixture.Publisher.StopAsync();
         Assert.IsTrue((await fixture.Publisher.PumpAsync()).Unavailable);
         Assert.AreEqual(0, fixture.Transactions.CreatedTransactions.Count);
+    }
+    private sealed class SettlementDbException(bool transient) : DbException
+    {
+        public override bool IsTransient => transient;
     }
 }

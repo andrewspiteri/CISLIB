@@ -114,8 +114,12 @@ retention policy. It starts no worker and cannot modify Operations history.
 Retention remains indefinite by default. Finite policies still preserve pending,
 reserved, ordinary blocked and unresolved reply/provenance dependencies. Candidate
 counts become `ConfirmedCounts` only after Committed; Unknown never reports a
-confirmed zero. A retired obsolete reply is the narrow documented exception in
-the [PostgreSQL guide](postgresql.md).
+confirmed zero. A retired obsolete reply follows the narrow rule in the
+[PostgreSQL guide](postgresql.md). Explicitly selected ordinary events use their
+original cutoff and independent metadata choice through
+[delivery expiry](delivery-expiry.md). Their cleanup shares this bounded
+maintenance operation and leaves receiver redrive and Operations obligations
+independent.
 
 The focused unit cases reuse CommonTesting's bounded transaction scripts to
 establish policy, authorization boundaries and actual scripted owner settlement.

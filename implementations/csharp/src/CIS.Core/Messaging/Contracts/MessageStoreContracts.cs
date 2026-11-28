@@ -12,7 +12,9 @@ public enum MessageOutboxState
     /// <summary>Known broker acceptance was recorded.</summary>
     Published,
     /// <summary>Retained responsibility requires explicit intervention.</summary>
-    Blocked
+    Blocked,
+    /// <summary>The original finite source lifetime closed unresolved responsibility.</summary>
+    Expired
 }
 
 /// <summary>The retained logical receiving disposition.</summary>
@@ -123,7 +125,14 @@ public sealed record MessageOutgoingRecord(Guid RecordId, string Application, st
 /// <param name="Environment">The owner environment.</param>
 /// <param name="Digest">The immutable transport digest.</param>
 public sealed record MessageStageReceipt(Guid RecordId, Guid MessageId, string DatabaseName,
-    string Application, string Environment, MessageDigest Digest);
+    string Application, string Environment, MessageDigest Digest)
+{
+    /// <summary>Gets the deadline staged with a selected ordinary event.</summary>
+    public MessageDeliveryExpiry? DeliveryExpiry
+    {
+        get; init;
+    }
+}
 
 /// <summary>A bounded metadata-only reservation request.</summary>
 /// <param name="Application">The captured owner application.</param>
@@ -132,7 +141,14 @@ public sealed record MessageStageReceipt(Guid RecordId, Guid MessageId, string D
 /// <param name="MaximumRecords">At most 32 rows.</param>
 /// <param name="Duration">A finite database-time lease.</param>
 public sealed record MessageReservationRequest(string Application, string Environment, Guid Owner,
-    int MaximumRecords = 32, TimeSpan? Duration = null);
+    int MaximumRecords = 32, TimeSpan? Duration = null)
+{
+    /// <summary>Gets the exact configured store alias for finite-aware publication.</summary>
+    public string? StoreAlias
+    {
+        get; init;
+    }
+}
 
 /// <summary>Fenced metadata only. Reserve owned bytes before asking the store to materialize its body.</summary>
 /// <param name="RecordId">The outgoing row identity.</param>
@@ -157,7 +173,14 @@ public sealed record MessageReservation(Guid RecordId, Guid MessageId, string Ap
     MessageDestination Destination, MessageRecordPurpose Purpose, int DeliveryOrdinal, int Generation,
     MessageProcessingKey? ProcessingKey, MessageDigest Digest, int EncodedLength, Guid Owner, long Version,
     DateTimeOffset ExpiresAtUtc, DateTimeOffset CreatedAtUtc, int AttemptCount, string? DiagnosticCode = null,
-    string? TargetSubscription = null);
+    string? TargetSubscription = null)
+{
+    /// <summary>Gets the independently captured original finite source deadline, when selected.</summary>
+    public MessageDeliveryExpiry? DeliveryExpiry
+    {
+        get; init;
+    }
+}
 
 /// <summary>A conditional publication-state update; a true store result still requires the enclosing commit.</summary>
 /// <param name="Reservation">The exact owner/version fence.</param>
@@ -274,7 +297,14 @@ public sealed record MessageRedriveResult(MessageRedriveDisposition Disposition,
 /// <param name="RouteAlias">An optional registered logical route filter.</param>
 /// <param name="AfterRecordId">An opaque metadata cursor, never payload.</param>
 public sealed record MessageInspectionRequest(string Application, string Environment, int MaximumRecords = 256,
-    MessageProcessingKey? ProcessingKey = null, string? RouteAlias = null, Guid? AfterRecordId = null);
+    MessageProcessingKey? ProcessingKey = null, string? RouteAlias = null, Guid? AfterRecordId = null)
+{
+    /// <summary>Gets the exact authorized logical store used to scope finite-source metadata.</summary>
+    public string? StoreAlias
+    {
+        get; init;
+    }
+}
 
 /// <summary>Safe inspectable state without message payload or operation key/scope disclosure.</summary>
 /// <param name="RecordId">The metadata record identity.</param>
@@ -286,27 +316,61 @@ public sealed record MessageInspectionRequest(string Application, string Environ
 /// <param name="Generation">The retained explicit generation.</param>
 /// <param name="SafeCode">Bounded safe context.</param>
 public sealed record MessageInspectionRecord(Guid RecordId, Guid MessageId, string Alias, string State,
-    DateTimeOffset UpdatedAtUtc, int DeliveryOrdinal = 1, int Generation = 0, string? SafeCode = null);
+    DateTimeOffset UpdatedAtUtc, int DeliveryOrdinal = 1, int Generation = 0, string? SafeCode = null)
+{
+    /// <summary>Gets safe source expiry evidence for a finite record when that schema is selected.</summary>
+    public MessageDeliveryExpiryInspection? DeliveryExpiry
+    {
+        get; init;
+    }
+}
 
-/// <summary>A bounded explicit cleanup request; unresolved responsibility must never be removed.</summary>
+/// <summary>A bounded explicit cleanup request for eligible retained history and selected finite source expiry.</summary>
 /// <param name="Application">The authorized owner application.</param>
 /// <param name="Environment">The authorized owner environment.</param>
 /// <param name="Policy">Validated explicit retention and supported horizons.</param>
 /// <param name="MaximumRecords">At most 256 total affected rows.</param>
 public sealed record MessageMaintenanceRequest(string Application, string Environment,
-    MessageRetentionPolicy Policy, int MaximumRecords = 256);
+    MessageRetentionPolicy Policy, int MaximumRecords = 256)
+{
+    /// <summary>Gets the exact authorized logical store used to scope finite-source cleanup.</summary>
+    public string? StoreAlias
+    {
+        get; init;
+    }
+}
 
 /// <summary>Candidate cleanup counts, confirmed only by the enclosing transaction's Committed result.</summary>
 /// <param name="PayloadsCleared">Published/terminal payloads cleared while retaining required protection.</param>
 /// <param name="ProcessingDeleted">Eligible complete protection rows removed beyond the supported horizon.</param>
 /// <param name="TerminalDeleted">Eligible resolved terminal/rejection history removed.</param>
-public sealed record MessageMaintenanceCounts(int PayloadsCleared, int ProcessingDeleted, int TerminalDeleted);
+public sealed record MessageMaintenanceCounts(int PayloadsCleared, int ProcessingDeleted, int TerminalDeleted)
+{
+    /// <summary>Gets finite-source transitions, counted separately from the legacy counts and sharing the row budget.</summary>
+    public MessageExpiryMaintenanceCounts? DeliveryExpiry
+    {
+        get; init;
+    }
+
+    /// <summary>Gets the bounded provisional backlog observed after the candidate maintenance work.</summary>
+    public MessageExpiryBacklogObservation? DeliveryExpiryBacklog
+    {
+        get; init;
+    }
+}
 
 /// <summary>A finite backlog observation request, not a scrape-time callback.</summary>
 /// <param name="Application">The captured owner application.</param>
 /// <param name="Environment">The captured owner environment.</param>
 /// <param name="MaximumRecords">A bounded query window, at most 256 plus one overflow witness.</param>
-public sealed record MessageObservationRequest(string Application, string Environment, int MaximumRecords = 256);
+public sealed record MessageObservationRequest(string Application, string Environment, int MaximumRecords = 256)
+{
+    /// <summary>Gets the selected logical store used to scope finite-source observations.</summary>
+    public string? StoreAlias
+    {
+        get; init;
+    }
+}
 
 /// <summary>A database-time backlog snapshot. Omit incomplete/unknown counts rather than exposing false zero.</summary>
 /// <param name="ObservedAtUtc">Database observation time.</param>
@@ -314,7 +378,14 @@ public sealed record MessageObservationRequest(string Application, string Enviro
 /// <param name="OldestAgeSeconds">Known nonnegative oldest eligible responsibility age, or absent.</param>
 /// <param name="IsComplete">Whether the bounded count covered all matching responsibility.</param>
 public sealed record MessageStoreObservation(DateTimeOffset ObservedAtUtc, long? PendingCount,
-    double? OldestAgeSeconds, bool IsComplete);
+    double? OldestAgeSeconds, bool IsComplete)
+{
+    /// <summary>Gets the separate bounded finite-source retirement, payload, and metadata observations.</summary>
+    public MessageExpiryBacklogObservation? DeliveryExpiry
+    {
+        get; init;
+    }
+}
 
 /// <summary>Transaction-participating production inbox/outbox storage; it never owns completion or invokes handlers.</summary>
 /// <remarks>Every method receives the original explicit context. Native callbacks remain sequential.

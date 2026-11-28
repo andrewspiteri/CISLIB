@@ -173,8 +173,18 @@ async function get(page, url) {
 }
 
 async function readAfter(page, url, action) {
-  const response = page.waitForResponse(value => value.url() === url && value.request().method() === "GET", { timeout: 15000 })
-    .then(async value => { assert.equal(value.status(), 200); const reply = await value.json(); assert.equal(reply.state, "ready"); return reply; });
+  // Response headers can precede an aborted or superseded body. Admit only the
+  // actual completed GET before decoding the native status observation.
+  const response = page.waitForEvent("requestfinished", {
+    predicate: request => request.url() === url && request.method() === "GET", timeout: 15000
+  }).then(async request => {
+    const value = await request.response();
+    assert.ok(value, "A completed native read must retain its response.");
+    assert.equal(value.status(), 200);
+    const reply = await value.json();
+    assert.equal(reply.state, "ready");
+    return reply;
+  });
   const outcomes = await Promise.allSettled([response, action()]);
   for (const outcome of outcomes) { if (outcome.status === "rejected") { throw outcome.reason; } }
   return outcomes[0].value;

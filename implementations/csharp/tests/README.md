@@ -168,14 +168,25 @@ continues to support ordinary scripted consumer tests without Docker.
 
 ## CI and current evidence
 
-The [service workflow](../../../.github/workflows/service-tests.yml) defines one
+The [service workflow](../../../.github/workflows/service-tests.yml) retains the
 stable `PostgreSQL and RabbitMQ integration` check on Ubuntu 24.04 for pull
-requests and manual dispatch. It installs/checks the exact SDK/shared frameworks,
-uses locked restore and the same build with service and native Node selections,
-and lets Testcontainers own services. It has a 45-minute job bound and keeps one TRX, including capped
-redacted fixture diagnostics, for seven days. Private handoffs and container
-filesystems are not artifacts. The service job does not need ApiCompat's older
-runtime because it does not execute the whole-solution fast selection.
+requests and manual dispatch. It requires both complementary lanes: selected
+`RequiresNode` cases and the remaining selected service cases. Both keep the
+same Docker/Node selection and performance/stress exclusions, serial test
+execution, twenty-minute native session limit and strict TRX check. Each lane
+runs on its own runner so the complete growing selection does not share one
+session deadline or accumulated native process/container state. A failed lane
+does not cancel the other lane; either failure, cancellation or skip fails the
+stable check.
+
+Each lane installs/checks the exact SDK/shared frameworks, uses locked restore
+and the same build, and lets Testcontainers own services. Its job remains bounded
+at 45 minutes. Separate artifacts retain each native TRX and the Portal fixture's
+existing redacted `phase.json` snapshots for seven days, including on failure.
+Only fixed phases, bounded failure coordinates and owned-lifecycle observations
+enter those snapshots. Private handoffs, raw host logs, screenshots and container
+filesystems are not artifacts. The service jobs do not need ApiCompat's older
+runtime because they do not execute the whole-solution fast selection.
 
 The workflow definition and a local Linux pass are separate from an observed
 successful CI run. Record the actual tested commit, runner, counts, duration,

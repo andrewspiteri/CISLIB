@@ -141,6 +141,105 @@ public sealed class MessagePublicationIntegrationTests
         }
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task NativeAcceptanceRetainsTheFinitePayloadThroughItsOriginalBoundary(bool simulateLostConfirmation)
+    {
+        await using RabbitMqMessageFixture broker = await RabbitMqMessageFixture.CreateAsync();
+        MessageRouteDefinition<int> route = broker.Snapshot.Routes.OfType<MessageRouteDefinition<int>>().Single(item => item.Alias == "events");
+        var policy = new MessageDeliveryExpiryPolicy("event-window", 1, TimeSpan.FromSeconds(5));
+        var binding = new MessageDeliveryExpiryBinding(broker.Local.Application, broker.Local.Environment, "Messaging",
+            route.Alias, route.Contract, policy, "fixture-deployment");
+        var shorterHistory = new MessageRetentionPolicy(publishedPayloadRetention: TimeSpan.FromMilliseconds(1));
+        await using PostgresMessageFixture database = await PostgresMessageFixture.CreateAsync(retention: shorterHistory,
+            deliveryExpirySchema: true, expiryBindings: [binding]);
+        var snapshot = new MessagingSnapshot(new MessagingOptions
+        {
+            Retention = shorterHistory,
+            DeliveryExpiryBindings = [binding],
+            DeliveryExpiryMaintenance = new(TimeSpan.FromSeconds(1), 256, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)),
+            MaintenanceCapabilities = ["fixture.maintain"]
+        }, [new MessageRouteDefinition<int>(route.Alias, route.Kind, route.Codec, route.AllowNoSubscribers, allowsFiniteDeliveryExpiry: true)],
+            [new("Messaging", "Messaging")]);
+        await using var resources = new MessagingResourceBudget(snapshot.Settings);
+        var outbox = new MessageOutbox(snapshot, database.Store, resources, broker.Local);
+        var client = new MessageSubmissionClient(outbox, database.Factory);
+        var simulatedLoss = new LoseFirstConfirmation(broker.Transport);
+        IMessagePublisher transport = simulateLostConfirmation ? simulatedLoss : broker.Transport;
+        await using var publisher = new MessageOutboxPublisher(snapshot, database.Store, database.Factory, transport, resources, broker.Local);
+        var received = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await broker.Transport.StartAsync(async (delivery, token) =>
+        {
+            try
+            {
+                byte[] bytes = delivery.Body.ToArray();
+                await delivery.AcknowledgeAsync(token);
+                received.TrySetResult(bytes);
+            }
+            catch (Exception error)
+            {
+                received.TrySetException(error);
+                delivery.RequestConsumerStop("fixture.finite_publication_capture_failed");
+            }
+        });
+        string application = broker.Local.Application;
+        string environment = broker.Local.Environment;
+        try
+        {
+            MessageSubmission submission = await client.PublishAsync("events", 17);
+            Assert.AreEqual(MessageSubmissionOutcome.OutboxCommitted, submission.Outcome);
+            MessageStageReceipt receipt = submission.Receipt!;
+            MessageDeliveryExpiry expiry = receipt.DeliveryExpiry!;
+            Assert.IsNotNull(expiry);
+
+            MessagePumpResult pumped = await publisher.PumpAsync();
+            Assert.AreEqual(1, pumped.Attempted);
+            MessagePublicationAttempt attempt = pumped.Attempts.Single();
+            Assert.AreEqual(simulateLostConfirmation ? MessagePublicationDisposition.Unknown : MessagePublicationDisposition.Confirmed,
+                attempt.Result!.Disposition);
+            Assert.AreEqual(TransactionOutcome.Committed, attempt.SettlementCompletion!.Outcome);
+            if (simulateLostConfirmation)
+            {
+                Assert.AreEqual(1, simulatedLoss.ActualConfirmations,
+                    "The test seam discards the observation only after the real broker acknowledged it.");
+            }
+            byte[] delivered = await received.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.IsTrue(MessageWire.TryDecode(delivered, out EncodedMessage? decoded, out _));
+            Assert.AreEqual(receipt.MessageId, decoded!.Envelope.MessageId);
+            Assert.AreEqual(receipt.Digest, decoded.Digest);
+
+            await using (ILocalTransaction before = await database.Factory.BeginAsync("Messaging"))
+            {
+                MessageMaintenanceCounts early = await database.Store.MaintainAsync(before.Context, new(application, environment, shorterHistory));
+                Assert.AreEqual(0, early.DeliveryExpiry!.PayloadsCleared);
+                Assert.AreEqual(TransactionOutcome.Committed, (await before.CommitAsync()).Outcome);
+            }
+
+            await database.WaitForDatabaseTimeAsync(expiry.DeadlineUtc);
+            await using (ILocalTransaction maintenance = await database.Factory.BeginAsync("Messaging"))
+            {
+                MessageMaintenanceCounts atCutoff = await database.Store.MaintainAsync(maintenance.Context, new(application, environment, shorterHistory));
+                Assert.AreEqual(1, atCutoff.DeliveryExpiry!.PayloadsCleared);
+                Assert.AreEqual(TransactionOutcome.Committed, (await maintenance.CommitAsync()).Outcome);
+            }
+            Assert.AreEqual(0, (await publisher.PumpAsync()).Attempted);
+            await using ILocalTransaction read = await database.Factory.BeginAsync("Messaging");
+            MessageInspectionRecord retained = (await database.Store.InspectAsync(read.Context, new(application, environment))).Single();
+            Assert.AreEqual(simulateLostConfirmation ? "outbox.expired" : "outbox.published", retained.State);
+            Assert.AreEqual(simulateLostConfirmation ? MessagePublicationDisposition.Unknown : MessagePublicationDisposition.Confirmed,
+                retained.DeliveryExpiry!.LastPublication);
+            Assert.AreEqual(!simulateLostConfirmation, retained.DeliveryExpiry.ConfirmationObserved);
+            Assert.AreEqual(simulateLostConfirmation, retained.DeliveryExpiry.UncertaintyOrIncompleteObserved);
+            Assert.IsFalse(retained.DeliveryExpiry.HasPayload);
+            Assert.AreEqual(expiry.DeadlineUtc, retained.DeliveryExpiry.DeadlineUtc);
+        }
+        finally
+        {
+            await outbox.StopAsync();
+        }
+    }
+
     private static MessagingSnapshot Snapshot(RabbitMqMessageFixture broker)
         => new(new MessagingOptions(), broker.Snapshot.Routes, [new("Messaging", "Messaging")]);
 
@@ -179,7 +278,7 @@ public sealed class MessagePublicationIntegrationTests
     }
 
     // A narrow test seam after an actual native confirmation, not a network-fault or broker-failover proof.
-    private sealed class LoseFirstConfirmation(IMessagePublisher actual) : IMessagePublisher
+    private sealed class LoseFirstConfirmation(IMessagePublisher actual) : IMessageDeliveryExpiryPublisher
     {
         internal int ActualConfirmations
         {

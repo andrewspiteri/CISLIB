@@ -64,7 +64,7 @@ internal sealed class MetricsCollectionContext : IAsyncDisposable
         settings = settings.ForComposition(restComposition is not null, workflowsComposition is not null,
             stateMachineComposition is not null, securityComposition?.ProfileCapacity ?? 0, transactionsComposition is not null,
             operationsComposition is not null, messagingComposition is not null, coordinationComposition is not null,
-            jobsComposition is not null, auditComposition is not null);
+            jobsComposition is not null, auditComposition is not null, messagingComposition?.DeliveryExpiry == true);
         Settings = settings;
         IMeterFactory factory = root.GetRequiredService<IMeterFactory>();
         CisMeter = factory.Create("CIS.Metrics", "1.0.0");

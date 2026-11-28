@@ -4,7 +4,10 @@ Use the existing Metrics facade and optional exporter. The
 [fixed Messaging catalog](../../../contracts/metrics/messaging.md) reserves seven
 conditional streams and 435 finite combinations while preserving central identity
 and the current global limits. Instrumentation attaches to the exact registered
-module owner before collection activation. Core adds no collector dependency.
+module owner before collection activation. Core adds no collector dependency. Finite source expiry adds four conditional streams for
+committed retirement and cleanup, due counts, oldest cutoffs and time since
+successful maintenance. It keeps the existing publication timer on the actual
+native attempt.
 
 Durable staging, known outbox commit, actual native confirmation, committed
 business processing and caller response are different facts. Publication timing
