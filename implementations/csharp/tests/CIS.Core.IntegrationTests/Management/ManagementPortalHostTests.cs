@@ -99,7 +99,8 @@ public sealed partial class ManagementPortalHostTests
         bool instanceStatus = false, bool firstVersion = false, bool hostShutdown = false, bool canceledHostRead = false,
         bool newSaveRecovery = false, bool releaseConflict = false, bool deployControls = false, bool metadataOnlyDeploy = false,
         ConfigurationBoundaryScenario configurationBoundary = ConfigurationBoundaryScenario.None, bool instanceStatusBoundaries = false,
-        bool configurationMenus = false, bool sessionTabs = false, bool editorRefresh = false)
+        bool configurationMenus = false, bool sessionTabs = false, bool editorRefresh = false, bool ruleEngineWorkflow = false,
+        bool ruleEngineInspection = false, bool ruleEngineSchemaUpdate = false)
     {
         bool reviewScenario = configurationMenus || sessionTabs || editorRefresh;
         if (reviewScenario && (!browser || rollout || r08 || reviewCorrections || versionWorkflow || instanceStatus || firstVersion
@@ -151,6 +152,19 @@ public sealed partial class ManagementPortalHostTests
         {
             throw new ArgumentException("Each Configuration automation journey requires its own browser fixture.");
         }
+        if (ruleEngineWorkflow && (!browser || rollout || r08 || reviewCorrections || versionWorkflow || instanceStatus || firstVersion
+            || hostShutdown || canceledHostRead || configurationAutomation || boundaryScenario || instanceStatusBoundaries || reviewScenario))
+        {
+            throw new ArgumentException("The Rule Engine workflow requires its own native browser fixture.");
+        }
+        if (ruleEngineInspection && !ruleEngineWorkflow)
+        {
+            throw new ArgumentException("Rule Engine inspection continues the native editing and deployment workflow.");
+        }
+        if (ruleEngineSchemaUpdate && (!ruleEngineWorkflow || ruleEngineInspection))
+        {
+            throw new ArgumentException("The Rule Engine schema update requires its own browser journey.");
+        }
 
         string? manualDirectory = System.Environment.GetEnvironmentVariable("CIS_PORTAL_MANUAL_CONTROL_DIRECTORY");
         int leaseSeconds = 0;
@@ -187,13 +201,21 @@ public sealed partial class ManagementPortalHostTests
         {
             TlsFixtureFiles.Write(files.Path);
             signing = RSA.Create(2048);
-            fixture = await ManagementHostFixture.CreateAsync(replicas: 1,
-                configuration: PortalConfigurationDeployment(seedConfigurationRollout || deployControls, seedSharedConfiguration, manualDirectory is not null, configurationMenus),
+            fixture = await ManagementHostFixture.CreateAsync(replicas: 1, start: !ruleEngineWorkflow,
+                configuration: PortalConfigurationDeployment(seedConfigurationRollout || deployControls, seedSharedConfiguration, manualDirectory is not null,
+                    configurationMenus, ruleEngineWorkflow),
                 initialInstanceNameA: manualDirectory is null ? "seed-a" : "country-api-eu-01",
-                initialInstanceNameB: manualDirectory is null ? "seed-b" : "billing-worker-eu-01");
+                initialInstanceNameB: manualDirectory is null ? "seed-b" : "billing-worker-eu-01",
+                ruleAuditManagedApplication: ruleEngineInspection ? "managed-a" : null);
+            if (ruleEngineWorkflow)
+            {
+                await fixture.StartReplicaAsync(source => WithPortalRuleSeeder(source, fixture, ruleEngineInspection));
+            }
             HttpClient catalogActor = fixture.Client("operator-a");
             await ManagementConfigurationCatalogTests.Apply(catalogActor,
                 await ManagementConfigurationCatalogTests.Catalog(catalogActor), "portal-catalog");
+            RulePortalSeed? ruleSeed = ruleEngineWorkflow ? await SeedPortalRulesAsync(fixture, catalogActor, ruleEngineInspection) : null;
+            RuleInspectionSeed? inspectionSeed = ruleEngineInspection ? await SeedPortalRuleInspectionAsync(fixture, catalogActor, ruleSeed!) : null;
             ManagementPage<ManagementConfigurationDefinition> configurationDefinitions = await ManagementConfigurationCatalogTests.Definitions(catalogActor);
             ConfigurationMenuSeed? menuSeed = configurationMenus ? CaptureConfigurationMenuSeed(fixture, configurationDefinitions.Items) : null;
             ManagementConfigurationDefinition definition = configurationDefinitions.Items.Single(row => row.ApplicationId == fixture.ApplicationA && row.Kind == "application" && row.ConfigurationId == "shared.settings");
@@ -221,6 +243,15 @@ public sealed partial class ManagementPortalHostTests
             string secondRegistration = manualDirectory is null ? await SeedInventoryAsync(fixture) : await SeedManualInventoryAsync(fixture);
             string[] adoptionObservations = seedConfigurationRollout ? await SeedPortalAdoptionObservationsAsync(fixture, catalogActor, configurationBaseline) : [];
             await fixture.StopReplicasAsync();
+            var updatedRuleOptions = ruleEngineSchemaUpdate ? PortalRuleSchemaUpdateOptions(fixture.Options) : null;
+            if (updatedRuleOptions is not null)
+            {
+                await fixture.StartReplicaAsync(source => WithPortalRuleSeeder(source, fixture, inspection: false), serviceOptions: updatedRuleOptions);
+                HttpClient updatedCatalogActor = fixture.Client("operator-a", fixture.Origins.Count - 1);
+                await ManagementConfigurationCatalogTests.Apply(updatedCatalogActor,
+                    await ManagementConfigurationCatalogTests.Catalog(updatedCatalogActor), "portal-rule-current-schema");
+                await fixture.StopReplicasAsync();
+            }
             int issuerPort = UnusedPort();
             string authority = "https://localhost:" + issuerPort.ToString(CultureInfo.InvariantCulture);
             string issuer = authority + "/" + Tenant + "/v2.0";
@@ -272,6 +303,10 @@ public sealed partial class ManagementPortalHostTests
                 Grants =
                 [
                     ReadGrant(issuer, OperatorA, fixture.ApplicationA),
+                    .. ruleSeed is null ? Array.Empty<CapabilityGrant>() : PortalRuleGrants(issuer, OperatorA, fixture.ApplicationA, write: true),
+                    .. ruleSeed is null ? Array.Empty<CapabilityGrant>() : PortalRuleGrants(issuer, OperatorB, fixture.ApplicationB, write: false),
+                    .. inspectionSeed is null ? Array.Empty<CapabilityGrant>() : PortalRuleInspectionGrants(issuer, OperatorA, fixture.ApplicationA, write: true),
+                    .. inspectionSeed is null ? Array.Empty<CapabilityGrant>() : PortalRuleInspectionGrants(issuer, OperatorB, fixture.ApplicationB, write: false),
                     .. !editorRefresh ? Array.Empty<CapabilityGrant>() : new[] { ReadGrant(issuer, RefreshOperator, fixture.ApplicationA) },
                     .. menuSeed is null ? Array.Empty<CapabilityGrant>() : ConfigurationMenuGrants(issuer, menuSeed),
                     .. boundarySeed?.PredeploymentApplicationId is not string predeploymentApplication ? Array.Empty<CapabilityGrant>()
@@ -335,14 +370,14 @@ public sealed partial class ManagementPortalHostTests
                         "management.application", definition.ApplicationId!) } : Array.Empty<CapabilityGrant>()
                 ]
             };
-            await fixture.StartReplicaAsync(selectSecurity);
+            await fixture.StartReplicaAsync(selectSecurity, serviceOptions: updatedRuleOptions);
             string? lookupOriginalKey = null;
             ConfigurationLookupProof? configurationLookup = null;
             ConfigurationRolloutSeed? rolloutSeed = null;
             if (seedLookup)
             {
                 lookupOriginalKey = await SeedLookupOriginalAsync(fixture, signing, issuer);
-                if (!firstVersion && !configurationAutomation && !boundaryScenario && !reviewScenario)
+                if (!firstVersion && !configurationAutomation && !boundaryScenario && !reviewScenario && !ruleEngineWorkflow)
                 {
                     configurationLookup = await SeedConfigurationLookupAsync(fixture, signing, issuer, definition);
                     if (seedConfigurationRollout)
@@ -357,7 +392,7 @@ public sealed partial class ManagementPortalHostTests
                 }
                 await fixture.StopReplicasAsync();
                 seedLookup = false;
-                await fixture.StartReplicaAsync(selectSecurity);
+                await fixture.StartReplicaAsync(selectSecurity, serviceOptions: updatedRuleOptions);
             }
             IReadOnlyList<InstanceStatusFingerprint>? instanceStatusBaseline = instanceStatus
                 ? await ReadInstanceStatusFingerprintsAsync(fixture) : null;
@@ -429,6 +464,28 @@ public sealed partial class ManagementPortalHostTests
                 versionWorkflow,
                 instanceStatus,
                 sessionTabs,
+                ruleEngineWorkflow = ruleSeed is null ? null : new
+                {
+                    rulesetId = PortalRuleset,
+                    displayName = PortalRulesetName,
+                    firstVersion = ruleSeed.FirstVersion,
+                    secondVersion = ruleSeed.SecondVersion,
+                    readOnlyVersion = ruleSeed.ReadOnlyVersion,
+                    rejectedInstance = ruleSeed.RejectedInstance,
+                    laggingInstance = ruleSeed.LaggingInstance,
+                    exactDecimal = PortalExactDecimal
+                },
+                ruleEngineInspection = inspectionSeed is null ? (JsonElement?)null
+                    : JsonSerializer.SerializeToElement(inspectionSeed, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                ruleEngineSchemaUpdate = !ruleEngineSchemaUpdate ? null : new
+                {
+                    rulesetId = PortalRuleset,
+                    previousVersion = ruleSeed!.SecondVersion,
+                    previousSchemaRevision = PortalRuleSchema,
+                    currentSchemaRevision = PortalUpdatedRuleSchema,
+                    addedColumnName = PortalAddedRuleColumnName,
+                    addedColumnId = PortalAddedRuleColumn
+                },
                 configurationMenus = menuSeed is null ? (JsonElement?)null
                     : JsonSerializer.SerializeToElement(menuSeed, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
                 editorRefresh = !editorRefresh ? null : new
@@ -505,13 +562,30 @@ public sealed partial class ManagementPortalHostTests
                 Assert.IsTrue(report.RootElement.GetProperty("cases").GetArrayLength() >= 12);
                 Assert.AreEqual(browser, report.RootElement.GetProperty("browserChecked").GetBoolean());
                 bool fullDesktopJourney = browser && !reviewScenario && !boundaryScenario && !instanceStatusBoundaries
-                    && !configurationAutomation && !firstVersion && !instanceStatus && !versionWorkflow;
+                    && !configurationAutomation && !firstVersion && !instanceStatus && !versionWorkflow && !ruleEngineWorkflow;
                 await VerifyMetadataEffectsAsync(fixture, report.RootElement.GetProperty("metadataAppliedKeys"),
                     report.RootElement.GetProperty("metadataConflictKeys"), lookupOriginalKey!, issuer,
                     expectedApplied: fullDesktopJourney ? 5 : 2, expectedRejected: fullDesktopJourney ? 2 : 1);
                 if (browser)
                 {
-                    if (configurationMenus)
+                    if (ruleEngineSchemaUpdate)
+                    {
+                        HttpClient schemaActor = fixture.Client(subject: null, replica: fixture.Origins.Count - 1,
+                            explicitToken: LookupToken(signing, issuer, OperatorA));
+                        await VerifyPortalRuleSchemaUpdateAsync(fixture, schemaActor, ruleSeed!, report.RootElement.GetProperty("ruleEngineSchemaUpdate"));
+                    }
+                    else if (ruleEngineWorkflow)
+                    {
+                        await VerifyPortalRuleWorkflowAsync(fixture, ruleSeed!, report.RootElement.GetProperty("ruleEngineWorkflow"));
+                        if (inspectionSeed is not null)
+                        {
+                            HttpClient inspectionActor = fixture.Client(subject: null, replica: fixture.Origins.Count - 1,
+                                explicitToken: LookupToken(signing, issuer, OperatorA));
+                            await VerifyPortalRuleInspectionAsync(fixture, inspectionActor, inspectionSeed,
+                                report.RootElement.GetProperty("ruleEngineInspection"));
+                        }
+                    }
+                    else if (configurationMenus)
                     {
                         await VerifyConfigurationMenusAsync(fixture, report.RootElement.GetProperty("configurationMenus"), menuBaseline!, menuSeed!);
                     }
@@ -774,7 +848,7 @@ public sealed partial class ManagementPortalHostTests
         return key;
     }
 
-    private static string LookupToken(RSA signing, string issuer)
+    private static string LookupToken(RSA signing, string issuer, string subject = LookupOperator)
         => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = issuer,
@@ -782,9 +856,9 @@ public sealed partial class ManagementPortalHostTests
             Claims = new Dictionary<string, object>
             {
                 ["tid"] = Tenant,
-                ["oid"] = LookupOperator,
+                ["oid"] = subject,
                 ["azp"] = PortalClient,
-                ["sub"] = "pairwise-" + LookupOperator,
+                ["sub"] = "pairwise-" + subject,
                 ["ver"] = "2.0",
                 ["scp"] = "management.operator"
             },
@@ -794,7 +868,8 @@ public sealed partial class ManagementPortalHostTests
             SigningCredentials = new(new RsaSecurityKey(signing) { KeyId = "rm09-portal-owned-key" }, SecurityAlgorithms.RsaSha256)
         });
 
-    private static ManagementConfigurationOptions PortalConfigurationDeployment(bool rollout, bool manual = false, bool reviewExamples = false, bool configurationMenus = false)
+    private static ManagementConfigurationOptions PortalConfigurationDeployment(bool rollout, bool manual = false, bool reviewExamples = false,
+        bool configurationMenus = false, bool ruleEngineWorkflow = false)
     {
         ManagementConfigurationManifest original = ManagementConfigurationCatalogTests.Deployment(greetingDefault: "PORTAL_PRIVATE_DEFAULT").Manifest;
         ManagementConfigurationSchema definition = original.Definitions.Single();
@@ -816,6 +891,10 @@ public sealed partial class ManagementPortalHostTests
         if (configurationMenus)
         {
             manifest = WithConfigurationMenuInventory(manifest);
+        }
+        if (ruleEngineWorkflow)
+        {
+            manifest = WithPortalRules(manifest);
         }
         return new ManagementConfigurationOptions(JsonSerializer.Serialize(manifest, ManagementConfigurationOptions.Json), 32L * 1024 * 1024);
     }
