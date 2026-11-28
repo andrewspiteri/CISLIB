@@ -85,3 +85,14 @@ Portal build, alongside both required service selections.
 
 This continuation uses ordinary PR verification. Completed CIS results,
 authorizations, attempts and settled accounting remain unchanged.
+
+The [subsequent full native run](https://github.com/andrewspiteri/CISLIB/actions/runs/46188972986)
+confirmed the repaired inspection passed in 12.36 seconds, with zero remaining
+handlers/connections/requests and actual host exit and stream joins. That Node
+lane still failed one different instance-status case while decoding a response
+observed at headers. Its fixture now observes Playwright's actual
+`requestfinished` event before requiring a nonnull response, HTTP 200 and the
+ready JSON body. Exact URL/method, the fifteen-second wait, all page/context/UI
+assertions and failure checks remain unchanged. There is no retry or success
+status filter; a completed error response still fails. The original generic
+body-read error does not establish its precise cause.
