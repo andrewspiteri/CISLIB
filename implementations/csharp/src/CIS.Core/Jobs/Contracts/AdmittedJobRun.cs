@@ -98,6 +98,9 @@ public sealed class AdmittedJobRun
     {
         get;
     }
+
+    /// <summary>Gets an explicitly selected per-run durable entry adapter; null retains existing unmanaged dispatch.</summary>
+    public IJobAttemptEntry? AttemptEntry { get; init; }
 }
 
 /// <summary>A trusted source's explicit validation fact, separate from payload/header claims.</summary>

@@ -2,6 +2,7 @@ using CIS.Management.Service.Metadata;
 using CIS.Management.Service.Persistence;
 using CIS.Management.Wire;
 using CIS.Management.Service.Configuration;
+using CIS.Management.Service.Scheduler;
 
 namespace CIS.Management.Service.Backends;
 
@@ -13,9 +14,11 @@ internal sealed partial class PostgreSqlManagementBackend : IManagementBackend
     private readonly ManagementMetadataService metadata;
     private readonly ManagementServiceOptions options;
     private readonly ManagementConfigurationService configuration;
+    private readonly ManagementSchedulerService? scheduler;
 
     public PostgreSqlManagementBackend(PostgreSqlManagementStore store, PostgreSqlManagementAuthority authority,
-        ManagementMetadataService metadata, ManagementServiceOptions options, ManagementConfigurationService configuration)
+        ManagementMetadataService metadata, ManagementServiceOptions options, ManagementConfigurationService configuration,
+        ManagementSchedulerService? scheduler = null)
     {
         if (!store.UsesAuthority(authority))
         {
@@ -27,6 +30,7 @@ internal sealed partial class PostgreSqlManagementBackend : IManagementBackend
         this.metadata = metadata;
         this.options = options;
         this.configuration = configuration;
+        this.scheduler = scheduler;
     }
 
     public ManagementBackendCapabilities Capabilities
@@ -62,5 +66,5 @@ internal sealed partial class PostgreSqlManagementBackend : IManagementBackend
     public Task<ManagementMetadataResponse> LookupMetadataAsync(ManagementApplication application, string key,
         CancellationToken cancellationToken = default) => metadata.LookupAsync(application, key, cancellationToken);
     public Task<ManagementStoreResult<ManagementCleanupResult>> CleanupAsync(int maximumRows, CancellationToken cancellationToken = default)
-        => store.CleanupAsync(maximumRows, cancellationToken);
+        => store.CleanupAsync(maximumRows, options.Scheduler, cancellationToken);
 }

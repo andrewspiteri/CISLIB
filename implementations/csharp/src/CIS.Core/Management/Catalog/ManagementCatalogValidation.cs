@@ -164,11 +164,15 @@ internal static class ManagementCatalogValidation
         ArgumentNullException.ThrowIfNull(source.CurrentContract);
         IReadOnlyList<MessageContract> starts = Copy(source.SupportedStarts, 16, nameof(source));
         IReadOnlyList<MessageContract> recoveries = Copy(source.SupportedRecoveries, 16, nameof(source));
-        if (starts.Distinct().Count() != starts.Count || recoveries.Distinct().Count() != recoveries.Count)
+        if (starts.Distinct().Count() != starts.Count || recoveries.Distinct().Count() != recoveries.Count
+            || source.OriginalResultContract is not null && source.OperationName is null)
         {
             throw Invalid(nameof(source));
         }
-        return new(source.CurrentContract, starts, recoveries, source.CheckpointContract, source.OperationName);
+        return new(source.CurrentContract, starts, recoveries, source.CheckpointContract, source.OperationName)
+        {
+            OriginalResultContract = source.OriginalResultContract
+        };
     }
 
     internal static byte[] Encode(ManagementCapabilityDefinition value)

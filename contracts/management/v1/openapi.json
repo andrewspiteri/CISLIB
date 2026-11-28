@@ -1356,7 +1356,10 @@
         "x-cis-rest-operation-alias": "configuration",
         "x-cis-max-request-bytes": 0,
         "x-cis-max-response-bytes": 1048576,
-        "x-cis-closed-query": ["schemaVersion", "source"],
+        "x-cis-closed-query": [
+          "schemaVersion",
+          "source"
+        ],
         "x-cis-effect": "read-only",
         "summary": "Read one exact binding editor context",
         "description": "Optional backend companion, selected only for an initialized qualified Configuration backend. No fleet scan, source payload/history, ObjectDefaults templates, merged value, ETag, mutation or Scheduler runtime. Source absence is no provisioned stream; it is not a release SourceReference or reset instruction.",
@@ -8977,7 +8980,7 @@
       "get": {
         "operationId": "getApplicationCapabilityParticipation",
         "summary": "getApplicationCapabilityParticipation",
-        "description": "Optional installed typed operation; selection alone starts no worker, provider or recurrence.",
+        "description": "Independent exact explicitly reported version/build observations from existing complete registration inventory, under current resolved application authority. Legacy Job names never invent versions; empty pages mean no exact-version observations. Presence and inventory freshness are independent, and descriptor agreement grants no handler compatibility or execution authority.",
         "security": [
           {
             "workloadCertificate": []
@@ -9246,7 +9249,11 @@
         "x-cis-max-response-bytes": 1048576,
         "x-cis-effect": "read-only",
         "x-cis-native-authority": "Resolve actual native application/source/registration and reauthorize; hints and supplied identifiers confer no authority.",
-        "x-cis-auto-replay": false
+        "x-cis-auto-replay": false,
+        "x-cis-required-capabilities": [
+          "management.capabilities.read",
+          "management.applications.read"
+        ]
       }
     },
     "/configuration/sources/{sourceId}/actions": {
@@ -20228,6 +20235,707 @@
         "x-cis-rest-operation-alias": "api-capabilities",
         "x-cis-api-discovery-profile": "complete-v1"
       }
+    },
+    "/applications/{applicationId}/scheduler/runs/{runId}/reconcile": {
+      "post": {
+        "operationId": "reconcileSchedulerRun",
+        "summary": "Report a freshly recovered committed original outcome",
+        "description": "Optional terminal-only reconciliation companion. An authenticated current scoped workload reports a fresh authorized Found read from its application-owned Operations store, preserving exact original-operation, original-attempt and result-contract binding. Management does not directly query that database. This route creates no business callback or lease admission and never automatically retries.",
+        "security": [
+          {
+            "workloadCertificate": []
+          },
+          {
+            "workloadBearer": []
+          },
+          {
+            "nativeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/Uuid"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Typed HTTP exchange; native admission, original completion and cleanup remain separate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerReconciliationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expected HTTP 400; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem400"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expected HTTP 401; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem401"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Expected HTTP 403; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem403"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Expected HTTP 404; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem404"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Expected HTTP 409; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem409"
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Expected HTTP 412; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem412"
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Expected HTTP 413; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem413"
+                  }
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Expected HTTP 428; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem428"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Expected HTTP 429; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem429"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Native failure; retain any original operation/result facts without inferring rollback.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem500"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Expected HTTP 503; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem503"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-cis-rest-operation-alias": "scheduler",
+        "x-cis-max-request-bytes": 1048576,
+        "x-cis-max-response-bytes": 1048576,
+        "x-cis-effect": "mutation",
+        "x-cis-native-authority": "Authenticate exact current worker registration; reauthorize captured job resource and recovery execution contract; verify original operation, original attempt and pinned original result contract. The report is trusted scoped workload evidence, not central SQL attestation.",
+        "x-cis-auto-replay": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./scheduler.schema.json#/$defs/SchedulerReconciliationCommand"
+              }
+            }
+          }
+        },
+        "x-cis-terminal-reconciliation-reserve": 1
+      }
+    },
+    "/registrations/{registrationId}/scheduler/responsibilities": {
+      "get": {
+        "operationId": "getSchedulerResponsibilities",
+        "summary": "Read current native worker unsettled responsibilities",
+        "description": "Registration-scoped protected responsibility observations, including admitted/running and terminal outcomes whose old callback remains unsettled. This grants no entry, retry, recovery or closure permission.",
+        "security": [
+          {
+            "workloadCertificate": []
+          },
+          {
+            "workloadBearer": []
+          },
+          {
+            "nativeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "registrationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/Uuid"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/SchedulerCursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Typed HTTP exchange; native admission, original completion and cleanup remain separate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerRunPage"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/getSchedulerReadyRunsResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expected HTTP 400; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem400"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expected HTTP 401; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem401"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Expected HTTP 403; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem403"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Expected HTTP 404; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem404"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Expected HTTP 409; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem409"
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Expected HTTP 412; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem412"
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Expected HTTP 413; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem413"
+                  }
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Expected HTTP 428; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem428"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Expected HTTP 429; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem429"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Native failure; retain any original operation/result facts without inferring rollback.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem500"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Expected HTTP 503; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem503"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-cis-rest-operation-alias": "scheduler",
+        "x-cis-max-request-bytes": 1048576,
+        "x-cis-max-response-bytes": 1048576,
+        "x-cis-effect": "read-only",
+        "x-cis-native-authority": "Resolve actual native application/source/registration and reauthorize; hints and supplied identifiers confer no authority.",
+        "x-cis-auto-replay": false
+      }
+    },
+    "/registrations/{registrationId}/scheduler/runs/{runId}/waiting": {
+      "put": {
+        "operationId": "reportSchedulerWaiting",
+        "summary": "Report one actual worker session local compatibility observation",
+        "description": "Optional bounded separately charged session observation. It never changes the core waiting cause or logical run state and never asserts fleet compatibility, consumes an attempt, or establishes entry/closure. Compatible clears only the same session diagnostic.",
+        "security": [
+          {
+            "workloadCertificate": []
+          },
+          {
+            "workloadBearer": []
+          },
+          {
+            "nativeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "registrationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/Uuid"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The existing Run and any retained actual-session observation. Native transaction cleanup remains separate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expected HTTP 400; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem400"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expected HTTP 401; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem401"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Expected HTTP 403; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem403"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Expected HTTP 404; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem404"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Expected HTTP 409; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem409"
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Expected HTTP 412; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem412"
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Expected HTTP 413; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem413"
+                  }
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Expected HTTP 428; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem428"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Expected HTTP 429; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem429"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Native failure; retain any original operation/result facts without inferring rollback.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem500"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Expected HTTP 503; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem503"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-cis-rest-operation-alias": "scheduler",
+        "x-cis-max-request-bytes": 1048576,
+        "x-cis-max-response-bytes": 1048576,
+        "x-cis-effect": "mutation",
+        "x-cis-native-authority": "Authenticate the current owned registration and exact immutable Run executor; reauthorize WorkerReport on the resolved Run after native waits. This is only the last accepted session local diagnostic. Charge optional actual bytes separately, preserve protected control capacity, and infer no fleet compatibility, attempt, business start, lease or closure.",
+        "x-cis-auto-replay": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./scheduler.schema.json#/$defs/SchedulerWaitingObservation"
+              },
+              "example": {
+                "commandVersion": 1,
+                "reasonCode": "noCompatibleWorkerVersion"
+              }
+            }
+          }
+        },
+        "x-cis-required-capabilities": [
+          "management.scheduler.worker.report"
+        ]
+      }
     }
   },
   "components": {
@@ -20380,6 +21088,21 @@
       },
       "ApplicationApiCapabilityPage": {
         "$ref": "./contract.schema.json#/$defs/ApplicationApiCapabilityPage"
+      },
+      "SchedulerTaskSnapshot": {
+        "$ref": "./scheduler.schema.json#/$defs/SchedulerTaskSnapshot"
+      },
+      "SchedulerEffectProvenance": {
+        "$ref": "./scheduler.schema.json#/$defs/SchedulerEffectProvenance"
+      },
+      "SchedulerReconciliationCommand": {
+        "$ref": "./scheduler.schema.json#/$defs/SchedulerReconciliationCommand"
+      },
+      "SchedulerReconciliationResult": {
+        "$ref": "./scheduler.schema.json#/$defs/SchedulerReconciliationResult"
+      },
+      "SchedulerWaitingObservation": {
+        "$ref": "./scheduler.schema.json#/$defs/SchedulerWaitingObservation"
       }
     },
     "examples": {

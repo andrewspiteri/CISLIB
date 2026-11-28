@@ -77,6 +77,7 @@ public sealed partial class PostgreSqlManagementStore
             await using DbCommand charge = ManagementSql.Command(connection, transaction,
                 $"UPDATE {Table("configuration_catalog")} SET used_bytes=used_bytes+@delta WHERE singleton=true", ("delta", delta));
             await charge.ExecuteNonQueryAsync(token);
+            await MarkSchedulerConfigurationChangedAsync(connection, transaction, binding.BindingId, token);
             ManagementConfigurationAssignmentMap after = await ReadConfigurationMapAsync(connection, transaction, binding, token);
             return new ConfigurationEffect(new(1, "assignmentsReplaced", "applied", "management.configuration.assignments_replaced", timestamp,
                 ApplicationId: binding.ApplicationId, ConfigurationId: binding.ConfigurationId, SchemaVersion: binding.SchemaVersion,

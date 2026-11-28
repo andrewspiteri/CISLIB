@@ -134,6 +134,16 @@ barriers, reports, hardcoded live data or alternative HTTP implementation.
 
 ## Explicit Rule Engine example
 
+For the separate managed Jobs recipe, see
+[CountryData Scheduler opt-in](../../../../docs/modules/management/countrydata-scheduler.md).
+`CountryScheduler.Configure` uses the same native bootstrap, centrally enrolled
+typed business settings, two whole Tasks for the existing `CustomerDormancyJob`,
+the real central calendar and the public application event port. Its optional
+typed prefix/continuation uses the existing guarded Operations transaction and
+Messaging outbox. Ordinary startup and maintenance defaults remain unchanged.
+The recipe requires explicit native providers, scopes, grants and finite quotas;
+its declarations do not install credentials or a database.
+
 The ordinary service runs with its existing in-memory country catalog. To exercise
 the Rule Engine, use the same `CountryApplication.CreateService` facade and add
 `CountryResidenceRules.Configure` in its configure callback. Supply the two

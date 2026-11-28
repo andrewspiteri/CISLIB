@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ConfigurationCandidatePreview, ConfigurationPreview } from "@cislib/management-client";
+import type { ConfigurationCandidatePreview, ConfigurationPreview, ConfigurationShape } from "@cislib/management-client";
 import type { ConfigurationInitialDraft } from "../configuration-creation-model.ts";
 import { initialConfigurationDraftMatches } from "../configuration-creation-model.ts";
 import type { ConfigurationEditorSnapshot } from "../configuration-editor-model.ts";
@@ -20,6 +20,7 @@ import { ProtectedStateOwner } from "../protected-state.ts";
 import { useProtectedPortal } from "./protected-context";
 import { ReadNotice, TechnicalDetails, queryUrl, ready, usePortalRead } from "./shared";
 import { ConfigurationOperationStatus, configurationOperationClean, useConfigurationOperation } from "./configuration-operation";
+import { ConfigurationFields } from "./configuration-fields";
 
 export interface ConfigurationSavedCompletion {
   readonly applicationId: string; readonly configurationId: string; readonly schemaVersion: string; readonly sessionKey: string;
@@ -31,10 +32,11 @@ interface SaveAttempt { readonly intent: ConfigurationVersionSaveIntent; publica
 
 /** The one local JSON owner and the fixed two-original Save sequence, reused after a known native creation. */
 export function ConfigurationVersionEditor({ applicationId, configurationId, schemaVersion, baseVersion, initialDraft, autoSave = false, firstVersion = false,
-  initialNote = "", creation, refreshRevision = 0, onDraftAccepted, onContentLost, onBusy, onCancel, onSaved }: {
+  initialNote = "", creation, refreshRevision = 0, onDraftAccepted, onContentLost, onBusy, onCancel, onSaved, fields, onDirty }: {
   applicationId: string; configurationId: string; schemaVersion: string; baseVersion?: ConfigurationVersionSnapshot;
   initialDraft?: ConfigurationInitialDraft; initialNote?: string; autoSave?: boolean; firstVersion?: boolean; creation?: ConfigurationCommandObservation; refreshRevision?: number;
   onDraftAccepted?(): void; onContentLost?(): void; onBusy?(busy: boolean): void; onCancel(): void; onSaved(completion: ConfigurationSavedCompletion, keepEditing: boolean): void
+  fields?: ConfigurationShape; onDirty?(dirty: boolean): void;
 }) {
   const { owner: portal, snapshot: session } = useProtectedPortal();
   const [draftOwner] = useState(() => new ProtectedStateOwner<ConfigurationEditorSnapshot>({ context: session.context, receipts: portal.receipts }));
@@ -43,6 +45,7 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
   const [revision, refresh] = useState(0), [, redraw] = useState(0), [note, setNote] = useState(initialNote);
   const readRevision = revision + refreshRevision;
   const [progress, setProgress] = useState<ConfigurationVersionSaveProgress>(), [message, setMessage] = useState<string>(), [busy, setBusy] = useState(false);
+  const [pendingFields, setPendingFields] = useState<readonly string[]>([]);
   const pending = useRef(false), alive = useRef(true), admitted = useRef(false), automatic = useRef(false);
   const appliedRead = useRef<{ reply: unknown; revision: number; url: string } | undefined>(undefined);
   const attempt = useRef<SaveAttempt | undefined>(undefined), rawNow = useRef<string | undefined>(undefined), noteNow = useRef(note), currentData = useRef<ConfigurationEditorSnapshot | undefined>(undefined);
@@ -69,7 +72,10 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
       && item.target.applicationId === applicationId && item.target.configurationId === configurationId && item.target.schemaVersion === schemaVersion) : [];
   const editable = data !== undefined && data.context.defaults.state === "available" && !session.blocked && !busy
     && ["ready", "stale", "loading"].includes(draftOwner.view.state) && allowed(data, "source", "publishConfigurationSource");
-  const savable = editable && draftOwner.view.canWrite && !read.busy && !read.stale && loaded.kind === "ready" && originals.length === 0;
+  const savable = editable && draftOwner.view.canWrite && pendingFields.length === 0 && !read.busy && !read.stale && loaded.kind === "ready" && originals.length === 0;
+  const locallyDirty = draftOwner.view.navigationBlocked || pendingFields.length > 0;
+  useEffect(() => { onDirty?.(locallyDirty); }, [onDirty, locallyDirty]);
+  useEffect(() => () => onDirty?.(false), [onDirty]);
   const recoveryReady = !read.busy && read.reply !== undefined && appliedRead.current !== undefined
     && appliedRead.current.reply === read.reply && appliedRead.current.revision === readRevision && appliedRead.current.url === url;
   useEffect(() => { const a = portal.register(draftOwner), b = portal.register(previewOwner); return () => { a(); b(); }; }, [portal, draftOwner, previewOwner]);
@@ -272,6 +278,12 @@ export function ConfigurationVersionEditor({ applicationId, configurationId, sch
   return <section className="card configuration-version-editor" aria-label="Edit new version"><div className="configuration-version-heading"><h2>Edit a new version</h2><span className="badge warning">Unsaved changes</span></div>
     <ReadNotice state={read} />{message === undefined ? null : <p className="notice" role="status">{message}</p>}
     {raw === undefined ? <p>Current JSON editing context is unavailable. Original-result recovery remains separate below.</p> : <>
+      {fields === undefined ? null : <ConfigurationFields shape={fields} raw={raw} disabled={!editable} change={change}
+        pendingChanged={(path, pending) => setPendingFields(current => {
+          const next = [...current.filter(item => item !== path), ...(pending ? [path] : [])];
+          draftOwner.setIntentDirty(initialDraft !== undefined || noteNow.current !== initialNote || next.length > 0);
+          return next;
+        })} />}
       <div className="configuration-json-toolbar"><label htmlFor="configuration-version-json">Application JSON</label><button disabled={!editable} onClick={() => { const result = formatConfigurationJson(raw); if (result.valid) { change(result.json); } else { setMessage(result.message); } }}>Format JSON</button></div>
       <textarea id="configuration-version-json" className="configuration-json" spellCheck={false} value={raw} disabled={!editable} onChange={event => change(event.target.value)} />
       <p className="muted">{configurationDraftBytes(raw)} / 262144 UTF-8 bytes</p><label htmlFor="configuration-version-note">Version note</label><input id="configuration-version-note" value={note} maxLength={1024} disabled={!editable}

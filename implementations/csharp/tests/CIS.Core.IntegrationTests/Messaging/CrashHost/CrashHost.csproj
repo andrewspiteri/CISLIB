@@ -7,11 +7,13 @@
     <IsPackable>false</IsPackable>
     <RuntimeFrameworkVersion>10.0.12</RuntimeFrameworkVersion>
     <RollForward>Disable</RollForward>
+    <DefineConstants Condition="'$(SchedulerFixtureArtifact)' == 'B'">$(DefineConstants);SCHEDULER_ARTIFACT_B</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../../../examples/CountryData/CountryData.csproj" />
     <ProjectReference Include="../../../../src/CIS.Core/CIS.Core.csproj" />
+    <ProjectReference Include="../../../../src/CIS.CommonTesting/CIS.CommonTesting.csproj" />
     <ProjectReference Include="../../../../src/CIS.Messaging.RabbitMQ/CIS.Messaging.RabbitMQ.csproj" />
     <PackageReference Include="Npgsql" PrivateAssets="all" />
   </ItemGroup>

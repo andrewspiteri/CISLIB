@@ -6,11 +6,14 @@ using CIS.Startup;
 using CIS.Transactions;
 using CIS.Transactions.AdoNet;
 using CIS.Management.Service.Backends;
+using CIS.Management.Service.Scheduler;
+using System.Runtime.ExceptionServices;
 
 namespace CIS.Management.Service;
 
 internal sealed class ManagementDatabase(IServiceScopeFactory scopes, ManagementServiceOptions options,
-    PostgreSqlManagementAuthority authority, IHeartbeatOwnerFactory heartbeat, TimeProvider? timeProvider = null)
+    PostgreSqlManagementAuthority authority, IHeartbeatOwnerFactory heartbeat, TimeProvider? timeProvider = null,
+    ManagementSchedulerCalendarRuntime? calendar = null)
     : IStartable, IHeartbeatSubscriber, IAsyncDisposable
 {
     private IHeartbeatOwner? owner;
@@ -26,23 +29,27 @@ internal sealed class ManagementDatabase(IServiceScopeFactory scopes, Management
             backend.Capabilities.Validate(options.Backend.Mode);
             _ = await backend.ProbeAsync(cancellationToken);
         }
-        lastCleanup = clock.GetTimestamp();
-        IHeartbeatOwner candidate = heartbeat.CreateOwner();
         try
         {
+            if (calendar is not null)
+            {
+                await calendar.StartAsync(cancellationToken);
+            }
+            lastCleanup = clock.GetTimestamp();
+            IHeartbeatOwner candidate = heartbeat.CreateOwner();
+            owner = candidate;
             candidate.Service.Register(this, new()
             {
                 Name = "management-authority-and-retention",
                 Interval = TimeSpan.FromSeconds(5),
                 InitialDelay = TimeSpan.FromSeconds(5)
             });
-            owner = candidate;
         }
         catch (Exception original)
         {
             try
             {
-                await candidate.DisposeAsync();
+                await StopOwnersAsync();
             }
             catch (Exception cleanup)
             {
@@ -77,12 +84,41 @@ internal sealed class ManagementDatabase(IServiceScopeFactory scopes, Management
         return Task.CompletedTask;
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => StopOwnersAsync();
+
+    private async ValueTask StopOwnersAsync()
     {
+        var errors = new List<Exception>();
+        if (calendar is not null)
+        {
+            try
+            {
+                await calendar.DisposeAsync();
+            }
+            catch (Exception error)
+            {
+                errors.Add(error);
+            }
+        }
         authority.StopObserving();
         if (owner is not null)
         {
-            await owner.DisposeAsync();
+            try
+            {
+                await owner.DisposeAsync();
+            }
+            catch (Exception error)
+            {
+                errors.Add(error);
+            }
+        }
+        if (errors.Count == 1)
+        {
+            ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        }
+        if (errors.Count > 1)
+        {
+            throw new AggregateException(errors);
         }
     }
 
@@ -96,6 +132,11 @@ internal sealed class ManagementDatabase(IServiceScopeFactory scopes, Management
         await InstallDependencyAsync(owner.Context, options.MessagingSchema, PostgreSqlMessagingSchema.Version,
             PostgreSqlMessagingSchema.GetInstallationSql(options.MessagingSchema), cancellationToken);
         _ = await new PostgreSqlManagementAuthority(transactions, options).ReadAsync(owner.Context, false, cancellationToken);
+        if (options.Scheduler is { } scheduler)
+        {
+            await new PostgreSqlManagementStore(transactions, options.Persistence)
+                .ApplySchedulerCatalogAsync(owner.Context, scheduler, cancellationToken);
+        }
         TransactionCompletion completion = await owner.CommitAsync(cancellationToken);
         if (completion.Outcome != TransactionOutcome.Committed || completion.CleanupErrors.Count != 0)
         {
@@ -142,6 +183,19 @@ internal sealed class ManagementDatabase(IServiceScopeFactory scopes, Management
                 if (await command.ExecuteScalarAsync(token) is not int version || version != expected)
                 {
                     throw new ManagementSchemaException("Install the supported management dependency schemas explicitly before startup.");
+                }
+            }
+            if (options.Scheduler is { } scheduler)
+            {
+                await using var selected = ManagementSql.Command(connection, transaction, $"""
+                    SELECT manifest_digest,quota_bytes FROM {ManagementSql.Table(options.Persistence.Schema, "scheduler_catalog")}
+                    WHERE singleton=true
+                    """);
+                await using var reader = await selected.ExecuteReaderAsync(token);
+                if (!await reader.ReadAsync(token) || reader.IsDBNull(0) || reader.IsDBNull(1)
+                    || reader.GetString(0) != scheduler.ManifestDigest || reader.GetInt64(1) != scheduler.QuotaBytes)
+                {
+                    throw new ManagementSchemaException("Apply the exact selected scheduler deployment and positive quota explicitly before startup.");
                 }
             }
         }, cancellationToken);

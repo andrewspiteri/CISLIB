@@ -3,7 +3,7 @@
   "version": 1,
   "provenance": "Independently authored exact JSON text vectors. The json string is the wire input; do not normalize, round or reserialize it before a runtime/client check.",
   "validationBoundary": "schemaValid records only acceptance by the repository's existing limited schema evaluator and JSON parser. It does not prove duplicate-name rejection, exact signed-Int64 range, calendar validity, Jobs UTF-8 byte bounds, native catalog uniqueness/references or HTTP authorization/durability. The valid flag is the full wire expectation for actual C# and TypeScript consumer tests.",
-  "caseCount": 111,
+  "caseCount": 120,
   "cases": [
     {
       "id": "api-discovery-service-page-rejects-wrong-profile",
@@ -991,6 +991,78 @@
       "valid": true,
       "schemaValid": true,
       "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"implementedApis\":[],\"callerHints\":[],\"apiDiscoveryVersion\":1}"
+    },
+    {
+      "id": "inventory-explicit-capability-version-build",
+      "schema": "InventorySnapshot",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"sequence\":\"1\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"modules\":[],\"categories\":[],\"jobs\":[],\"capabilities\":[{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"availability\":\"available\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+    },
+    {
+      "id": "inventory-duplicate-exact-capability-is-runtime-rule",
+      "schema": "InventorySnapshot",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"sequence\":\"1\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"modules\":[],\"categories\":[],\"jobs\":[],\"capabilities\":[{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"availability\":\"available\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"availability\":\"available\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+    },
+    {
+      "id": "inventory-same-name-distinct-exact-versions",
+      "schema": "InventorySnapshot",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"sequence\":\"1\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"modules\":[],\"categories\":[],\"jobs\":[],\"capabilities\":[{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"availability\":\"available\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"2\"},\"availability\":\"available\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+    },
+    {
+      "id": "inventory-capability-version-zero-refused",
+      "schema": "InventorySnapshot",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"sequence\":\"1\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"modules\":[],\"categories\":[],\"jobs\":[],\"capabilities\":[{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"0\"},\"availability\":\"available\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+    },
+    {
+      "id": "inventory-capability-digest-not-lowercase",
+      "schema": "InventorySnapshot",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"sequence\":\"1\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"modules\":[],\"categories\":[],\"jobs\":[],\"capabilities\":[{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"availability\":\"available\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}]}"
+    },
+    {
+      "id": "inventory-capability-version-never-inferred",
+      "schema": "InventorySnapshot",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"sequence\":\"1\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"modules\":[],\"categories\":[],\"jobs\":[],\"capabilities\":[{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\"},\"availability\":\"available\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+    },
+    {
+      "id": "inventory-future-reported-kind-is-inert",
+      "schema": "InventorySnapshot",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"sequence\":\"1\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"modules\":[],\"categories\":[],\"jobs\":[],\"capabilities\":[{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"futureProvider\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"availability\":\"futureAvailability\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+    },
+    {
+      "id": "inventory-null-capabilities-refused",
+      "schema": "InventorySnapshot",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"sequence\":\"1\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"modules\":[],\"categories\":[],\"jobs\":[],\"capabilities\":null}"
+    },
+    {
+      "id": "inventory-capability-forged-member-refused",
+      "schema": "InventorySnapshot",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"sequence\":\"1\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"modules\":[],\"categories\":[],\"jobs\":[],\"capabilities\":[{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"availability\":\"available\",\"build\":{\"applicationVersion\":\"2.0.0\",\"buildId\":\"loaded-mvid\",\"handlerId\":\"loaded-handler\"},\"definitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"executor\":\"forged\"}]}"
     }
   ]
 }

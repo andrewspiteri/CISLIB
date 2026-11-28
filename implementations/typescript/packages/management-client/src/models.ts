@@ -70,6 +70,12 @@ export interface JobInventory {
 export interface InventorySnapshot {
   readonly sequence: string; readonly observedAtUtc: string; readonly modules: readonly ModuleInventory[];
   readonly categories: readonly CategoryInventory[]; readonly jobs: readonly JobInventory[];
+  readonly capabilities?: readonly CapabilityInventory[];
+}
+/** Exact explicitly installed version/build metadata; it installs no trusted definition or handler. */
+export interface CapabilityInventory {
+  readonly key: import("./scheduler-models.js").CapabilityKey; readonly availability: string; readonly draining?: boolean;
+  readonly build?: import("./scheduler-models.js").WorkerBuildReference; readonly definitionDigest?: string;
 }
 export interface InventoryItem { readonly registrationId: string; readonly applicationVersion: string; readonly receivedAtUtc: string; readonly inventory: InventorySnapshot; }
 export interface MetadataCommand { readonly commandVersion: 1; readonly displayName: string; readonly description?: string; }

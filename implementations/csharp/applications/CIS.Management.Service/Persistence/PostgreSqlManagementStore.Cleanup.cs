@@ -1,4 +1,5 @@
 using System.Data.Common;
+using CIS.Management.Service.Scheduler;
 using CIS.Transactions.AdoNet;
 
 namespace CIS.Management.Service.Persistence;
@@ -8,6 +9,10 @@ public sealed partial class PostgreSqlManagementStore
     /// <summary>Deletes old telemetry and eligible configuration history in one bounded original transaction, never operation results.</summary>
     public Task<ManagementStoreResult<ManagementCleanupResult>> CleanupAsync(int maximumRows,
         CancellationToken cancellationToken = default)
+        => CleanupAsync(maximumRows, null, cancellationToken);
+
+    internal Task<ManagementStoreResult<ManagementCleanupResult>> CleanupAsync(int maximumRows,
+        ManagementSchedulerOptions? selectedScheduler, CancellationToken cancellationToken)
     {
         if (maximumRows < 1 || maximumRows > Options.CleanupBatchSize)
         {
@@ -22,6 +27,11 @@ public sealed partial class PostgreSqlManagementStore
             {
                 await catalog.ExecuteScalarAsync(sqlToken).ConfigureAwait(false);
             }
+            await using (DbCommand scheduler = ManagementSql.Command(connection, transaction,
+                $"SELECT catalog_id FROM {Table("scheduler_catalog")} WHERE singleton=true FOR UPDATE"))
+            {
+                await scheduler.ExecuteScalarAsync(sqlToken).ConfigureAwait(false);
+            }
             int count;
             long bytes;
             long configurationBytes;
@@ -33,6 +43,7 @@ public sealed partial class PostgreSqlManagementStore
                     LEFT JOIN {Table("configuration_adoption")} a ON a.registration_id=r.registration_id
                     WHERE GREATEST(r.registered_at,r.observation_received_at,r.inventory_received_at,r.closed_at)
                         < clock_timestamp()-(@retention_seconds*interval '1 second')
+                        AND NOT EXISTS(SELECT 1 FROM {Table("scheduler_registration_reference")} p WHERE p.registration_id=r.registration_id)
                     ORDER BY r.registration_id LIMIT @maximum_rows FOR UPDATE OF r SKIP LOCKED
                 ), removed AS (
                     DELETE FROM {Table("management_registration")} WHERE registration_id IN (SELECT registration_id FROM candidates)
@@ -54,6 +65,10 @@ public sealed partial class PostgreSqlManagementStore
 
             ConfigurationCleanup configuration = await CleanupConfigurationAsync(connection, transaction, maximumRows - count, sqlToken).ConfigureAwait(false);
             configurationBytes = checked(configurationBytes + configuration.ReleasedBytes);
+            int remaining = maximumRows - count - configuration.Releases - configuration.Publications;
+            SchedulerHistoryCleanup history = selectedScheduler is null || remaining <= 0
+                ? new(0, 0, 0, 0)
+                : await CleanupSchedulerHistoryAsync(connection, transaction, selectedScheduler, Math.Min(remaining, 100), sqlToken);
             await using (var release = ManagementSql.Command(connection, transaction, $"""
                 UPDATE {Table("management_capacity")} SET registration_count=registration_count-@count,inventory_bytes=inventory_bytes-@bytes
                 WHERE singleton=true;
@@ -67,7 +82,12 @@ public sealed partial class PostgreSqlManagementStore
             {
                 RemovedConfigurationReleases = configuration.Releases,
                 RemovedConfigurationPublications = configuration.Publications,
-                ReleasedConfigurationBytes = configurationBytes
+                ReleasedConfigurationBytes = configurationBytes,
+                RemovedSchedulerAttempts = history.Attempts,
+                RemovedSchedulerCapsules = history.Capsules,
+                RemovedSchedulerAggregates = history.Aggregates,
+                CompactedSchedulerEvents = history.CompactedEvents,
+                ReleasedSchedulerBytes = history.ReleasedBytes
             });
         }, token).ConfigureAwait(false), cancellationToken);
     }

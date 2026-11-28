@@ -57,7 +57,9 @@ most sixteen distinct `MessageContract` values. The current contract must appear
 in `SupportedStarts`; an empty `SupportedRecoveries` explicitly declares no
 original-result recovery support. Matching names/versions are ordinal and exact,
 with no newer-version or semantic-version inference. `CheckpointContract` is
-optional application-owned continuation metadata.
+optional application-owned continuation metadata. The additive
+`OriginalResultContract` property declares the exact typed original result;
+omission establishes no result-recovery agreement.
 
 ```csharp
 var execution = new MessageContract("customer.dormancy.execution", 3);
@@ -99,12 +101,25 @@ admits at most sixteen callback targets, with each captured type graph bounded t
 attribute and constructs/initializes no handler. The supplied application release
 is display metadata, and the result is not binary attestation or authorization.
 
-This passive API does not change dispatch or capture attempt entry. Per-attempt
-integration must first resolve and verify the actual runtime handler against its
-registered binding, then capture that runtime class before business callback
-entry. Inspecting a registered Type alone is not evidence that it executed.
+The metadata remains passive. A scheduled occurrence can explicitly select the
+[durable attempt-entry boundary](scheduled.md#admission-and-actual-work), which
+resolves and verifies the actual runtime handler, captures that class before
+durable admission, and invokes that same object after the final entry checks.
+Inspecting a registered Type alone is not evidence that it executed.
 Original build/handler attribution must remain with an established original
 outcome when another build later performs recovery.
+
+For captured business configuration, decorate the binding with
+`WithCapturedSettings<TConfiguration>(schemaVersion, factory, validator)` before
+freezing its catalog. The optional factory and validator retain the existing
+Configuration rules: a fresh passive exact-type object, bounded complete mapping,
+recursive duplicate-name rejection and validation. `JobCapturedBusinessSettings`
+retains the exact schema version, UTF-8 payload and digest; the binding checks and
+maps those bytes independently for one invocation. The handler reads the result
+through `JobExecutionContext.CapturedSettings<TConfiguration>()`. It is a detached
+object, distinct from an injected live Configuration root. It publishes no live
+value change, revision or adoption event. Registering this binding adds no store,
+central enrollment or configuration refresh owner.
 
 ## Settings and authorization remain separate
 

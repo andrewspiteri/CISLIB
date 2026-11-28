@@ -157,8 +157,9 @@ function observation(value: unknown, request: boolean): void {
   if (request) { requireValue(lifecycle.has(object.lifecycle as string) && health.has(object.health as string)); }
 }
 function inventory(value: unknown, request: boolean, limits: ManagementWireLimits): void {
-  const object = shape(value, request, ["sequence", "observedAtUtc", "modules", "categories", "jobs"]);
+  const object = shape(value, request, ["sequence", "observedAtUtc", "modules", "categories", "jobs"], ["capabilities"]);
   integer(object.sequence); time(object.observedAtUtc);
+  optional(object, "capabilities", item => unique(array(item, 1024).map(capability => capabilityInventory(capability, request))));
   unique(array(object.modules, limits.maximumModules).map(item => {
     const module = shape(item, request, ["kind", "version"], ["details"]);
     const kind = alias(module.kind, 128); scalar(module.version, 128);
@@ -198,6 +199,21 @@ function inventory(value: unknown, request: boolean, limits: ManagementWireLimit
       unique(resources);
     });
   }
+}
+function capabilityInventory(value: unknown, request: boolean): string {
+  const item = shape(value, request, ["key", "availability"], ["draining", "build", "definitionDigest"]);
+  const key = shape(item.key, request, ["ownerApplication", "kind", "executionScope", "definitionId", "definitionVersion"]);
+  scalar(key.ownerApplication, 255); bytes(key.executionScope, 256); bytes(key.definitionId, 128); integer(key.definitionVersion);
+  requireValue(typeof key.kind === "string" && /^[A-Za-z0-9._-]{1,128}$/u.test(key.kind));
+  requireValue(typeof item.availability === "string" && /^[A-Za-z0-9._-]{1,128}$/u.test(item.availability));
+  optional(item, "draining", boolean);
+  optional(item, "definitionDigest", digest => requireValue(typeof digest === "string" && /^[0-9a-f]{64}$/u.test(digest)));
+  optional(item, "build", value => {
+    const build = shape(value, request, ["applicationVersion", "buildId", "handlerId"], ["sourceRevision"]);
+    for (const name of ["applicationVersion", "buildId", "handlerId"]) { bytes(build[name], 512); }
+    optional(build, "sourceRevision", revision => bytes(revision, 128));
+  });
+  return tuple(key.ownerApplication, key.kind, key.executionScope, key.definitionId, key.definitionVersion);
 }
 function jobObservation(value: unknown, request: boolean): void {
   const object = shape(value, request, ["resourceId", "mode", "state"], ["lastOutcome", "observedOwner", "lastOccurrenceUtc", "nextOccurrenceUtc"]);

@@ -356,6 +356,9 @@
         "checkpointContract": {
           "$ref": "#/$defs/MessageContract"
         },
+        "originalResultContract": {
+          "$ref": "#/$defs/MessageContract"
+        },
         "operationName": {
           "type": "string",
           "minLength": 1,
@@ -370,6 +373,11 @@
       ],
       "additionalProperties": true,
       "x-cis-current-contract-in-supported-starts": true,
+      "dependentRequired": {
+        "originalResultContract": [
+          "operationName"
+        ]
+      },
       "x-cis-omitted-operation-name": "passive-inspection-only"
     },
     "CommandJobExecutionSupport": {
@@ -399,6 +407,9 @@
         "checkpointContract": {
           "$ref": "#/$defs/CommandMessageContract"
         },
+        "originalResultContract": {
+          "$ref": "#/$defs/CommandMessageContract"
+        },
         "operationName": {
           "type": "string",
           "minLength": 1,
@@ -413,6 +424,11 @@
       ],
       "additionalProperties": false,
       "x-cis-current-contract-in-supported-starts": true,
+      "dependentRequired": {
+        "originalResultContract": [
+          "operationName"
+        ]
+      },
       "x-cis-omitted-operation-name": "passive-inspection-only"
     },
     "CapabilityKey": {
@@ -1518,6 +1534,45 @@
         },
         "build": {
           "$ref": "#/$defs/WorkerBuildReference"
+        },
+        "presence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "x-known-values": [
+            "active",
+            "stale",
+            "closed"
+          ]
+        },
+        "definitionState": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "x-known-values": [
+            "matched",
+            "conflict",
+            "unregistered",
+            "unknown"
+          ]
+        },
+        "observationState": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "x-known-values": [
+            "current",
+            "stale"
+          ]
+        },
+        "reportedDefinitionDigest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
         }
       },
       "required": [
@@ -2848,6 +2903,15 @@
           "x-cis-control-free": true,
           "x-cis-non-whitespace": true,
           "x-cis-max-utf8-bytes": 128
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/AdministrativeAction"
+          },
+          "x-cis-distinct-operation-ids": true,
+          "description": "Optional advisory current actions. Writes and recovery recheck native authority; omission means unknown."
         }
       },
       "required": [
@@ -2908,6 +2972,18 @@
           "x-cis-control-free": true,
           "x-cis-non-whitespace": true,
           "x-cis-max-utf8-bytes": 128
+        },
+        "activeSnapshot": {
+          "$ref": "#/$defs/SchedulerTaskSnapshot"
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/AdministrativeAction"
+          },
+          "x-cis-distinct-operation-ids": true,
+          "description": "Optional advisory current actions. Writes and recovery recheck native authority; omission means unknown."
         }
       },
       "required": [
@@ -2921,7 +2997,8 @@
         "changedAtUtc"
       ],
       "additionalProperties": true,
-      "x-cis-desired-is-not-active": true
+      "x-cis-desired-is-not-active": true,
+      "x-cis-active-snapshot-revision-equals-active-revision": true
     },
     "SchedulerTriggerCommand": {
       "type": "object",
@@ -3241,6 +3318,9 @@
         },
         "definition": {
           "$ref": "#/$defs/SchedulerTaskDraft"
+        },
+        "inheritedExecutionIdentity": {
+          "$ref": "#/$defs/SchedulerExecutionIdentity"
         }
       },
       "required": [
@@ -3256,7 +3336,8 @@
       "x-cis-complete-body-max-bytes": 1048576,
       "x-cis-valid-preview-task-context-all-or-none": true,
       "x-cis-task-preview-route-requires-full-context-and-existing-task-etag": true,
-      "x-cis-calendar-preview-route-forbids-task-context-and-bounds-count": true
+      "x-cis-calendar-preview-route-forbids-task-context-and-bounds-count": true,
+      "x-cis-inherited-identity-exact-selected-job-owner-and-profile": true
     },
     "SchedulerEventCommand": {
       "type": "object",
@@ -3506,6 +3587,12 @@
         },
         "executionSettings": {
           "$ref": "#/$defs/SchedulerExecutionSettings"
+        },
+        "originalResultContract": {
+          "$ref": "#/$defs/MessageContract"
+        },
+        "checkpointContract": {
+          "$ref": "#/$defs/MessageContract"
         }
       },
       "required": [
@@ -3621,6 +3708,28 @@
         },
         "causationId": {
           "$ref": "#/$defs/Uuid"
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/AdministrativeAction"
+          },
+          "x-cis-distinct-operation-ids": true,
+          "description": "Optional advisory current actions. Writes and recovery recheck native authority; omission means unknown."
+        },
+        "workerWaitingReason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "x-cis-last-actual-session-only-not-fleet": true
+        },
+        "workerWaitingRegistrationId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "workerWaitingReceivedAtUtc": {
+          "$ref": "#/$defs/UtcInstant"
         }
       },
       "required": [
@@ -3638,7 +3747,21 @@
       ],
       "additionalProperties": true,
       "x-cis-original-outcome-not-inferred-from-cleanup": true,
-      "x-cis-event-source-is-exact-trigger-reference": true
+      "x-cis-event-source-is-exact-trigger-reference": true,
+      "dependentRequired": {
+        "workerWaitingReason": [
+          "workerWaitingRegistrationId",
+          "workerWaitingReceivedAtUtc"
+        ],
+        "workerWaitingRegistrationId": [
+          "workerWaitingReason",
+          "workerWaitingReceivedAtUtc"
+        ],
+        "workerWaitingReceivedAtUtc": [
+          "workerWaitingReason",
+          "workerWaitingRegistrationId"
+        ]
+      }
     },
     "SchedulerAttempt": {
       "type": "object",
@@ -3729,6 +3852,41 @@
         },
         "durationMs": {
           "$ref": "#/$defs/NonnegativeInt64"
+        },
+        "businessOutcome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$"
+        },
+        "observedAtUtc": {
+          "$ref": "#/$defs/UtcInstant"
+        },
+        "receivedAtUtc": {
+          "$ref": "#/$defs/UtcInstant"
+        },
+        "reportedInstanceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "x-cis-control-free": true,
+          "x-cis-non-whitespace": true
+        },
+        "admissionKind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "x-known-values": [
+            "execution",
+            "terminalReconciliation"
+          ]
+        },
+        "progress": {
+          "$ref": "#/$defs/SchedulerProgress"
+        },
+        "callbackEntered": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -3746,9 +3904,20 @@
       ],
       "additionalProperties": true,
       "x-cis-native-pre-entry-and-actual-settlement": true,
+      "oneOf": [
+        { "not": { "required": ["callbackEntered"] } },
+        { "required": ["callbackEntered"], "properties": { "callbackEntered": { "const": true } } },
+        {
+          "required": ["callbackEntered", "callbackSettled", "businessCompletion"],
+          "properties": { "callbackEntered": { "const": false }, "state": { "const": "settled" }, "callbackSettled": { "const": true }, "businessCompletion": { "const": "notCommitted" } },
+          "not": { "required": ["enteredAtUtc"] }
+        }
+      ],
       "x-cis-attempt-build-never-replaces-original-effect-attribution": true,
       "x-cis-acquisition-id-is-existing-coordination-observation-not-authority": true,
-      "x-cis-duration-from-actual-monotonic-observation-never-utc-subtraction": true
+      "x-cis-duration-from-actual-monotonic-observation-never-utc-subtraction": true,
+      "x-cis-independent-observed-and-received-clocks": true,
+      "x-cis-terminal-reconciliation-requires-recovery-no-entry-no-acquisition": true
     },
     "SchedulerAttemptReport": {
       "type": "object",
@@ -3799,6 +3968,9 @@
         "progress": {
           "$ref": "#/$defs/CommandSchedulerProgress"
         },
+        "callbackEntered": {
+          "type": "boolean"
+        },
         "summaryJson": {
           "type": "string",
           "minLength": 2,
@@ -3822,6 +3994,21 @@
       "x-cis-max-body-bytes": 1048576,
       "x-cis-max-depth": 16,
       "x-cis-attempt-identity-and-sequence-admission": true,
+      "oneOf": [
+        { "not": { "required": ["callbackEntered"] } },
+        {
+          "required": ["callbackEntered"],
+          "properties": { "callbackEntered": { "const": true } },
+          "oneOf": [
+            { "properties": { "phase": { "const": "entered" } } },
+            { "required": ["callbackSettled"], "properties": { "phase": { "const": "settled" }, "callbackSettled": { "const": true } } }
+          ]
+        },
+        {
+          "required": ["callbackEntered", "callbackSettled", "businessCompletion"],
+          "properties": { "callbackEntered": { "const": false }, "phase": { "const": "settled" }, "callbackSettled": { "const": true }, "businessCompletion": { "const": "notCommitted" } }
+        }
+      ],
       "x-cis-late-evidence-not-lease-authority": true,
       "x-cis-progress-minimum-interval-ms": 5000,
       "x-cis-duration-from-actual-monotonic-observation-never-utc-subtraction": true
@@ -3848,7 +4035,8 @@
           "pattern": "^[A-Za-z0-9._-]{1,128}$",
           "enum": [
             "execution",
-            "recovery"
+            "recovery",
+            "continuation"
           ]
         },
         "executionContract": {
@@ -3869,6 +4057,9 @@
           "maxLength": 1024,
           "x-cis-control-free": true,
           "x-cis-non-whitespace": true
+        },
+        "checkpoint": {
+          "$ref": "#/$defs/CommandSchedulerCheckpointReference"
         }
       },
       "required": [
@@ -3884,6 +4075,10 @@
       "x-cis-max-body-bytes": 1048576,
       "x-cis-max-depth": 16,
       "x-cis-current-native-scope-ownership-build-required": true,
+      "oneOf": [
+        { "properties": { "role": { "const": "continuation" } }, "required": ["checkpoint"] },
+        { "properties": { "role": { "enum": ["execution", "recovery"] } }, "not": { "required": ["checkpoint"] } }
+      ],
       "x-cis-acquisition-id-is-existing-coordination-observation-not-authority": true
     },
     "SchedulerAttemptAdmission": {
@@ -3917,7 +4112,8 @@
         "disposition"
       ],
       "additionalProperties": true,
-      "x-cis-admitted-exact-attempt-required-before-entry": true
+      "x-cis-admitted-exact-attempt-required-before-entry": true,
+      "x-cis-admitted-or-replayed-requires-ordinary-execution-or-legacy-kind": true
     },
     "SchedulerRunDetail": {
       "type": "object",
@@ -3944,6 +4140,9 @@
         },
         "nextAttemptCursor": {
           "$ref": "#/$defs/SchedulerCursor"
+        },
+        "originalEffectProvenance": {
+          "$ref": "#/$defs/SchedulerEffectProvenance"
         }
       },
       "required": [
@@ -3953,7 +4152,8 @@
       ],
       "additionalProperties": true,
       "x-cis-protected-capsule-disclosure": true,
-      "x-cis-attempts-are-one-page-not-all-history": true
+      "x-cis-attempts-are-one-page-not-all-history": true,
+      "x-cis-original-provenance-matches-referenced-attempt-if-in-page": true
     },
     "SchedulerEvent": {
       "type": "object",
@@ -4817,7 +5017,290 @@
       "x-cis-max-depth": 16,
       "x-cis-intent-must-match-fixed-resource-operation": true,
       "x-cis-route-specific-intent": true
+    },
+    "SchedulerTaskSnapshot": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "$ref": "#/$defs/PositiveInt64"
+        },
+        "definition": {
+          "$ref": "#/$defs/SchedulerTaskDraft"
+        },
+        "configuredBy": {
+          "$ref": "#/$defs/SchedulerActor"
+        },
+        "changedAtUtc": {
+          "$ref": "#/$defs/UtcInstant"
+        }
+      },
+      "required": [
+        "revision",
+        "definition",
+        "configuredBy",
+        "changedAtUtc"
+      ],
+      "additionalProperties": true,
+      "description": "Immutable active revision, distinct from the desired top-level task definition and actor."
+    },
+    "SchedulerEffectProvenance": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "x-known-values": [
+            "established",
+            "unknown",
+            "redacted",
+            "unavailable"
+          ]
+        },
+        "attemptId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "build": {
+          "$ref": "#/$defs/WorkerBuildReference"
+        },
+        "executor": {
+          "$ref": "#/$defs/SchedulerExecutionIdentity"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": true,
+      "x-cis-established-requires-all-details-other-states-forbid-details": true
+    },
+    "SchedulerReconciliationCommand": {
+      "type": "object",
+      "properties": {
+        "commandVersion": {
+          "type": "integer",
+          "enum": [
+            1
+          ]
+        },
+        "attemptId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "registrationId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "executionContract": {
+          "$ref": "#/$defs/CommandMessageContract"
+        },
+        "build": {
+          "$ref": "#/$defs/CommandWorkerBuildReference"
+        },
+        "originalOperation": {
+          "$ref": "#/$defs/CommandMessageOperationReference"
+        },
+        "originalAttemptId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "resultContract": {
+          "$ref": "#/$defs/CommandMessageContract"
+        },
+        "observedAtUtc": {
+          "$ref": "#/$defs/UtcInstant"
+        },
+        "businessOutcome": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "summaryJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16384,
+          "x-cis-max-utf8-bytes": 16384,
+          "x-cis-no-bom-or-duplicate-decoded-names": true,
+          "x-cis-json-object-text": true,
+          "x-cis-max-depth": 16
+        }
+      },
+      "required": [
+        "commandVersion",
+        "attemptId",
+        "registrationId",
+        "executionContract",
+        "build",
+        "originalOperation",
+        "originalAttemptId",
+        "resultContract",
+        "observedAtUtc",
+        "businessOutcome"
+      ],
+      "additionalProperties": false,
+      "x-cis-fresh-attempt-id-differs-from-original": true,
+      "x-cis-authorized-worker-report-after-fresh-original-committed-found-read": true,
+      "x-cis-no-current-lease-or-callback-entry": true,
+      "x-cis-max-body-bytes": 1048576,
+      "x-cis-max-depth": 16
+    },
+    "SchedulerReconciliationResult": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "disposition": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "x-known-values": [
+            "unchanged",
+            "settled"
+          ]
+        },
+        "attempt": {
+          "$ref": "#/$defs/SchedulerAttempt"
+        }
+      },
+      "required": [
+        "runId",
+        "disposition"
+      ],
+      "additionalProperties": true,
+      "x-cis-settled-requires-matching-terminal-recovery-settled-committed-attempt-known-outcome-and-settled-at": true,
+      "x-cis-other-dispositions-forbid-attempt": true
+    },
+    "SchedulerWaitingObservation": {
+      "type": "object",
+      "properties": {
+        "commandVersion": {
+          "const": 1
+        },
+        "reasonCode": {
+          "type": "string",
+          "enum": [
+            "noCompatibleWorkerVersion",
+            "compatible"
+          ]
+        }
+      },
+      "required": [
+        "commandVersion",
+        "reasonCode"
+      ],
+      "additionalProperties": false,
+      "x-cis-no-attempt-or-closure-authority": true
+    },
+    "SchedulerCheckpointReference": {
+      "type": "object",
+      "properties": {
+        "runId": { "$ref": "#/$defs/Uuid" },
+        "originalOperation": { "$ref": "#/$defs/MessageOperationReference" },
+        "contract": { "$ref": "#/$defs/MessageContract" },
+        "originalAttemptId": { "$ref": "#/$defs/Uuid" },
+        "boundary": { "type": "string", "minLength": 1, "maxLength": 256, "x-cis-control-free": true, "x-cis-non-whitespace": true },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      },
+      "required": ["runId", "originalOperation", "contract", "originalAttemptId", "boundary", "sha256"],
+      "additionalProperties": true,
+      "x-cis-application-owned-committed-guarded-reference-not-authority-or-management-sql-attestation": true
+    },
+    "CommandSchedulerCheckpointReference": {
+      "type": "object",
+      "properties": {
+        "runId": { "$ref": "#/$defs/Uuid" },
+        "originalOperation": { "$ref": "#/$defs/CommandMessageOperationReference" },
+        "contract": { "$ref": "#/$defs/CommandMessageContract" },
+        "originalAttemptId": { "$ref": "#/$defs/Uuid" },
+        "boundary": { "type": "string", "minLength": 1, "maxLength": 256, "x-cis-control-free": true, "x-cis-non-whitespace": true },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      },
+      "required": ["runId", "originalOperation", "contract", "originalAttemptId", "boundary", "sha256"],
+      "additionalProperties": false,
+      "x-cis-application-owned-committed-guarded-reference-not-authority-or-management-sql-attestation": true
+    },
+    "SchedulerEventSubmission": {
+      "type": "object",
+      "properties": {
+        "applicationId": { "$ref": "#/$defs/Uuid" },
+        "triggerId": { "$ref": "#/$defs/Uuid" },
+        "command": { "$ref": "#/$defs/SchedulerEventCommand" }
+      },
+      "required": ["applicationId", "triggerId", "command"],
+      "additionalProperties": false,
+      "x-cis-original-event-id-retained-until-native-durable-receipt-and-inbox-responsibility": true
+    },
+    "CommandSchedulerExecutionIdentity": {
+      "type": "object",
+      "properties": {
+        "application": { "type": "string", "minLength": 1, "maxLength": 255, "x-cis-control-free": true, "x-cis-non-whitespace": true },
+        "environment": { "type": "string", "minLength": 1, "maxLength": 255, "x-cis-control-free": true, "x-cis-non-whitespace": true },
+        "issuer": { "type": "string", "minLength": 1, "maxLength": 1024, "x-cis-control-free": true, "x-cis-non-whitespace": true },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 1024, "x-cis-control-free": true, "x-cis-non-whitespace": true },
+        "bindingId": { "type": "string", "minLength": 1, "maxLength": 1024, "x-cis-control-free": true, "x-cis-non-whitespace": true },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 64, "x-cis-control-free": true, "x-cis-non-whitespace": true }
+      },
+      "required": ["application", "environment", "issuer", "subject", "bindingId", "profileId"],
+      "additionalProperties": false,
+      "x-cis-data-is-not-native-authentication": true
+    },
+    "SchedulerOutcomeIntent": {
+      "type": "object",
+      "properties": {
+        "applicationId": { "$ref": "#/$defs/Uuid" },
+        "runId": { "$ref": "#/$defs/Uuid" },
+        "attemptId": { "$ref": "#/$defs/Uuid" },
+        "registrationId": { "$ref": "#/$defs/Uuid" },
+        "executor": { "$ref": "#/$defs/CommandSchedulerExecutionIdentity" },
+        "entered": {
+          "type": "object",
+          "properties": {
+            "commandVersion": { "const": 1 }, "sequence": { "const": "2" },
+            "observedAtUtc": { "$ref": "#/$defs/UtcInstant" }, "phase": { "const": "entered" }
+          },
+          "required": ["commandVersion", "sequence", "observedAtUtc", "phase"],
+          "additionalProperties": false
+        },
+        "report": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SchedulerAttemptReport",
+              "properties": {
+                "sequence": { "const": "3" }, "phase": { "const": "settled" },
+                "businessCompletion": { "const": "committed" },
+                "businessOutcome": { "enum": ["succeeded", "failed", "cancelled"] },
+                "callbackSettled": { "const": false }
+              },
+              "required": ["businessCompletion", "businessOutcome", "callbackSettled"],
+              "not": { "anyOf": [ { "required": ["cleanupSucceeded"] }, { "required": ["progress"] }, { "required": ["summaryJson"] }, { "required": ["durationMs"] } ] }
+            },
+            {
+              "$ref": "#/$defs/SchedulerAttemptReport",
+              "properties": {
+                "sequence": { "type": "string", "pattern": "^(?:[5-9]|[1-9][0-9]{1,18})$" },
+                "phase": { "const": "progress" }
+              },
+              "required": ["progress"],
+              "not": { "anyOf": [ { "required": ["businessCompletion"] }, { "required": ["businessOutcome"] }, { "required": ["callbackSettled"] }, { "required": ["cleanupSucceeded"] }, { "required": ["summaryJson"] }, { "required": ["durationMs"] } ] }
+            }
+          ]
+        }
+      },
+      "required": ["applicationId", "runId", "attemptId", "registrationId", "executor", "entered", "report"],
+      "additionalProperties": false,
+      "x-cis-codec-max-body-bytes": 16384,
+      "x-cis-staged-only-in-original-protected-business-operations-context": true,
+      "x-cis-delivery-authenticated-independently-of-retained-executor": true
     }
   },
-  "description": "Additive scheduler profile. Commands are closed; responses tolerate compatible additions. x-cis and x-known-values annotations retain native semantic obligations, not additional JSON Schema assertions."
+  "description": "Additive scheduler profile. Commands are closed; responses tolerate compatible additions. x-cis and x-known-values annotations retain native semantic obligations, not additional JSON Schema assertions.",
+  "x-cis-attempt-admission-profile": {
+    "maximumOrdinaryAttemptAdmissions": 64,
+    "maximumTerminalReconciliationRecords": 1,
+    "maximumAttemptRecords": 65,
+    "maximumBusinessAttempts": 16,
+    "responseCountersRemainLossless": true
+  }
 }

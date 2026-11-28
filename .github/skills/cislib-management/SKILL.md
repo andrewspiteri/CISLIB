@@ -1,6 +1,6 @@
 ---
 name: cislib-management
-description: Implement, consume or review CISLIB Central Management APIs, portable clients, managed execution, Jobs inventory and central Configuration publication/distribution. Apply to CIS.Management and the independent management application; portal UI and external deployment qualification remain separate.
+description: Implement, consume or review CISLIB Central Management APIs, portable clients, managed execution, Jobs inventory, central Configuration and the explicitly selected Scheduler. Apply to CIS.Management and the independent management application; the portal is a separate host and external deployment qualification remains separate.
 ---
 
 # CISLIB Central Management
@@ -17,8 +17,9 @@ CLR or TypeScript reflection does not define the protocol.
   database/broker dependency. CountryData remains the tutorial. Central
   Configuration extends this product's existing authority/store and optional
   companion `IManagementConfigurationBackend`; it does not add compulsory members
-  to `IManagementBackend`. Add no portal, scheduler, generic command engine,
-  second configuration authority or Audit archive.
+  to `IManagementBackend`. The explicitly selected Scheduler uses the existing
+  optional `IManagementSchedulerBackend`; the portal remains a separate host.
+  Add no generic command engine, second configuration authority or Audit archive.
 - Use the application's typed `IManagementBackend` boundary. PostgreSQL is the
   sole complete adapter: `Standalone` selects one API process, while `Shared`
   selects replicas on the same qualified durable primary, namespace, expected
@@ -39,6 +40,14 @@ CLR or TypeScript reflection does not define the protocol.
   labels, expected cohort, permission hints and copied actor data confer no
   authority. Cohort membership comes from the native subject mapping captured
   in the admitted session.
+- For Scheduler work, read the [client/worker guide](../../../docs/modules/management/scheduler-client.md)
+  and maintained CountryData recipe. Trusted capability definitions, versioned
+  participation and current native grants remain distinct. Exact captured
+  settings/contracts and original run/operation identity survive worker changes.
+  Reuse Jobs/Coordination admission, original Operations transactions and existing
+  Messaging delivery. A new build, missing result, timeout or expired lease never
+  grants replay. Checkpoints require an explicit application-owned committed
+  boundary and compatible continuation; no automatic resume framework is added.
 - Preserve strict UTF-8/Unicode, closed command objects, compatible response
   additions, decimal Int64 strings and seven-fraction UTC timestamps. Keep native
   Jobs byte bounds and scoped identities, including observation mode. Admit whole

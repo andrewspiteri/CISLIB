@@ -245,6 +245,7 @@ public sealed partial class PostgreSqlManagementStore
             {
                 await update.ExecuteNonQueryAsync(sql);
             }
+            await MarkSchedulerConfigurationChangedAsync(connection, transaction, binding.BindingId, sql);
             return new(new(command.Intent, ConfigurationETag("map", revision + 1), timestamp,
                 new(version.ToString("D"), selected.SchemaRevision, release.ToString("D"), (generation + 1).ToString(CultureInfo.InvariantCulture))),
                 PreviousETag: before.ETag, PreviousRelease: before.DefaultReleaseId);

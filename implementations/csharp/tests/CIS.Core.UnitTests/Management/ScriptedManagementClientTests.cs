@@ -12,6 +12,21 @@ public sealed class ScriptedManagementClientTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
     [TestMethod]
+    public async Task OptionalDiscoveryScriptsKeepTheExistingFiniteOwnerAndRejectInvalidCallsBeforeConsumption()
+    {
+        var script = new ScriptedManagementClient(1);
+        var result = new ManagementCallResult<ManagementServiceFeaturePage>(RestResult<ManagementServiceFeaturePage>.Failed("client.timeout", "Unknown",
+            new RestResultContext(failureKind: RestFailureKind.Timeout)));
+        script.EnqueueResult(ScriptedManagementCallKind.ServiceFeatures, result);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => script.ListServiceFeaturesAsync(new(65)));
+        Assert.AreEqual(0, script.TotalCalls);
+        IManagementApiDiscoveryClient discovery = script;
+        Assert.AreSame(result, await discovery.ListServiceFeaturesAsync());
+        Assert.AreEqual(1, script.TotalCalls);
+        Assert.AreEqual(ScriptedManagementCallKind.ServiceFeatures, script.Calls.Single().Kind);
+    }
+
+    [TestMethod]
     public async Task ExplicitScriptsPreserveExactNativeFailureAndOriginalKeyWithBoundedSafeRecords()
     {
         var script = new ScriptedManagementClient(1);

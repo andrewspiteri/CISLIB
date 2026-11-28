@@ -16,13 +16,13 @@ test("configuration inspection omits defaults and schema values while retaining 
   assert.throws(() => projectDefinition({ kind: "common" }));
 });
 
-test("missing logical catalog remains unavailable while actual APIs stay secondary and absent hints remain unevaluated", () => {
+test("logical catalog remains independent while actual APIs stay secondary and absent hints remain unevaluated", () => {
   const value = projectCapabilities({ applicationId: "app", implementedApis: [
     { operationId: "read", version: 1, method: "GET", path: "/read", requiredCapabilities: ["read"] },
     { operationId: "write", version: 1, method: "PUT", path: "/write", requiredCapabilities: ["write"] }
   ], callerHints: [{ operationId: "read", allowed: false }], jobs: [{ displayName: "not-a-trusted-definition" }] });
-  assert.equal(value.catalog.state, "unsupported");
-  assert.match(value.catalog.message, /unavailable in this portal/u);
+  assert.equal(value.catalog.state, "independent");
+  assert.match(value.catalog.message, /read independently/u);
   assert.equal(value.serviceApis[0].callerHint, "denied");
   assert.equal(value.serviceApis[1].callerHint, "notEvaluated");
   assert.equal(value.serviceApis[1].method, "PUT");

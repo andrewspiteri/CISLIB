@@ -43,6 +43,18 @@ public sealed class ManagementCapabilityParticipation
     public bool Draining { get; }
     /// <summary>Gets the immutable build.</summary>
     public ManagementWorkerBuildReference? Build { get; }
+    /// <summary>Gets current registration presence separately from the reported availability.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Presence { get; init; }
+    /// <summary>Gets trusted descriptor agreement; it never establishes handler compatibility or permission.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefinitionState { get; init; }
+    /// <summary>Gets the explicitly reported descriptor digest, never one manufactured from the current catalog.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReportedDefinitionDigest { get; init; }
+    /// <summary>Gets inventory observation freshness independently of registration presence.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ObservationState { get; init; }
     /// <summary>Preserves future reported values without interpreting them as successful availability.</summary>
     [JsonIgnore]
     public ManagementKnownValue KnownAvailability => new(Availability, Availability is "available" or "unavailable" or "unknown");

@@ -112,8 +112,21 @@ Reporting is explicit and quiet, with separate adoption sequencing/freshness;
 signal it before dependency barriers and drain REST before awaiting Heartbeat.
 Retention shares the original bounded cleanup and logical quota while preserving
 assigned/pinned references and independent operation/Audit retention. Reuse
-current public/native fixtures; portal UI, schedulers, an Audit archive and
-external deployment qualification remain separate.
+current public/native fixtures. Portal hosting and explicit Scheduler selection
+remain separate from Configuration publication; an Audit archive and external
+deployment qualification remain separate work.
+
+For the optional Scheduler, use the [current client/worker guide](docs/modules/management/scheduler-client.md)
+and maintained CountryData recipe. Keep trusted definitions, observed versioned
+participation, current native grants and captured execution contracts distinct.
+Task editing, Configuration publication/adoption and run activation are separate
+decisions. Preserve original run/operation identity, captured settings, producer
+and resolver provenance through drain and recovery. A missing result or expired
+lease never proves rollback. Checkpoints are explicit application-owned committed
+boundaries with compatible contracts, not automatic instruction-level resume.
+Reuse the existing native provider/process/browser fixtures and bounded idle
+observations; do not restart accepted adoption tests or a full qualification
+campaign to update documentation or unchanged components.
 
 ## Explicit local transactions
 

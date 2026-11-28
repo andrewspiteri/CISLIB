@@ -1,4 +1,7 @@
 using CIS.Messaging;
+using CIS.Jobs;
+using CIS.Operations.Hosting;
+using System.Text.Json.Serialization;
 using CIS.Operations;
 using CIS.Management.Wire;
 
@@ -29,8 +32,14 @@ public static class ManagementSchedulerLimits
     public const int MaximumJsonDepth = 16;
     /// <summary>The maximum summary bytes in the selected finite first-release profile.</summary>
     public const int MaximumSummaryBytes = 16 * 1024;
-    /// <summary>The maximum attempts in the selected finite first-release profile.</summary>
+    /// <summary>The maximum business starts, independently of recovery and continuation admissions.</summary>
     public const int MaximumAttempts = 16;
+    /// <summary>The maximum ordinary execution and continuation admissions for one run.</summary>
+    public const int MaximumOrdinaryAttemptAdmissions = 64;
+    /// <summary>The separately reserved terminal-only recovery records for one run.</summary>
+    public const int MaximumTerminalReconciliationRecords = 1;
+    /// <summary>The complete finite attempt-record reservation, including terminal reconciliation.</summary>
+    public const int MaximumAttemptRecords = MaximumOrdinaryAttemptAdmissions + MaximumTerminalReconciliationRecords;
     /// <summary>The default page size in the selected finite first-release profile.</summary>
     public const int DefaultPageSize = 100;
     /// <summary>The maximum page size in the selected finite first-release profile.</summary>
@@ -62,13 +71,25 @@ public sealed record ManagementWorkerBuildReference
     }
 
     /// <summary>Gets the detached application version data.</summary>
-    public string ApplicationVersion { get; }
+    public string ApplicationVersion
+    {
+        get;
+    }
     /// <summary>Gets the detached build id data.</summary>
-    public string BuildId { get; }
+    public string BuildId
+    {
+        get;
+    }
     /// <summary>Gets the detached handler id data.</summary>
-    public string HandlerId { get; }
+    public string HandlerId
+    {
+        get;
+    }
     /// <summary>Gets the detached source revision data.</summary>
-    public string? SourceRevision { get; }
+    public string? SourceRevision
+    {
+        get;
+    }
 }
 
 /// <summary>Explicit semantic start/recovery support. Version ordering never implies compatibility.</summary>
@@ -93,15 +114,50 @@ public sealed record ManagementJobExecutionSupport
     }
 
     /// <summary>Gets the detached current contract data.</summary>
-    public MessageContract CurrentContract { get; }
+    public MessageContract CurrentContract
+    {
+        get;
+    }
     /// <summary>Gets the detached supported starts data.</summary>
-    public IReadOnlyList<MessageContract> SupportedStarts { get; }
+    public IReadOnlyList<MessageContract> SupportedStarts
+    {
+        get;
+    }
     /// <summary>Gets the detached supported recoveries data.</summary>
-    public IReadOnlyList<MessageContract> SupportedRecoveries { get; }
+    public IReadOnlyList<MessageContract> SupportedRecoveries
+    {
+        get;
+    }
     /// <summary>Gets the detached checkpoint contract data.</summary>
-    public MessageContract? CheckpointContract { get; }
+    public MessageContract? CheckpointContract
+    {
+        get;
+    }
     /// <summary>Gets the detached operation name data.</summary>
-    public string? OperationName { get; }
+    public string? OperationName
+    {
+        get;
+    }
+
+    /// <summary>Gets the exact typed original Operations result contract when explicitly supplied; omission grants no result-recovery compatibility.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MessageContract? OriginalResultContract { get; init; }
+
+    /// <summary>Captures passive Jobs compatibility and the actual registered Operations codec metadata without constructing a handler.</summary>
+    public static ManagementJobExecutionSupport FromJobExecutionContract(JobExecutionContract execution, OperationDefinition operation)
+    {
+        ArgumentNullException.ThrowIfNull(execution);
+        ArgumentNullException.ThrowIfNull(operation);
+        if (execution.OperationName is null || execution.OperationName != operation.Name)
+        {
+            throw new ArgumentException("The actual registered Operations definition must match the Jobs operation alias.", nameof(operation));
+        }
+        return new(execution.CurrentContract, execution.SupportedStarts, execution.SupportedRecoveries,
+            execution.CheckpointContract, execution.OperationName)
+        {
+            OriginalResultContract = new(operation.ResultContract.Identifier, operation.ResultContract.Version)
+        };
+    }
 }
 
 internal static class SchedulerValue

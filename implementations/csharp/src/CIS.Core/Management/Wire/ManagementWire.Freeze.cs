@@ -53,6 +53,7 @@ public static partial class ManagementWire
         {
             Modules = Array.AsReadOnly(value.Modules.Select(module => module with { Details = module.Details?.Clone() }).ToArray()),
             Categories = Copy(value.Categories),
+            Capabilities = ManagementCapabilityInventory.Capture(value.Capabilities),
             Jobs = Array.AsReadOnly(value.Jobs.Select(job => job with
             {
                 SupportedModes = Copy(job.SupportedModes),

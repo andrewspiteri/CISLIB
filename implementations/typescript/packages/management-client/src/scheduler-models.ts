@@ -13,6 +13,7 @@ export interface WorkerBuildReference {
 export interface JobExecutionSupport {
   readonly currentContract: MessageContract; readonly supportedStarts: readonly MessageContract[];
   readonly supportedRecoveries: readonly MessageContract[]; readonly checkpointContract?: MessageContract; readonly operationName?: string;
+  readonly originalResultContract?: MessageContract;
 }
 export interface CapabilityKey {
   readonly ownerApplication: string; readonly kind: string; readonly executionScope: string;
@@ -39,6 +40,7 @@ export interface CapabilityDefinition {
 export interface CapabilityParticipation {
   readonly key: CapabilityKey; readonly registrationId: string; readonly inventorySequence: string;
   readonly observedAtUtc: string; readonly receivedAtUtc: string; readonly availability: string; readonly draining?: boolean; readonly build?: WorkerBuildReference;
+  readonly presence?: string; readonly definitionState?: string; readonly reportedDefinitionDigest?: string; readonly observationState?: string;
 }
 export interface AdministrativeAction { readonly operationId: string; readonly supported: boolean; readonly allowed: boolean; readonly reasonCode?: string; }
 export interface ConfigurationActions { readonly resourceId: string; readonly actions: readonly AdministrativeAction[]; }
@@ -76,14 +78,22 @@ export interface SchedulerTaskDraft {
   readonly enabled?: boolean; readonly executionSettings?: SchedulerExecutionSettings;
 }
 export interface SchedulerTrigger {
+  /** Advisory current actions; mutation and recovery recheck native authority. */
+  readonly actions?: readonly AdministrativeAction[];
   readonly applicationId: string; readonly triggerId: string; readonly revision: string; readonly eTag: string;
   readonly definition: SchedulerTriggerDraft; readonly state: string; readonly configuredBy: SchedulerActor;
   readonly changedAtUtc: string; readonly calendar?: SchedulerCalendar; readonly waitingReason?: string;
 }
 export interface SchedulerTask {
+  /** Advisory current actions; mutation and recovery recheck native authority. */
+  readonly actions?: readonly AdministrativeAction[];
   readonly applicationId: string; readonly taskId: string; readonly desiredRevision: string; readonly activeRevision?: string;
   readonly eTag: string; readonly definition: SchedulerTaskDraft; readonly state: string; readonly configuredBy: SchedulerActor;
-  readonly changedAtUtc: string; readonly waitingReason?: string;
+  readonly changedAtUtc: string; readonly waitingReason?: string; readonly activeSnapshot?: SchedulerTaskSnapshot;
+}
+/** The immutable active revision; the Task's top-level definition and actor describe desired intent. */
+export interface SchedulerTaskSnapshot {
+  readonly revision: string; readonly definition: SchedulerTaskDraft; readonly configuredBy: SchedulerActor; readonly changedAtUtc: string;
 }
 export interface SchedulerTriggerCommand { readonly commandVersion: 1; readonly triggerId: string; readonly definition: SchedulerTriggerDraft; readonly reason: string; }
 export interface SchedulerTaskCommand {
@@ -106,6 +116,7 @@ export interface SchedulerTaskPreview {
   readonly impactFullyDisclosed: boolean; readonly nextOccurrencesUtc: readonly string[]; readonly activationState: string;
   readonly draftDigest?: string; readonly taskETag?: string; readonly triggerETag?: string;
   readonly preconditions?: readonly SchedulerSettingsSelection[]; readonly definition?: SchedulerTaskDraft;
+  readonly inheritedExecutionIdentity?: SchedulerExecutionIdentity;
 }
 export interface SchedulerEventCommand {
   readonly commandVersion: 1; readonly eventId: string; readonly occurredAtUtc: string; readonly contract: MessageContract;
@@ -124,36 +135,71 @@ export interface SchedulerRunCapsule {
   readonly executionIdentity: SchedulerExecutionIdentity; readonly configuredBy: SchedulerActor; readonly producer: SchedulerActor;
   readonly triggerSettings?: SchedulerCapturedSettings; readonly requestedBy?: SchedulerActor; readonly scheduledAtUtc?: string;
   readonly eventOccurredAtUtc?: string; readonly eventReceivedAtUtc?: string; readonly correlationId?: string; readonly causationId?: string;
+  readonly originalResultContract?: MessageContract;
+  readonly checkpointContract?: MessageContract;
 }
 export interface SchedulerRun {
+  /** Advisory current actions; mutation and recovery recheck native authority. */
+  readonly actions?: readonly AdministrativeAction[];
   readonly applicationId: string; readonly runId: string; readonly taskId: string; readonly taskRevision: string;
   readonly trigger: SchedulerTriggerReference; readonly eventId: string; readonly job: CapabilityKey; readonly resourceId: string;
   readonly state: string; readonly createdAtUtc: string; readonly attemptCount: string; readonly businessOutcome?: string;
   readonly completedAtUtc?: string; readonly waitingReason?: string; readonly cancellationRequested?: boolean;
   readonly scheduledAtUtc?: string; readonly nextAttemptAtUtc?: string; readonly correlationId?: string; readonly causationId?: string;
+  readonly workerWaitingReason?: string; readonly workerWaitingRegistrationId?: string; readonly workerWaitingReceivedAtUtc?: string;
 }
+/** Only this actual native registration's local observation, never fleet compatibility. */
+export interface SchedulerWaitingObservation { readonly commandVersion: 1; readonly reasonCode: "noCompatibleWorkerVersion" | "compatible"; }
 export interface SchedulerAttempt {
   readonly runId: string; readonly attemptId: string; readonly number: string; readonly role: string; readonly state: string;
+  readonly progress?: SchedulerProgress;
+  readonly callbackEntered?: boolean;
   readonly admittedAtUtc: string; readonly build: WorkerBuildReference; readonly executor: SchedulerExecutionIdentity;
   readonly registrationId: string; readonly effectivePolicy: string; readonly sequence: string; readonly enteredAtUtc?: string;
   readonly settledAtUtc?: string; readonly businessCompletion?: string; readonly callbackSettled?: boolean;
   readonly cleanupSucceeded?: boolean; readonly summaryJson?: string; readonly acquisitionId?: string; readonly durationMs?: string;
+  readonly businessOutcome?: string; readonly observedAtUtc?: string; readonly receivedAtUtc?: string; readonly reportedInstanceId?: string;
+  readonly admissionKind?: string;
+}
+/** A fresh worker report of a committed original result, after a new authorized native read. */
+export interface SchedulerReconciliationCommand {
+  readonly commandVersion: 1; readonly attemptId: string; readonly registrationId: string; readonly executionContract: MessageContract;
+  readonly build: WorkerBuildReference; readonly originalOperation: MessageOperationReference; readonly originalAttemptId: string;
+  readonly resultContract: MessageContract; readonly observedAtUtc: string; readonly businessOutcome: "succeeded" | "failed" | "cancelled";
+  readonly summaryJson?: string;
+}
+export interface SchedulerReconciliationResult { readonly runId: string; readonly disposition: string; readonly attempt?: SchedulerAttempt; }
+/** Original effect attribution is independent of the latest resolver and may be unavailable or redacted. */
+export interface SchedulerEffectProvenance {
+  readonly state: string; readonly attemptId?: string; readonly build?: WorkerBuildReference; readonly executor?: SchedulerExecutionIdentity;
 }
 export interface SchedulerProgress { readonly completed?: string; readonly total?: string; readonly message?: string; }
 export interface SchedulerAttemptReport {
   readonly commandVersion: 1; readonly sequence: string; readonly observedAtUtc: string; readonly phase: string;
+  readonly callbackEntered?: boolean;
   readonly businessOutcome?: string; readonly businessCompletion?: string; readonly callbackSettled?: boolean;
   readonly cleanupSucceeded?: boolean; readonly progress?: SchedulerProgress; readonly summaryJson?: string; readonly durationMs?: string;
 }
 export interface SchedulerAttemptCommand {
   readonly commandVersion: 1; readonly attemptId: string; readonly registrationId: string; readonly role: string;
   readonly executionContract: MessageContract; readonly build: WorkerBuildReference; readonly ownershipGeneration: string;
-  readonly acquisitionId?: string; readonly effectivePolicy?: string;
+  readonly acquisitionId?: string; readonly effectivePolicy?: string; readonly checkpoint?: SchedulerCheckpointReference;
+}
+/** An application-validated committed safe boundary; passive metadata never proves native authority or application SQL. */
+export interface SchedulerCheckpointReference {
+  readonly runId: string; readonly originalOperation: MessageOperationReference; readonly contract: MessageContract;
+  readonly originalAttemptId: string; readonly boundary: string; readonly sha256: string;
+}
+export interface SchedulerEventSubmission { readonly applicationId: string; readonly triggerId: string; readonly command: SchedulerEventCommand; }
+/** A small original committed business fact, with no physical callback or scope cleanup assertion. */
+export interface SchedulerOutcomeIntent {
+  readonly applicationId: string; readonly runId: string; readonly attemptId: string; readonly registrationId: string;
+  readonly executor: SchedulerExecutionIdentity; readonly entered: SchedulerAttemptReport; readonly report: SchedulerAttemptReport;
 }
 export interface SchedulerAttemptAdmission { readonly disposition: string; readonly reasonCode?: string; readonly attempt?: SchedulerAttempt; }
 export interface SchedulerRunDetail {
   readonly run: SchedulerRun; readonly attempts: readonly SchedulerAttempt[]; readonly capturedContentAccess: string;
-  readonly capsule?: SchedulerRunCapsule; readonly nextAttemptCursor?: string;
+  readonly capsule?: SchedulerRunCapsule; readonly nextAttemptCursor?: string; readonly originalEffectProvenance?: SchedulerEffectProvenance;
 }
 export interface SchedulerEvent {
   readonly applicationId: string; readonly triggerId: string; readonly eventId: string; readonly occurredAtUtc: string;
@@ -189,7 +235,7 @@ export const knownSchedulerCalendarForm = (value: string): KnownValue => knownVa
 export const knownSchedulerRunState = (value: string): KnownValue => knownValue(value, ["pending", "admitted", "running", "retryPending", "succeeded", "failed", "cancelled", "outcomeUnknown"]);
 export const knownSchedulerTaskState = (value: string): KnownValue => knownValue(value, ["disabled", "pending", "active", "retired"]);
 export const knownSchedulerTriggerState = (value: string): KnownValue => knownValue(value, ["disabled", "enabled", "retired", "pending"]);
-export const knownSchedulerAttemptRole = (value: string): KnownValue => knownValue(value, ["execution", "recovery"]);
+export const knownSchedulerAttemptRole = (value: string): KnownValue => knownValue(value, ["execution", "recovery", "continuation"]);
 export const knownSchedulerAttemptState = (value: string): KnownValue => knownValue(value, ["admitted", "running", "settled", "interrupted"]);
 export const knownSchedulerContentAccess = (value: string): KnownValue => knownValue(value, ["allowed", "redacted", "expired", "unavailable"]);
 export const knownSchedulerDecision = (value: string): KnownValue => knownValue(value, ["applied", "rejected"]);
@@ -198,3 +244,8 @@ export const knownSchedulerResultSource = (value: string): KnownValue => knownVa
 export const knownSchedulerCompletion = (value: string): KnownValue => knownValue(value, ["committed", "notCommitted", "unknown"]);
 export const knownSchedulerEventDisposition = (value: string): KnownValue => knownValue(value, ["accepted", "replayed"]);
 export const knownSchedulerAdmissionDisposition = (value: string): KnownValue => knownValue(value, ["admitted", "replayed", "deferred", "rejected"]);
+export const knownSchedulerAttemptAdmissionKind = (value: string): KnownValue => knownValue(value, ["execution", "terminalReconciliation"]);
+export const knownSchedulerEffectProvenanceState = (value: string): KnownValue => knownValue(value, ["established", "unknown", "redacted", "unavailable"]);
+export const knownSchedulerReconciliationDisposition = (value: string): KnownValue => knownValue(value, ["unchanged", "settled"]);
+/** Native admission profile; lossless response counters are not narrowed to this current policy. */
+export const schedulerAttemptLimits = Object.freeze({ maximumOrdinaryAttemptAdmissions: 64, maximumTerminalReconciliationRecords: 1, maximumAttemptRecords: 65 });

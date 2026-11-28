@@ -81,6 +81,8 @@ public static class ManagementSchedulerClientServiceCollectionExtensions
         AddPort<IManagementSchedulerClient>(services, selected.RestClientName);
         AddPort<IManagementTriggerEventPort>(services, selected.RestClientName);
         AddPort<IManagementSchedulerWorkerClient>(services, selected.RestClientName);
+        AddPort<IManagementSchedulerWorkerObservationClient>(services, selected.RestClientName);
+        AddPort<IManagementSchedulerReconciliationClient>(services, selected.RestClientName);
         AddPort<IManagementApplicationCatalogClient>(services, selected.RestClientName);
         AddPort<IManagementConfigurationAdministrationClient>(services, selected.RestClientName);
         return services;

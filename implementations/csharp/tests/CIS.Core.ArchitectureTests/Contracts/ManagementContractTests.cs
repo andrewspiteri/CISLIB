@@ -14,6 +14,8 @@ public sealed class ManagementContractTests
 
     private static readonly JsonDocument SchedulerSchema = Read("contracts/management/v1/scheduler.schema.json");
 
+    private static readonly JsonDocument SchedulerWire = Read("conformance/management/v1/scheduler-cases.json");
+
     private static readonly JsonDocument Wire = Read("conformance/management/v1/wire-cases.json");
 
     private static readonly JsonDocument OpenApi = Read("contracts/management/v1/openapi.json");
@@ -21,11 +23,43 @@ public sealed class ManagementContractTests
     private static readonly HashSet<string> SchemaNames = new(StringComparer.Ordinal)
     {
         "RegistrationRequest", "Observation", "InventorySnapshot", "MetadataCommand",
-        "Application", "MetadataResult", "Problem", "ControlConfirmation", "ServiceInfo", "EnvironmentEntry", "EnvironmentPage"
+        "Application", "MetadataResult", "Problem", "ControlConfirmation", "ServiceInfo", "EnvironmentEntry", "EnvironmentPage",
+        "Capabilities", "ServiceFeaturePage", "ApplicationApiCapabilityPage"
     };
 
     public static IEnumerable<object[]> WireCases => Wire.RootElement.GetProperty("cases").EnumerateArray()
         .Select(fixture => new object[] { fixture.GetProperty("id").GetString()! });
+
+    public static IEnumerable<object[]> SchedulerWireCases => SchedulerWire.RootElement.GetProperty("cases").EnumerateArray()
+        .Select(fixture => new object[] { fixture.GetProperty("id").GetString()! });
+
+    [TestMethod]
+    [DynamicData(nameof(SchedulerWireCases))]
+    public void SchedulerWireCasesCheckTheCanonicalSchemaUsingTheExistingEvaluator(string id)
+    {
+        JsonElement fixture = SchedulerWire.RootElement.GetProperty("cases").EnumerateArray()
+            .Single(item => item.GetProperty("id").GetString() == id);
+        var wrapper = new JsonObject
+        {
+            ["$ref"] = "#/$defs/" + fixture.GetProperty("schema").GetString(),
+            ["$defs"] = JsonNode.Parse(SchedulerSchema.RootElement.GetProperty("$defs").GetRawText())
+        };
+        RemoveRuntimeAnnotations(wrapper);
+        using JsonDocument selected = JsonDocument.Parse(wrapper.ToJsonString());
+        var validator = new FixtureSchemaValidator(selected.RootElement);
+        bool accepted;
+        try
+        {
+            using JsonDocument parsed = JsonDocument.Parse(fixture.GetProperty("json").GetString()!);
+            accepted = validator.Accepts(parsed.RootElement, fixture.GetProperty("direction").GetString() == "request");
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
+        {
+            accepted = false;
+        }
+
+        Assert.AreEqual(fixture.GetProperty("schemaValid").GetBoolean(), accepted, id);
+    }
 
     [TestMethod]
     [DynamicData(nameof(WireCases))]

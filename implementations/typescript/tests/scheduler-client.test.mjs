@@ -37,6 +37,92 @@ const state = { commandVersion: 1, intent: "disable", reason: "Operator review" 
 const manual = { commandVersion: 1, eventId, reason: "Operator requested occurrence" };
 const cancellation = { commandVersion: 1, intent: "cancel", reason: "Operator requested cancellation" };
 
+test("optional worker observations use declared responsibilities and waiting transport without administrative or attempt identities", async () => {
+  const openapi = JSON.parse(await readFile(new URL("../../../contracts/management/v1/openapi.json", import.meta.url), "utf8"));
+  const declared = operationId => Object.entries(openapi.paths).flatMap(([path, methods]) =>
+    Object.entries(methods).map(([method, operation]) => ({ path, method: method.toUpperCase(), operation })))
+    .find(row => row.operation.operationId === operationId);
+  const responsibilities = declared("getSchedulerResponsibilities");
+  const waiting = declared("reportSchedulerWaiting");
+  assert.equal(responsibilities.method, "GET");
+  assert.deepEqual(responsibilities.operation.parameters.filter(row => row.in === "query").map(row => row.name), ["pageSize", "cursor"]);
+  assert.equal(waiting.method, "PUT");
+  assert.equal(waiting.operation.requestBody.content["application/json"].schema.$ref, "./scheduler.schema.json#/$defs/SchedulerWaitingObservation");
+  const command = { commandVersion: 1, reasonCode: "noCompatibleWorkerVersion" };
+  const credentials = async () => ({ kind: "bearer", token: "actual-session-credential" });
+  const path = declaration => "https://example.test/prefix/management/v1" + declaration.path
+    .replace("{registrationId}", registrationId).replace("{runId}", runId);
+  for (const [declaration, invoke, expectedUrl, expectedBody, returned] of [
+    [responsibilities, client => client.getResponsibilities(registrationId, { pageSize: 2, cursor: "native-page-2" }, { credentials }),
+      path(responsibilities) + "?pageSize=2&cursor=native-page-2", undefined, { items: [run], nextCursor: "native-page-3" }],
+    [waiting, client => client.reportWaiting(registrationId, runId, command, { credentials }), path(waiting), command, run]
+  ]) {
+    let sends = 0, disposed = 0;
+    const client = new ManagementSchedulerClient({ baseUrl: "https://example.test/prefix", transport: { async send(request) {
+      sends++;
+      assert.equal(request.method, declaration.method);
+      assert.equal(request.url, expectedUrl);
+      assert.deepEqual(request.authentication, { kind: "bearer", token: "actual-session-credential" });
+      assert.deepEqual(request.body === undefined ? undefined : JSON.parse(new TextDecoder().decode(request.body)), expectedBody);
+      assert.ok(Object.keys(request.headers).every(name => !["idempotency-key", "if-match", "if-none-match"].includes(name.toLowerCase())));
+      return response(request, 200, returned, {}, async () => { disposed++; });
+    } } });
+    const result = await invoke(client);
+    assert.equal(result.kind, "http");
+    assert.deepEqual(result.value, returned);
+    assert.equal(result.operationKey, undefined);
+    assert.equal(sends, 1);
+    assert.equal(disposed, 1);
+  }
+  for (const [status, returned, expectedKind] of [[200, { ...run, runId: taskId }, "protocolFailure"], [503, problem(503), "http"]]) {
+    let sends = 0;
+    const client = new ManagementSchedulerClient({ baseUrl: "https://example.test/prefix", readRetries: 2, transport: { async send(request) {
+      sends++;
+      return response(request, status, returned, status === 503 ? { "content-type": "application/problem+json", "retry-after": "0" } : {});
+    } } });
+    const result = await client.reportWaiting(registrationId, runId, command);
+    assert.equal(result.kind, expectedKind);
+    assert.equal(result.operationKey, undefined);
+    assert.equal(sends, 1, "An optional diagnostic refusal cannot invent a replay, administrative key or attempt.");
+    if (status === 503) { assert.equal(result.status, 503); assert.equal(result.problem.code, "scheduler.unavailable"); }
+  }
+});
+
+test("report transport preserves retained entry progress cleanup and terminal facts with narrow response echoes", async () => {
+  for (const [phase, sequence, acceptedSequence, disposition, scenario, valid] of [
+    ["progress", "3", "2", "replayed", "valid", true], ["settled", "3", "99", "accepted", "valid", true],
+    ["settled", "3", "99", "replayed", "valid", true], ["entered", "3", "99", "accepted", "valid", false],
+    ["progress", "5", "20", "replayed", "valid", true], ["progress", "5", "20", "accepted", "valid", false],
+    ["progress", "5", "2", "accepted", "valid", false], ["settled", "3", "2", "accepted", "valid", false],
+    ["settled", "3", "99", "future", "valid", false], ["settled", "3", "99", "accepted", "stream", false],
+    ["settled", "3", "99", "accepted", "registration", false], ["entered", "2", "4", "accepted", "valid", true],
+    ["entered", "2", "20", "replayed", "valid", true], ["entered", "2", "1", "replayed", "valid", false],
+    ["entered", "2", "4", "future", "valid", false], ["entered", "2", "4", "accepted", "stream", false],
+    ["entered", "2", "4", "accepted", "submitted", false], ["settled", "4", "20", "accepted", "cleanup", true],
+    ["entered", "2", "4", "accepted", "entry-payload", false],
+    ["settled", "4", "20", "replayed", "cleanup", true], ["settled", "4", "3", "replayed", "cleanup", false],
+    ["settled", "5", "20", "accepted", "cleanup", false], ["settled", "4", "20", "accepted", "cleanup-unsettled", false],
+    ["interrupted", "2", "20", "replayed", "valid", false]
+  ]) {
+    let calls = 0, cleaned = 0;
+    const submitted = { commandVersion: 1, sequence, observedAtUtc: time, phase,
+      ...(scenario === "entry-payload" ? { businessOutcome: "succeeded" } : {}),
+      ...(phase === "progress" ? { progress: { completed: "1", total: "10" } } : {}),
+      ...(phase === "settled" ? { businessOutcome: "succeeded", businessCompletion: scenario.startsWith("cleanup") ? "unknown" : "committed",
+        callbackSettled: scenario !== "cleanup-unsettled", cleanupSucceeded: true } : {}) };
+    const body = { registrationId: scenario === "registration" ? "00000000-0000-0000-0000-000000000000" : registrationId,
+      stream: scenario === "stream" ? "inventory" : "scheduler-attempt", submittedSequence: scenario === "submitted" ? "99" : sequence, acceptedSequence,
+      disposition, receivedAtUtc: time };
+    const client = new ManagementSchedulerClient({ baseUrl: "https://example.test/", transport: { async send(request) {
+      calls++; assert.equal(request.method, "PUT"); return response(request, 200, body, {}, async () => { cleaned++; });
+    } } });
+    const result = await client.reportAttempt(app, runId, attempt.attemptId, submitted);
+    assert.equal(result.kind, valid ? "http" : "protocolFailure");
+    if (valid) { assert.equal(result.value.acceptedSequence, acceptedSequence); assert.equal(result.value.submittedSequence, sequence); }
+    assert.equal(calls, 1); assert.equal(cleaned, 1);
+  }
+});
+
 test("all scheduler routes retain exact source identities prefix and guarded creation update state and cancellation headers", async () => {
   const rows = [
     [c => c.listTriggers(app), "GET", base + "/triggers?pageSize=100", { items: [trigger] }],

@@ -26,26 +26,16 @@ Derived under `cislib:CIS-0030:outcome:1bd0878814134335b822d2827a100e02` by Code
 | WORK-151 | [Define passive trusted capability and scheduler execution contracts](agent-tasks/WORK-151.md) | Complete | WORK-020-BACKOFFICE |
 | WORK-152 | [Implement compatible CSharp TypeScript scheduler codecs clients and public substitutes](agent-tasks/WORK-152.md) | Complete | WORK-151 |
 | WORK-153 | [Implement native resource action eligibility and exact operator grant enforcement](agent-tasks/WORK-153.md) | Decomposed | WORK-151, WORK-152 |
-| WORK-159 | [Implement authoritative calendar evaluator and bounded replicated production](agent-tasks/WORK-159.md) | Draft | WORK-157, WORK-158 |
-| WORK-160 | [Implement durable run/attempt history, report reconciliation and protected retention](agent-tasks/WORK-160.md) | Draft | WORK-157, WORK-158 |
-| WORK-161 | [Integrate durable attempt entry captured settings and exact execution contracts](agent-tasks/WORK-161.md) | Draft | WORK-151, WORK-152, WORK-157, WORK-158, WORK-160 |
-| WORK-162 | [Integrate managed worker rescan immutable build provenance and drain compatibility](agent-tasks/WORK-162.md) | Draft | WORK-161, WORK-158, WORK-160 |
-| WORK-169 | [Integrate RM04 scheduler ingress, durable outcome delivery and original recovery](agent-tasks/WORK-169.md) | Draft | WORK-157, WORK-158, WORK-160, WORK-161, WORK-162 |
 | WORK-154 | [Implement bounded trusted cohort discovery and rollout grant choices](agent-tasks/WORK-154.md) | Complete | WORK-152, WORK-171 |
 | WORK-155 | [Implement bounded operator-bound original command receipts](agent-tasks/WORK-155.md) | Complete | WORK-152, WORK-171 |
 | WORK-156 | [Implement protected in-memory drafts and late-response session isolation](agent-tasks/WORK-156.md) | Complete | WORK-155, WORK-171 |
-| WORK-157 | [Implement qualified scheduler persistence, trusted catalog and coherent active revisions](agent-tasks/WORK-157.md) | Draft | WORK-151, WORK-152, WORK-171, WORK-154 |
-| WORK-158 | [Implement atomic event fanout, manual admission and protected receipts](agent-tasks/WORK-158.md) | Draft | WORK-157, WORK-172 |
 | WORK-163 | [Deliver human-first application capabilities and metadata editing with original recovery](agent-tasks/WORK-163.md) | Decomposed | WORK-151, WORK-152, WORK-171, WORK-155, WORK-156, WORK-157 |
 | WORK-164 | [Deliver finite Configuration authoring, exact immutable publication and release](agent-tasks/WORK-164.md) | Decomposed | WORK-171, WORK-154, WORK-155, WORK-156, WORK-163 |
 | WORK-171 | [Qualify existing Metadata and Configuration operator action grants](agent-tasks/WORK-171.md) | Complete | WORK-151, WORK-152 |
-| WORK-172 | [Qualify future Scheduler Task action and recovery grants](agent-tasks/WORK-172.md) | Draft | WORK-151, WORK-152, WORK-157 |
 | WORK-173 | [Deliver human-readable current inspection and truthful application-feature availability](agent-tasks/WORK-173.md) | Complete | WORK-151, WORK-152, WORK-171, WORK-155, WORK-156 |
 | WORK-174 | [Deliver application metadata review confirmation and original-key recovery](agent-tasks/WORK-174.md) | Complete | WORK-151, WORK-152, WORK-171, WORK-155, WORK-156, WORK-173 |
-| WORK-175 | [Deliver future trusted application feature catalog and versioned participation inspection](agent-tasks/WORK-175.md) | Draft | WORK-151, WORK-152, WORK-171, WORK-155, WORK-156, WORK-157, WORK-173 |
 | WORK-176 | [Deliver exact authorized Configuration binding editor context](agent-tasks/WORK-176.md) | Complete | WORK-151, WORK-152, WORK-171, WORK-154 |
 | WORK-177 | [Deliver finite Configuration authoring, exact immutable publication and release](agent-tasks/WORK-177.md) | Decomposed | WORK-171, WORK-154, WORK-155, WORK-156, WORK-173, WORK-176 |
-| WORK-166 | [Deliver scoped event/run/attempt history and worker-provenance details](agent-tasks/WORK-166.md) | Draft | WORK-160, WORK-161, WORK-162, WORK-173, WORK-175, WORK-172, WORK-156 |
 | WORK-178 | [Deliver bounded unpublished Configuration candidate preview](agent-tasks/WORK-178.md) | Complete | WORK-151, WORK-152, WORK-171, WORK-154, WORK-176 |
 | WORK-179 | [Deliver finite Configuration authoring, exact immutable publication and release](agent-tasks/WORK-179.md) | Complete | WORK-171, WORK-154, WORK-155, WORK-156, WORK-173, WORK-176, WORK-174, WORK-178 |
 | WORK-167 | [Deliver whole-map assignment canary promotion and rollback journeys](agent-tasks/WORK-167.md) | Cancelled | WORK-171, WORK-154, WORK-155, WORK-156, WORK-179 |
@@ -66,8 +56,6 @@ Derived under `cislib:CIS-0030:outcome:1bd0878814134335b822d2827a100e02` by Code
 | WORK-194 | [Reconcile Configuration obligations and close completed CIS records](agent-tasks/WORK-194.md) | Complete | WORK-192, WORK-193 |
 | WORK-193 | [Complete Configuration browser state and Instance status boundaries](agent-tasks/WORK-193.md) | Complete | WORK-189, WORK-180 |
 | WORK-195 | [Apply the approved bounded Node runtime correction](agent-tasks/WORK-195.md) | Complete |  |
-| WORK-165 | [Deliver real whole-ScheduledTask editing, preview and operational commands](agent-tasks/WORK-165.md) | Draft | WORK-157, WORK-158, WORK-159, WORK-161, WORK-162, WORK-179, WORK-190, WORK-168, WORK-172, WORK-155, WORK-156 |
-| WORK-170 | [Complete maintained scheduler consumer composition and portable portal delivery](agent-tasks/WORK-170.md) | Draft | WORK-169, WORK-173, WORK-175, WORK-174, WORK-179, WORK-165, WORK-166, WORK-190, WORK-168, WORK-162 |
 | WORK-196 | [Bound Configuration row action reader lifetime](agent-tasks/WORK-196.md) | Complete |  |
 | WORK-197 | [Invalidate protected Configuration across tabs and session changes](agent-tasks/WORK-197.md) | Complete |  |
 | WORK-198 | [Refresh open Configuration editor context without losing drafts](agent-tasks/WORK-198.md) | Complete |  |
@@ -76,3 +64,17 @@ Derived under `cislib:CIS-0030:outcome:1bd0878814134335b822d2827a100e02` by Code
 | WORK-201 | [Suspend native Deploy modality during session verification](agent-tasks/WORK-201.md) | Complete |  |
 | WORK-202 | [Retire exact pooled Management broker topology after native drain](agent-tasks/WORK-202.md) | Complete |  |
 | WORK-203 | [Align legacy service and browser checks with approved Configuration versions](agent-tasks/WORK-203.md) | Complete |  |
+| WORK-162 | [Integrate managed worker rescan immutable build provenance and drain compatibility](agent-tasks/WORK-162.md) | Complete | WORK-161, WORK-158, WORK-160 |
+| WORK-169 | [Integrate RM04 scheduler ingress, durable outcome delivery and original recovery](agent-tasks/WORK-169.md) | Complete | WORK-157, WORK-158, WORK-160, WORK-161, WORK-162 |
+| WORK-175 | [Deliver future trusted application feature catalog and versioned participation inspection](agent-tasks/WORK-175.md) | Complete | WORK-151, WORK-152, WORK-171, WORK-155, WORK-156, WORK-157, WORK-173 |
+| WORK-157 | [Implement qualified scheduler persistence, trusted catalog and coherent active revisions](agent-tasks/WORK-157.md) | Complete | WORK-151, WORK-152, WORK-171, WORK-154, WORK-204 |
+| WORK-165 | [Deliver real whole-ScheduledTask editing, preview and operational commands](agent-tasks/WORK-165.md) | Complete | WORK-157, WORK-158, WORK-159, WORK-161, WORK-162, WORK-179, WORK-190, WORK-168, WORK-172, WORK-155, WORK-156 |
+| WORK-166 | [Deliver scoped event/run/attempt history and worker-provenance details](agent-tasks/WORK-166.md) | Complete | WORK-160, WORK-161, WORK-162, WORK-173, WORK-175, WORK-172, WORK-156 |
+| WORK-170 | [Complete maintained scheduler consumer composition and portable portal delivery](agent-tasks/WORK-170.md) | Complete | WORK-169, WORK-173, WORK-175, WORK-174, WORK-179, WORK-165, WORK-166, WORK-190, WORK-168, WORK-162 |
+| WORK-159 | [Implement authoritative calendar evaluator and bounded replicated production](agent-tasks/WORK-159.md) | Complete | WORK-157, WORK-158 |
+| WORK-161 | [Integrate durable attempt entry captured settings and exact execution contracts](agent-tasks/WORK-161.md) | Complete | WORK-151, WORK-152, WORK-157, WORK-158, WORK-160 |
+| WORK-204 | [Reconcile RM10 v1.1 portable contracts and bounded compatible discovery](agent-tasks/WORK-204.md) | Complete | WORK-151, WORK-152 |
+| WORK-160 | [Implement durable run/attempt history, report reconciliation and protected retention](agent-tasks/WORK-160.md) | Complete | WORK-157, WORK-158 |
+| WORK-158 | [Implement atomic event fanout, manual admission and protected receipts](agent-tasks/WORK-158.md) | Complete | WORK-157 |
+| WORK-172 | [Qualify Scheduler Task action and recovery grants](agent-tasks/WORK-172.md) | Complete | WORK-151, WORK-152, WORK-157, WORK-158, WORK-160 |
+| WORK-205 | [Integrate completed Scheduler delivery with current main](agent-tasks/WORK-205.md) | Complete | WORK-170 |

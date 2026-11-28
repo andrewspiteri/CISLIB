@@ -403,7 +403,7 @@ public sealed partial class ManagementRegistration : IStartable, IHeartbeatSubsc
             try
             {
                 encoded = ManagementWire.EncodeRequest(new ManagementInventorySnapshot("1", FingerprintTime,
-                    content.Modules, content.Categories, content.Jobs), options.WireLimits);
+                    content.Modules, content.Categories, content.Jobs) { Capabilities = content.Capabilities }, options.WireLimits);
             }
             catch (ArgumentException error)
             {

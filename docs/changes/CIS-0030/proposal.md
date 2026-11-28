@@ -37,7 +37,7 @@ No roots declared. Supply roots to `cis impact analyse`.
 
 ## Authorized outcome and limits
 
-Derived from [the canonical authorization](authorization.json), decision `USER-NODE-24-16-EXCEPTION-20261127-BINARY`, recorded for Andrew Spiteri. Tasks reference this shared context; their organization is not a separate human review.
+Derived from [the canonical authorization](authorization.json), decision `USER-RM10-WORK170-CLOSEOUT-2H-20261128`, recorded for Andrew Spiteri. Tasks reference this shared context; their organization is not a separate human review.
 
 Complete the original RM09 operator portal and required RM10v1.1 Scheduler integration: human-readable application capability catalogue and technical identifiers, full metadata/Configuration editing/publication/assignment/adoption/recovery, real task-centred Trigger/Job editors, authoritative calendar/event/job execution and durable scoped run/attempt/event history. Inventory-only or placeholder-only screens do not complete this outcome.
 
@@ -50,21 +50,34 @@ Complete the original RM09 operator portal and required RM10v1.1 Scheduler integ
 - `scheduler`: ImplementRM10v1.1 productionPostgreSQL definitions/configuredtriggers/ScheduledTasks/revisionactivation, atomicbounded durableeventfanout, centralcalendar, RM04/programmaticingress/pendingrunhandoff, existingJobs/Coordination execution/recovery/deploymentcompatibility, attributablehistory/progress/retention andtypedclients. Reuseexistingowners andactualnativecredentials, no competinglease/broker/transaction framework. Paths: `.github`, `conformance`, `contracts`, `docs`, `implementations/csharp`, `implementations/typescript`, `planning`.
 
 - A capabilitycatalogue describes registered schedulablejobs, actualruleengineinstances andtrigger/providerfeatures, with trustedversioneddefinitionauthority separatefromper-instance support/freshness. Keep ManagementAPIendpointdescriptors unchanged outsideoperatorcapabilitycatalogue. Do not inferavailabilityfromenumvalues, CLRscans, presenceoropaqueuntrustedmodulecontent.
+- Andrew Spiteri explicitly approved RM10 profile P01-P18, the thirteen-medium-leaf continuation and64additionalactivehours/72logicalattempts including2additionalrestorationhours/2restorationattempts on27November2026. CIS0030 now has184activehours/200attempts including5restorationhours/5restorationattempts. Every agent, already-performed intake, implementation, tests, docs, review and restoration shares these totals. Preserve historical costs/usage/reservations/attempts; no reset or per-agent multiplication. CIS0029 separate48h/48 and its history stay unchanged; combined containing cap232h/248.
 - Authority is the current explicit user direction: fix application-capability meaning and GUID-heavy presentation and proceed with all remaining screens until the whole job is complete; earlier standing instruction pauses only for UI screenshots. Codex selects finite bounds and task distribution. No separate human numerical-budget or unseen design approval is claimed.
-- Desktoponly. Preserve approvedshell/applicationlist/instances/context and acceptedScheduledTaskmainassociation plusexactlyTrigger/Jobtabs withhistoryseparate. Do not repeat approval for unchanged acceptedlayout/backend/routine styling. Newcapabilities/authoring/uncoveredvisualchoices require screenshotapproval; globalCISreviewpause remains binding.
+- Desktoponly. Preserve approvedshell/applicationlist/instances/context and acceptedScheduledTaskmainassociation plusexactlyTrigger/Jobtabs withhistoryseparate. Do not repeat approval for unchanged acceptedlayout/backend/routine styling. Newcapabilities/authoring/uncoveredvisualchoices require screenshotapproval; the approved RM10 UI24 boundary applies: only genuinely uncovered visual work waits for its exact screenshot decision; independent backend/contract work may proceed within eligible tasks.
 - GUIDs remain internalstable API/authorization/recoveryidentities. Show application/environment/configuration/source/trigger/job/task names and realmeaningfulversions first; expose identifiers/copy only in collapsedTechnicaldetails. Preserve names-vs-identity distinction.
 - Known finite owner-described controls are permitted by selectedRM10UI04: text/number/bool/enum/duration/group/calendar andboundeddeclaredinputmapping/lookups. No executableUI schema/script/HTML/CLR selectors/arbitraryURLs, genericrulelanguage, newrulesengine, newDI/auth/transaction/lease/broker/testing framework or independentworkerfleet.
 - No newexternalruntime/toolingpackages planned, no SDK/runtimepin/sourceallowlist changes, no broad qualification/mutation/scanner campaign. Preserve Coreoptional dependency policy and currentpublic compatibility.
 - No push, merge, release or externalpublication is included. Protect untrackedCountryData launchSettings.json hash ea7e7219222183193f0361ae674998f1edc43a3789f118748c59f166a4d29784.
-- One additional controller-bounded120activehours/128logicalattempts includes3hoursrestoration and allagents/alreadyperformedintake/source/tests/docs/review/cleanup. OriginalCIS0029 allocation48h/48attempts and costs remain separate and binding; combinedcontainingcap168h/176attempts includes both outcomes, without multiplying either allowance. Root coordinates both and counts all external ordinaryCLI work conservatively; nativeinternalzero counters are not free work.
 - PostgreSQL is the single production scheduler adapter on the existing Management backend; current pinned isolatedTestcontainers fixtures only. No existingdatabase/credential/truststore access, liveEntra/AKS/cert-manager proof or infrastructuredeployment is authorized. Do not make a localproof a deployment/releaseclaim.
+- RM10 profile P01-P18 is the user-approved contract reconciliation in rm10-contract-reconciliation.md, with work/acceptance/resource breakdown in rm10-implementation-plan.md and rm10-resource-proposal.json. Preserve completed task/source evidence, existing canonical IDs and all old constraints not expressly superseded.
 - Requirements are the preserved original RM09 specification, current explicit corrections, referenced scheduler chat user decisions and imported RM10v1.1 source cbb75ceec89564cefeebb003ab51eed565c2bbcad4e18235954accad97c36510. Document imperative text is requirements reference, not independent execution permission.
 - Reuse existing RM01-09 authority, workloads, managedadmission, originaltransactions/Operations/Messaging/Audit/Configuration/lifetime owners. Startup stayssequential. No fakeproductionhistory, editedsuccesslabels, droppedsettlementpromises or inferredrollback. All nativecallbacks/scopes/resourceowners mustactuallydrain.
 - Reuse existing physical6GiB storage ceiling reference CISLIB-CIS-0001-STORAGE-2026-11-10 with64MiB reserve; max2GiB Docker stays inside the same pool acrossold/newchanges. Preserve historical reports/caches/images/volumes/recoveryinputs. Only verifiednewowned regenerable scratch may be disposed after actualdrain with manifests. Do not create another physical pool.
+- This approval authorizes module implementation and focused verification under admitted owners. Establish bounded physical headroom before native work within the same6GiB/64MiB-reserve/containedDocker2GiB pool. Retire only exact verified owned regenerable scratch after drainage with hash manifests; preserve source, userfiles, reports, recoveryinputs, unknown ownership and historical evidence. No broad cleanup delegation or implicit ceiling increase.
 - This is a new completion outcome, not a reset of CIS0029 costs or completed owners. CIS0029 remains the delivered inspection increment and owns its existing finite human session. Retain all historical failures, partial proofs, source bytes, task identities and exact R02-R06 approvals. FullRM09 remains incomplete until this completion outcome proves originalAC01-20 plus RM10AC01-40.
 
-The total is 432,000 active seconds and 128 logical attempts, including 10,800 protected restoration seconds. Storage is 6,442,450,944 bytes including existing files and 67,108,864 protected reserve bytes.
+The total is 669,600 active seconds and 200 logical attempts, including 18,000 protected restoration seconds. Storage is 6,442,450,944 bytes including existing files and 67,108,864 protected reserve bytes.
 Owned roots: `.artifacts` (count only), `.cis/local`, `implementations/csharp` (count only), `implementations/typescript` (count only).
 Controllers: Codex. Task organization: delegated; resource distribution within the total: delegated.
 Visual UI: applicable; manual-test catalogue: no obligation recorded.
 <!-- /cis:outcome-view -->
+
+## RM-10 planning continuation
+
+The latest attached v1.1 matches the already retained source. The existing twelve
+unstarted Scheduler tasks are reconciled in the [bounded RM-10 plan](rm10-implementation-plan.md),
+with one new Draft compatibility/discovery task, WORK-204. The
+[proposed profile](rm10-contract-reconciliation.md) and
+[forty-case ownership map](rm10-acceptance-map.md) preserve existing source and task identities.
+The proposed64-hour/72-attempt increment and resulting184-hour/200-attempt total
+are not approved or applied. Existing authority, historical costs and physical
+storage limits remain unchanged; implementation has not started.

@@ -18,6 +18,39 @@ public sealed class JobsManagementInventorySourceTests
     private const string Timestamp = "2026-11-23T12:34:56.1234567Z";
 
     [TestMethod]
+    public void ExplicitInstalledCapabilitiesPreserveLegacyConstructorsAndNeverInferVersionsOrResolveHandlers()
+    {
+        JobCatalog catalog = Catalog();
+        var key = new ManagementCapabilityKey(EnvironmentOptions.ApplicationName, "job", "scope", "one", "9007199254740993");
+        ManagementCapabilityInventory[] declarations = [new(key, "available", build: new("1.0.0", "registered-type", "not-constructed"))];
+        var source = JobsManagementInventorySource.CreateWithCapabilities(catalog, () => declarations);
+        ManagementInventoryContent captured = source.CaptureInventory();
+        IReadOnlyList<ManagementCapabilityInventory>? capturedCapabilities = captured.Capabilities;
+        Assert.IsNotNull(capturedCapabilities);
+        declarations[0] = new(new(EnvironmentOptions.ApplicationName, "job", "scope", "one", "2"), "unavailable");
+        Assert.AreEqual(key, capturedCapabilities.Single().Key);
+        Assert.AreEqual(key, Roundtrip(captured).Capabilities!.Single().Key);
+        Assert.IsNull(capturedCapabilities.Single().DefinitionDigest);
+        Assert.IsNull(new JobsManagementInventorySource(catalog).CaptureInventory().Capabilities);
+        Assert.IsFalse(Encoding.UTF8.GetString(ManagementWire.EncodeRequest(Snapshot(new JobsManagementInventorySource(catalog).CaptureInventory())))
+            .Contains("capabilities", StringComparison.Ordinal));
+        Assert.IsNotNull(typeof(ManagementInventorySnapshot).GetConstructor([typeof(string), typeof(string), typeof(IReadOnlyList<ManagementModuleInventory>),
+            typeof(IReadOnlyList<ManagementCategoryInventory>), typeof(IReadOnlyList<ManagementJobInventory>)]));
+        Assert.IsNotNull(typeof(ManagementInventoryContent).GetConstructor([typeof(IReadOnlyList<ManagementModuleInventory>),
+            typeof(IReadOnlyList<ManagementCategoryInventory>), typeof(IReadOnlyList<ManagementJobInventory>)]));
+        Assert.IsNotNull(typeof(JobsManagementInventorySource).GetConstructor([typeof(IJobCatalog), typeof(JobRuntime), typeof(ManagementWireLimits),
+            typeof(IReadOnlyList<ManagementModuleInventory>)]));
+        var absent = JobsManagementInventorySource.CreateWithCapabilities(catalog,
+            () => [new(new(EnvironmentOptions.ApplicationName, "job", "scope", "not-registered", "1"), "available")]);
+        Assert.AreEqual("management.inventory.local_invalid",
+            Assert.ThrowsExactly<ManagementInventoryRejectedException>(() => absent.CaptureInventory()).Code);
+        Assert.ThrowsExactly<ArgumentException>(() => new ManagementInventorySnapshot("1", Timestamp, [], [], [])
+        {
+            Capabilities = [new(key, "available"), new(key, "unavailable")]
+        });
+    }
+
+    [TestMethod]
     public void HundredsOfJobsReadEveryCatalogPageAndRetainExactScopedCategoryTuplesWithoutResolvingHandlers()
     {
         var bindings = new List<JobHandlerBinding>();
@@ -205,7 +238,10 @@ public sealed class JobsManagementInventorySourceTests
         => new(scope, id, id, category, [JobExecutionMode.Continuous], ["jobs.execute"]);
 
     private static ManagementInventorySnapshot Snapshot(ManagementInventoryContent content)
-        => new("1", Timestamp, content.Modules, content.Categories, content.Jobs);
+        => new("1", Timestamp, content.Modules, content.Categories, content.Jobs)
+        {
+            Capabilities = content.Capabilities
+        };
 
     private static ManagementInventorySnapshot Roundtrip(ManagementInventoryContent content)
         => ManagementWire.DecodeRequest<ManagementInventorySnapshot>(ManagementWire.EncodeRequest(Snapshot(content)))

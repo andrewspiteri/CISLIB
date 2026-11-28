@@ -16,6 +16,16 @@ does not apply that file. The [configuration service recipe](../../../../docs/mo
 describes the manifest, source discovery, native capabilities and original-key
 publication/recovery without exposing defaults through metadata-only grants.
 
+Scheduler selection is separate: supply the absolute trusted
+`Scheduler.ManifestFile` and a positive finite `Scheduler.QuotaBytes`. The closed
+manifest contains exact capability definitions and inherited native workload
+bindings; reported participation or a browser-supplied identity cannot replace
+them. Omitting the manifest leaves Scheduler unselected. A manifest containing
+the built-in calendar also requires a compiled native host
+`CalendarAuthentication` supplier; JSON cannot construct that authentication.
+Missing native calendar authentication prevents readiness. See the
+[Scheduler consumer/operator guide](../../../../docs/modules/management/scheduler-client.md).
+
 The service uses one native provider and sequential Startup. Registration and
 constructors perform no database, broker or credential I/O. Server certificate
 preparation and read-only schema checks finish before readiness and listeners.
@@ -44,6 +54,14 @@ only checks the supported installed versions; missing or unsupported schemas
 prevent readiness. Do not give ordinary service credentials schema-changing
 permissions. Foundation installation scripts are versioned deployment scripts,
 not an automatic startup migration loop.
+
+The current Management schema version is **15**. Explicit migration preserves
+existing authority, original Operations results and outgoing Messaging intent;
+Scheduler selection does not run DDL. Back up the database and review migrations
+and runtime grants before upgrading. Keep old workers' captured contracts and
+original results available during drain/recovery; replacing a binary does not
+authorize a new run or reset an attempt budget. A database downgrade is not an
+automatic rollback procedure.
 
 The application-owned Npgsql data source permits four pooled connections per
 replica. It stays alive through real native transaction and host drain. Existing

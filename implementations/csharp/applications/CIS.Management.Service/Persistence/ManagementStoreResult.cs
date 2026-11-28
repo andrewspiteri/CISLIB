@@ -26,6 +26,26 @@ public sealed record ManagementCleanupResult(int RemovedRegistrations, long Rele
     {
         get; init;
     }
+    public int RemovedSchedulerAttempts
+    {
+        get; init;
+    }
+    public int RemovedSchedulerCapsules
+    {
+        get; init;
+    }
+    public int RemovedSchedulerAggregates
+    {
+        get; init;
+    }
+    public int CompactedSchedulerEvents
+    {
+        get; init;
+    }
+    public long ReleasedSchedulerBytes
+    {
+        get; init;
+    }
 }
 
 /// <summary>Safe explicit deployment/schema readiness failure.</summary>

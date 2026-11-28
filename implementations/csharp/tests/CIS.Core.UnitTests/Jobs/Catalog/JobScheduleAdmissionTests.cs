@@ -50,6 +50,15 @@ public sealed class JobScheduleAdmissionTests
         Assert.ThrowsExactly<InvalidOperationException>(() => catalog.ValidateActivation(external));
         catalog.ValidateActivation(external, new Source());
 
+        var noncalendar = new JobConfigurationSnapshot(3, enabled: true, jobs:
+            [new("customer-service", "customer.dormancy", new(JobExecutionMode.Scheduled), enabled: true)]);
+        catalog.ValidateActivation(noncalendar, new Source());
+        var missingRecurringDescriptor = new JobConfigurationSnapshot(4, enabled: true, jobs:
+            [new("customer-service", "customer.dormancy", new(JobExecutionMode.Scheduled,
+                scheduledActivation: JobScheduledActivation.AutomaticRecurrence), enabled: true)]);
+        Assert.ThrowsExactly<InvalidOperationException>(() => catalog.ValidateActivation(missingRecurringDescriptor,
+            new Source(), new Evaluator(true)));
+
         var invalidZone = new JobConfigurationSnapshot(2, enabled: true, jobs:
             [new("customer-service", "customer.dormancy", new(JobExecutionMode.Scheduled,
                 schedule: JobScheduleDescriptor.Daily(new(2, 0), "NotAnActual/TimeZone", JobMissedRunPolicy.Skip)), enabled: true)]);

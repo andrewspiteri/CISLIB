@@ -286,8 +286,16 @@ public sealed class ManagementBackendTests
         using HttpResponseMessage applied = await Replace(actor, fixture.ApplicationA, "before-upgrade", before.MetadataETag, "Before upgrade");
         ManagementMetadataResult original = await Decode<ManagementMetadataResult>(applied);
         await fixture.StopReplicasAsync();
-        await Sql(fixture, $"""
-            {ManagementDatabaseFixture.DropRuleEngineTables(name => Table(fixture, name))}
+        await Sql(fixture, ManagementSchedulerMigrationTests.RemoveLaterDependenciesForLegacyLayoutSql(fixture.Options.Persistence.Schema) + $"""
+            DROP TABLE {Table(fixture, "scheduler_registration_reference")};
+            DROP TABLE {Table(fixture, "scheduler_run_capsule")};
+            DROP TABLE {Table(fixture, "scheduler_settings_reference")};
+            DROP TABLE {Table(fixture, "scheduler_task_revision")};
+            DROP TABLE {Table(fixture, "scheduler_task")};
+            DROP TABLE {Table(fixture, "scheduler_trigger_revision")};
+            DROP TABLE {Table(fixture, "scheduler_trigger")};
+            DROP TABLE {Table(fixture, "scheduler_definition")};
+            DROP TABLE {Table(fixture, "scheduler_catalog")};
             DROP TABLE {Table(fixture, "configuration_adoption")};
             DROP TABLE {Table(fixture, "configuration_session")};
             DROP TABLE {Table(fixture, "configuration_cohort")};

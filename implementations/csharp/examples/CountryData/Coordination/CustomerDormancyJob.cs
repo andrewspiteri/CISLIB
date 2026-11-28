@@ -17,7 +17,7 @@ public interface ICustomerDormancyWork
 }
 
 /// <summary>Preserves the scheduler's original RM-03 identity and actual RM-02 completion through ownership changes.</summary>
-public sealed class CustomerDormancyJob(ILocalTransactionFactory transactions, IDurableOperationService operations,
+public sealed partial class CustomerDormancyJob(ILocalTransactionFactory transactions, IDurableOperationService operations,
     ICoordinationGuard guard, ICustomerDormancyWork work) : IScheduledJobHandler<CustomerDormancyInput>
 {
     public async Task<ScheduledJobResult> ExecuteAsync(JobExecutionContext context, CustomerDormancyInput input,
@@ -31,6 +31,11 @@ public sealed class CustomerDormancyJob(ILocalTransactionFactory transactions, I
             || run.Operation.OperationName != CountryMaintenanceJobs.CustomerJob || input.PartitionId != context.ResourceId)
         {
             return new(ScheduledJobOutcome.Unsupported, "customer.dormancy_target_mismatch");
+        }
+
+        if (run.AttemptEntry is CIS.Management.ManagementSchedulerJobAttemptEntry selected)
+        {
+            return await ExecuteSelectedAsync(context, input, selected, cancellationToken);
         }
 
         MessageOperationReference original = run.Operation;

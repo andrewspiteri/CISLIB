@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CIS.CommonTesting;
 using CIS.Management;
 using CIS.Management.Hosting;
@@ -22,6 +23,126 @@ public sealed class ManagementSchedulerClientTests
     private const string TaskId = "33333333-3333-3333-3333-333333333333";
     private const string EventId = "44444444-4444-4444-4444-444444444444";
     private const string RunId = "55555555-5555-5555-5555-555555555555";
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task OptionalWorkerObservationUsesActualNativeTransportWithoutAdministrativeKeysOrNewAttemptIdentity(bool waiting)
+    {
+        int calls = 0;
+        ManagementSchedulerRun run = ResponseValue<ManagementSchedulerRun>("scheduler-run-attempt-counter-is-lossless");
+        await using RestHttpLocalServer server = await RestHttpLocalServer.StartAsync(async context =>
+        {
+            calls++;
+            Assert.AreEqual(waiting ? "PUT" : "GET", context.Request.Method);
+            Assert.IsFalse(context.Request.Headers.ContainsKey("Idempotency-Key"));
+            if (waiting)
+            {
+                Assert.IsTrue(context.Request.Path.Value!.EndsWith("/runs/" + run.RunId + "/waiting", StringComparison.Ordinal));
+                using var body = new MemoryStream();
+                await context.Request.Body.CopyToAsync(body, context.RequestAborted);
+                ManagementSchedulerWaitingObservation command = ManagementSchedulerWire.DecodeRequest<ManagementSchedulerWaitingObservation>(body.ToArray())!;
+                Assert.AreEqual("noCompatibleWorkerVersion", command.ReasonCode);
+            }
+            else
+            {
+                Assert.IsTrue(context.Request.Path.Value!.EndsWith("/responsibilities", StringComparison.Ordinal));
+            }
+            context.Response.ContentType = "application/json";
+            await context.Response.Body.WriteAsync(waiting ? ManagementSchedulerWire.EncodeResponse(run)
+                : ManagementSchedulerWire.EncodeResponse(new ManagementPage<ManagementSchedulerRun>([run])), context.RequestAborted);
+        });
+        ManagementSchedulerClientOptions options = OptionsFor();
+        RestClientOptions native = NativeFor(options);
+        native.AllowedOrigins.Add(new Uri(server.Address).GetLeftPart(UriPartial.Authority));
+        native.Handlers.Add(new LocalTransport(server.Address));
+        await using var rest = new HttpRestClient(native);
+        IManagementSchedulerWorkerObservationClient client = new ManagementSchedulerClient(rest, options);
+        if (waiting)
+        {
+            var response = await client.ReportWaitingAsync(Registration, run.RunId, new(1, "noCompatibleWorkerVersion"));
+            Assert.IsTrue(response.Exchange.Success, response.Exchange.ErrorMessage);
+            Assert.AreEqual(run.RunId, response.Exchange.Value!.RunId);
+        }
+        else
+        {
+            var response = await client.GetResponsibilitiesAsync(Registration);
+            Assert.IsTrue(response.Exchange.Success, response.Exchange.ErrorMessage);
+            Assert.AreEqual(run.RunId, response.Exchange.Value!.Items.Single().RunId);
+        }
+        Assert.AreEqual(1, calls);
+    }
+
+    [TestMethod]
+    [DataRow("progress", "3", "2", "replayed", "valid", true)]
+    [DataRow("settled", "3", "99", "accepted", "valid", true)]
+    [DataRow("settled", "3", "99", "replayed", "valid", true)]
+    [DataRow("entered", "3", "99", "accepted", "valid", false)]
+    [DataRow("progress", "5", "20", "replayed", "valid", true)]
+    [DataRow("progress", "5", "20", "accepted", "valid", false)]
+    [DataRow("progress", "5", "2", "accepted", "valid", false)]
+    [DataRow("settled", "3", "2", "accepted", "valid", false)]
+    [DataRow("settled", "3", "99", "future", "valid", false)]
+    [DataRow("settled", "3", "99", "accepted", "stream", false)]
+    [DataRow("settled", "3", "99", "accepted", "registration", false)]
+    [DataRow("entered", "2", "4", "accepted", "valid", true)]
+    [DataRow("entered", "2", "20", "replayed", "valid", true)]
+    [DataRow("entered", "2", "1", "replayed", "valid", false)]
+    [DataRow("entered", "2", "4", "future", "valid", false)]
+    [DataRow("entered", "2", "4", "accepted", "stream", false)]
+    [DataRow("entered", "2", "4", "accepted", "submitted", false)]
+    [DataRow("entered", "2", "4", "accepted", "entry-payload", false)]
+    [DataRow("settled", "4", "20", "accepted", "cleanup", true)]
+    [DataRow("settled", "4", "20", "replayed", "cleanup", true)]
+    [DataRow("settled", "4", "3", "replayed", "cleanup", false)]
+    [DataRow("settled", "5", "20", "accepted", "cleanup", false)]
+    [DataRow("settled", "4", "20", "accepted", "cleanup-unsettled", false)]
+    [DataRow("interrupted", "2", "20", "replayed", "valid", false)]
+    public async Task NativeReportTransportRetainsCoalescedAndOlderTerminalFactsWithoutAcceptingUnrelatedEchoes(
+        string phase, string submitted, string accepted, string disposition, string scenario, bool success)
+    {
+        int calls = 0;
+        var body = new JsonObject
+        {
+            ["registrationId"] = scenario == "registration" ? Guid.Empty.ToString("D") : Registration,
+            ["stream"] = scenario == "stream" ? "inventory" : "scheduler-attempt",
+            ["submittedSequence"] = scenario == "submitted" ? "99" : submitted,
+            ["acceptedSequence"] = accepted,
+            ["disposition"] = disposition,
+            ["receivedAtUtc"] = Time
+        };
+        await using RestHttpLocalServer server = await RestHttpLocalServer.StartAsync(async context =>
+        {
+            calls++;
+            Assert.AreEqual("PUT", context.Request.Method);
+            Assert.IsTrue(context.Request.Path.Value!.EndsWith("/attempts/" + EventId + "/report", StringComparison.Ordinal));
+            context.Response.ContentType = "application/json";
+            await context.Response.Body.WriteAsync(Encoding.UTF8.GetBytes(body.ToJsonString()), context.RequestAborted);
+        });
+        ManagementSchedulerClientOptions options = OptionsFor();
+        RestClientOptions native = NativeFor(options);
+        native.AllowedOrigins.Add(new Uri(server.Address).GetLeftPart(UriPartial.Authority));
+        native.Handlers.Add(new LocalTransport(server.Address));
+        await using var rest = new HttpRestClient(native);
+        var report = new ManagementSchedulerAttemptReport(1, submitted, Time, phase,
+            BusinessOutcome: phase == "settled" || scenario == "entry-payload" ? "succeeded" : null,
+            BusinessCompletion: phase == "settled" ? scenario.StartsWith("cleanup", StringComparison.Ordinal) ? "unknown" : "committed" : null,
+            CallbackSettled: phase == "settled" ? scenario != "cleanup-unsettled" : null,
+            CleanupSucceeded: phase == "settled" ? true : null,
+            Progress: phase == "progress" ? new("1", "10") : null);
+        var result = await new ManagementSchedulerClient(rest, options).ReportAttemptAsync(AppId, RunId, EventId, report);
+        Assert.AreEqual(success, result.Exchange.Success, result.Exchange.ErrorMessage);
+        if (success)
+        {
+            Assert.AreEqual(accepted, result.Exchange.Value!.AcceptedSequence);
+            Assert.AreEqual(submitted, result.Exchange.Value.SubmittedSequence);
+        }
+        else
+        {
+            Assert.AreEqual(RestFailureKind.InvalidResponse, result.Exchange.Context.FailureKind);
+        }
+        Assert.AreEqual(1, calls);
+    }
 
     [TestMethod]
     public async Task OriginalCreateUpdateAndLookupUseExactNativeRoutesHeadersAndRetainSeparateCompletionFacts()
@@ -309,6 +430,7 @@ public sealed class ManagementSchedulerClientTests
         await using ServiceProvider root = services.BuildServiceProvider();
         object client = root.GetRequiredService<IManagementSchedulerClient>();
         Assert.AreSame(client, root.GetRequiredService<IManagementSchedulerWorkerClient>());
+        Assert.AreSame(client, root.GetRequiredService<IManagementSchedulerReconciliationClient>());
         Assert.AreSame(client, root.GetRequiredService<IManagementTriggerEventPort>());
         Assert.AreSame(client, root.GetRequiredService<IManagementApplicationCatalogClient>());
         Assert.AreSame(client, root.GetRequiredService<IManagementConfigurationAdministrationClient>());
@@ -333,6 +455,133 @@ public sealed class ManagementSchedulerClientTests
             RequestValue<ManagementSchedulerTaskCommand>("scheduler-task-command-passive-exact-settings")));
         Assert.AreEqual(0, dispatches);
     }
+
+    [TestMethod]
+    public async Task ReconciliationUsesTheExactSchedulerRunRouteWithoutLeasesAdministrativeKeysOrAutomaticReplay()
+    {
+        ManagementSchedulerReconciliationCommand command = ReconciliationCommand();
+        int calls = 0;
+        await using RestHttpLocalServer server = await RestHttpLocalServer.StartAsync(async context =>
+        {
+            int call = calls++;
+            Assert.AreEqual("/tenant/control/management/v1/applications/" + AppId + "/scheduler/runs/" + RunId + "/reconcile", context.Request.Path.Value);
+            Assert.AreEqual("POST", context.Request.Method);
+            Assert.AreEqual("", context.Request.Headers["Idempotency-Key"].ToString());
+            Assert.AreEqual("", context.Request.Headers.IfMatch.ToString());
+            using var body = new MemoryStream();
+            await context.Request.Body.CopyToAsync(body, context.RequestAborted);
+            ManagementSchedulerReconciliationCommand? received = ManagementSchedulerWire.DecodeRequest<ManagementSchedulerReconciliationCommand>(body.ToArray());
+            Assert.AreEqual(command, received);
+            if (call == 0)
+            {
+                context.Response.ContentType = "application/json";
+                await context.Response.Body.WriteAsync(ManagementSchedulerWire.EncodeResponse(
+                    new ManagementSchedulerReconciliationResult(RunId, "unchanged")), context.RequestAborted);
+            }
+            else
+            {
+                context.Response.StatusCode = 503;
+                context.Response.ContentType = "application/problem+json";
+                await context.Response.Body.WriteAsync(ManagementSchedulerWire.EncodeResponse(
+                    new ManagementSchedulerProblem("about:blank", "Unknown", 503, "scheduler.reconciliation_unknown")), context.RequestAborted);
+            }
+        });
+        ManagementSchedulerClientOptions options = OptionsFor();
+        options.ReadRetryPolicy = RestRetryPolicy.TransientHttp;
+        RestClientOptions native = NativeFor(options);
+        native.AllowedOrigins.Add(new Uri(server.Address).GetLeftPart(UriPartial.Authority));
+        native.Handlers.Add(new LocalTransport(server.Address));
+        await using var rest = new HttpRestClient(native);
+        IManagementSchedulerReconciliationClient client = new ManagementSchedulerClient(rest, options, [RestRetryPolicy.TransientHttp]);
+        var unchanged = await client.ReconcileRunAsync(AppId, RunId, command);
+        Assert.IsTrue(unchanged.Exchange.Success, unchanged.Exchange.ErrorMessage);
+        Assert.AreEqual("unchanged", unchanged.Exchange.Value!.Disposition);
+        Assert.IsNull(unchanged.OperationKey);
+        var uncertain = await client.ReconcileRunAsync(AppId, RunId, command);
+        Assert.AreEqual("scheduler.reconciliation_unknown", uncertain.Problem!.Code);
+        Assert.IsNull(uncertain.Exchange.Value);
+        Assert.AreEqual(2, calls, "POST does not inherit the registered GET retry policy.");
+    }
+
+    [TestMethod]
+    [DataRow("run")]
+    [DataRow("attempt")]
+    [DataRow("registration")]
+    [DataRow("build")]
+    [DataRow("outcome")]
+    [DataRow("observation")]
+    [DataRow("summary")]
+    [DataRow("none")]
+    public async Task ReconciliationAcceptsOnlyExactResolverAndBusinessFactsInsideTheNativeResponseOwner(string mismatch)
+    {
+        ManagementSchedulerReconciliationCommand command = ReconciliationCommand();
+        ManagementSchedulerAttempt original = ResponseValue<ManagementSchedulerAttempt>("scheduler-recovery-number-is-not-business-retry-ceiling");
+        ManagementSchedulerAttempt attempt = original with
+        {
+            AttemptId = command.AttemptId,
+            RegistrationId = command.RegistrationId,
+            Build = command.Build,
+            AdmissionKind = "terminalReconciliation",
+            BusinessOutcome = command.BusinessOutcome,
+            ObservedAtUtc = command.ObservedAtUtc,
+            SummaryJson = command.SummaryJson
+        };
+        attempt = mismatch switch
+        {
+            "attempt" => attempt with { AttemptId = TaskId },
+            "registration" => attempt with { RegistrationId = TaskId },
+            "build" => attempt with { Build = new("another-version", "another-build", "another-handler") },
+            "outcome" => attempt with { BusinessOutcome = "succeeded" },
+            "observation" => attempt with { ObservedAtUtc = "2026-11-25T01:00:00.0000000Z" },
+            "summary" => attempt with { SummaryJson = "{\"different\":true}" },
+            "run" => attempt with { RunId = TaskId },
+            _ => attempt
+        };
+        var response = new ManagementSchedulerReconciliationResult(attempt.RunId, "settled", attempt);
+        ManagementSchedulerClientOptions options = OptionsFor();
+        await using var rest = new HttpRestClient(NativeFor(options, new Handler((_, _) =>
+            ValueTask.FromResult<IRestResponse>(new Response(200, new MemoryStream(ManagementSchedulerWire.EncodeResponse(response)))))));
+        var result = await new ManagementSchedulerClient(rest, options).ReconcileRunAsync(AppId, RunId, command);
+        if (mismatch == "none")
+        {
+            Assert.IsTrue(result.Exchange.Success, result.Exchange.ErrorMessage);
+            Assert.AreEqual(command.BusinessOutcome, result.Exchange.Value!.Attempt!.BusinessOutcome);
+        }
+        else
+        {
+            Assert.AreEqual(RestFailureKind.InvalidResponse, result.Exchange.Context.FailureKind);
+            Assert.IsNull(result.Exchange.Value);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("terminalReconciliation")]
+    [DataRow("futureAdmission")]
+    public async Task OrdinaryAdmissionCannotReturnAReadOnlyTerminalOrUnsupportedRecordAsCallbackPermission(string kind)
+    {
+        JsonObject attempt = JsonNode.Parse(CaseBytes("scheduler-recovery-number-is-not-business-retry-ceiling"))!.AsObject();
+        attempt["admissionKind"] = kind;
+        var response = new JsonObject { ["disposition"] = "admitted", ["attempt"] = attempt };
+        byte[] bytes = Encoding.UTF8.GetBytes(response.ToJsonString());
+        ManagementSchedulerAttemptCommand command = RequestValue<ManagementSchedulerAttemptCommand>("scheduler-attempt-command-retains-native-acquisition")
+            with
+        {
+            AcquisitionId = null
+        };
+        ManagementSchedulerClientOptions options = OptionsFor();
+        await using var rest = new HttpRestClient(NativeFor(options, new Handler((_, _) =>
+        {
+            return ValueTask.FromResult<IRestResponse>(new Response(200, new MemoryStream(bytes)));
+        })));
+        var result = await new ManagementSchedulerClient(rest, options).AdmitAttemptAsync(AppId, RunId, command);
+        Assert.AreEqual(RestFailureKind.InvalidResponse, result.Exchange.Context.FailureKind);
+        Assert.IsNull(result.Exchange.Value);
+    }
+
+    private static ManagementSchedulerReconciliationCommand ReconciliationCommand()
+        => new(1, "99999999-9999-9999-9999-999999999999", Registration, new("customer.execution", 1),
+            new("3.0", "resolver-build", "resolver"), new("customer.dormancy", "Europe", "original/key"),
+            "66666666-6666-6666-6666-666666666666", new("customer.original-result", 1), Time, "failed", "{}");
 
     private static ManagementSchedulerClientOptions OptionsFor() => new("scheduler") { BaseUrl = "https://service.invalid/tenant/control" };
     private static RestClientOptions NativeFor(ManagementSchedulerClientOptions options, IRestExchangeHandler? handler = null)

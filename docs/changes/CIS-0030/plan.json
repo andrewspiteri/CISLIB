@@ -1873,321 +1873,6 @@
       "contractErrors": []
     },
     {
-      "id": "WORK-159",
-      "category": "backend",
-      "complexity": "medium",
-      "parentId": "WORK-090",
-      "taskPath": "agent-tasks/WORK-159.md",
-      "title": "Implement authoritative calendar evaluator and bounded replicated production",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-157",
-        "WORK-158"
-      ],
-      "acceptanceCriteria": "Implement one pure BCL evaluator shared by authoritative preview and Management calendar production for FixedDelay/Daily/Weekly. Validate IANA zone, Skip invalid local times and OnceAtEarlierInstant repeats, explicit missed policies/defaults and bounded chronological catch-up. In one qualified transaction atomically arbitrate due instant/event/run set/progress across replicas, with canonical instant identity independent of revision. Active boundary changes supersede unadmitted old backlog honestly; unchanged pause/resume retains cursor. FixedDelay has exactly one designated TaskId/predecessor/successor, completion-relative timing, explicit immediate/Continue choices and default terminal pause; unresolved predecessor never advances and manual runs never advance it. Use existing sequential Management readiness/lifecycle with at most100 due records per yielding batch; no self-bootstrap cycle, per-trigger thread, unbounded ticks or poll history. Owns RM10-AC04, RM10-AC05, RM10-AC06, RM10-AC07, RM10-AC13, RM10-AC34.",
-      "validation": "Use controllable time for zone/unavailable zone/DST/preview, boundary edits, all missed policies/window/batch and FixedDelay retry/unknown/disabled-task/resume/delay edit cases. Reuse real two-root PostgreSQL arbitration and commit-boundary interruption proof for no duplicate/lost cursor progress. Document production policies and quiet bounded idle behavior. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:280a9dcb3dde4be79a9d574792477a64",
-      "workOwnerTaskId": "WORK-090",
-      "authorizationScopeIds": [
-        "scheduler",
-        "integration"
-      ],
-      "authorizationScopeBasis": "sha256:3d225de977ca00ec09c52d4539ea58b6d510ecd409014e5f1fecd459b8b17cf1",
-      "workPaths": [
-        "implementations/csharp/src/CIS.Core/Jobs",
-        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
-        "implementations/csharp/applications/CIS.Management.Service/Persistence",
-        "implementations/csharp/tests/CIS.Core.UnitTests/Jobs",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/coordination",
-        "docs/modules/management"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Implement one pure BCL evaluator shared by authoritative preview and Management calendar production for FixedDelay/Daily/Weekly. Validate IANA zone, Skip invalid local times and OnceAtEarlierInstant repeats, explicit missed policies/defaults and bounded chronological catch-up. In one qualified transaction atomically arbitrate due instant/event/run set/progress across replicas, with canonical instant identity independent of revision. Active boundary changes supersede unadmitted old backlog honestly; unchanged pause/resume retains cursor. FixedDelay has exactly one designated TaskId/predecessor/successor, completion-relative timing, explicit immediate/Continue choices and default terminal pause; unresolved predecessor never advances and manual runs never advance it. Use existing sequential Management readiness/lifecycle with at most100 due records per yielding batch; no self-bootstrap cycle, per-trigger thread, unbounded ticks or poll history. Owns RM10-AC04, RM10-AC05, RM10-AC06, RM10-AC07, RM10-AC13, RM10-AC34."
-          ],
-          "description": "Use controllable time for zone/unavailable zone/DST/preview, boundary edits, all missed policies/window/batch and FixedDelay retry/unknown/disabled-task/resume/delay edit cases. Reuse real two-root PostgreSQL arbitration and commit-boundary interruption proof for no duplicate/lost cursor progress. Document production policies and quiet bounded idle behavior. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Use controllable time for zone/unavailable zone/DST/preview, boundary edits, all missed policies/window/batch and FixedDelay retry/unknown/disabled-task/resume/delay edit cases. Reuse real two-root PostgreSQL arbitration and commit-boundary interruption proof for no duplicate/lost cursor progress. Document production policies and quiet bounded idle behavior. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
-      "id": "WORK-160",
-      "category": "backend",
-      "complexity": "medium",
-      "parentId": "WORK-090",
-      "taskPath": "agent-tasks/WORK-160.md",
-      "title": "Implement durable run/attempt history, report reconciliation and protected retention",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-157",
-        "WORK-158"
-      ],
-      "acceptanceCriteria": "Persist/query the same durable logical runs and meaningful attempts for task/job/event views, with separate admission/entry/business-outcome/settlement and occurred/received observations, exact original operation and captured settings references. Authorize actual application/resource/run/attempt and every page/filter/detail; producer admission grants no target-history disclosure. Authenticate immutable sequenced reports: identical replay idempotent, conflicting same sequence refused, older progress cannot overwrite, late authorized original completion evidence may resolve unknown without reviving ownership. Retain actual immutable per-attempt release/build/handler and execution/recovery role; recovering build never steals original effect attribution. Coalesce ordinary progress5seconds, validate16KiB summaries/protected references, bound milestones/diagnostics and state growth. Use existing bounded cleanup/cached metrics-health owners: terminal details30days, aggregates180days, never prune unresolved/unsettled responsibility or needed compact receipts; quota reserves completion/recovery headroom and refuses new work. Owns RM10-AC16, RM10-AC17, RM10-AC22, RM10-AC23, RM10-AC24, RM10-AC25, RM10-AC30, RM10-AC34, RM10-AC36, RM10-AC38, RM10-AC40; this also supplies actual API and acceptance references for the approved history UI.",
-      "validation": "Use real native store/auth fixtures for duplicates/conflicts/lower/late reports, mixed-version recovered outcomes/unknown provenance, exact original-result evidence, task/job same-row totals, hidden filters/totals/cursors/details, progress/result bounds, protected history pruning/replay and settlement quota. Coordinate schema solely with WORK-157. Document logical versus physical quota, replay horizons, stale/unknown states and source/attempt authority. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:55e7bbd056944d628353b47355356168",
-      "workOwnerTaskId": "WORK-090",
-      "authorizationScopeIds": [
-        "scheduler",
-        "integration",
-        "portal",
-        "intake-design"
-      ],
-      "authorizationScopeBasis": "sha256:1d9fbc00b869383d6c5bb0c1098bcb8d19cf9faed577f4d637b595564ee35809",
-      "workPaths": [
-        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
-        "implementations/csharp/applications/CIS.Management.Service/Persistence",
-        "implementations/csharp/applications/CIS.Management.Service/Backends",
-        "implementations/csharp/applications/CIS.Management.Service/Http",
-        "implementations/csharp/src/CIS.Core/Management",
-        "implementations/typescript/packages/management-client",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/management",
-        "docs/changes/CIS-0030"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Persist/query the same durable logical runs and meaningful attempts for task/job/event views, with separate admission/entry/business-outcome/settlement and occurred/received observations, exact original operation and captured settings references. Authorize actual application/resource/run/attempt and every page/filter/detail; producer admission grants no target-history disclosure. Authenticate immutable sequenced reports: identical replay idempotent, conflicting same sequence refused, older progress cannot overwrite, late authorized original completion evidence may resolve unknown without reviving ownership. Retain actual immutable per-attempt release/build/handler and execution/recovery role; recovering build never steals original effect attribution. Coalesce ordinary progress5seconds, validate16KiB summaries/protected references, bound milestones/diagnostics and state growth. Use existing bounded cleanup/cached metrics-health owners: terminal details30days, aggregates180days, never prune unresolved/unsettled responsibility or needed compact receipts; quota reserves completion/recovery headroom and refuses new work. Owns RM10-AC16, RM10-AC17, RM10-AC22, RM10-AC23, RM10-AC24, RM10-AC25, RM10-AC30, RM10-AC34, RM10-AC36, RM10-AC38, RM10-AC40; this also supplies actual API and acceptance references for the approved history UI."
-          ],
-          "description": "Use real native store/auth fixtures for duplicates/conflicts/lower/late reports, mixed-version recovered outcomes/unknown provenance, exact original-result evidence, task/job same-row totals, hidden filters/totals/cursors/details, progress/result bounds, protected history pruning/replay and settlement quota. Coordinate schema solely with WORK-157. Document logical versus physical quota, replay horizons, stale/unknown states and source/attempt authority. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Use real native store/auth fixtures for duplicates/conflicts/lower/late reports, mixed-version recovered outcomes/unknown provenance, exact original-result evidence, task/job same-row totals, hidden filters/totals/cursors/details, progress/result bounds, protected history pruning/replay and settlement quota. Coordinate schema solely with WORK-157. Document logical versus physical quota, replay horizons, stale/unknown states and source/attempt authority. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
-      "id": "WORK-161",
-      "category": "lifecycle",
-      "complexity": "medium",
-      "parentId": "WORK-140",
-      "taskPath": "agent-tasks/WORK-161.md",
-      "title": "Integrate durable attempt entry captured settings and exact execution contracts",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-151",
-        "WORK-152",
-        "WORK-157",
-        "WORK-158",
-        "WORK-160"
-      ],
-      "acceptanceCriteria": "Integrate the optional durable scheduler attempt-entry gate into existing Jobs after actual workload scope/current authorization/RM05 grant and before effect-producing callback. Record admitted provenance and separately observe actual entry; unknown/refused admission never enters code. Recheck local/managed/drain/lease/compatibility after awaits and preserve exact stable-key occupancy, original operation and actual callback/scope settlement. Add typed detached captured business settings without replacing live Configuration roots, and explicit binding-owned start/recover/checkpoint compatibility; event-driven external occurrences need no fake calendar while legacy recurrence stays compatible. Changing profile aliases or release labels cannot reinterpret old admitted identity/settings/contracts. Owns runtime slices of RM10-AC03, RM10-AC11, RM10-AC12, RM10-AC13, RM10-AC14, RM10-AC15, RM10-AC17, RM10-AC18, RM10-AC23, RM10-AC29, RM10-AC31, RM10-AC32, RM10-AC36, RM10-AC39, RM10-AC40.",
-      "validation": "Extend existing Jobs unit/native owners for legacy external/calendar compatibility, both cancel/disable entry orders, gate rechecks after held awaits, actual native workload/scoped grant, detached old settings versus live root, unsupported contract and uncooperative held callback cleanup. Document precise entry/admission/business/settlement distinctions and review independently. Verify this owner consumes only the declared medium prerequisites (WORK-151, WORK-152, WORK-157, WORK-158, WORK-160) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:b217ebe565d8440c926846b54989f5c3",
-      "workOwnerTaskId": "WORK-140",
-      "authorizationScopeIds": [
-        "capability-contracts",
-        "configuration-portal",
-        "intake-design",
-        "integration",
-        "portal",
-        "scheduler"
-      ],
-      "authorizationScopeBasis": "sha256:99bbd8947743415b377d7f2f5904b68fa36dc4a2af26666042adb57fdff5d0c6",
-      "workPaths": [
-        "implementations/csharp/src/CIS.Core/Jobs",
-        "implementations/csharp/src/CIS.Core/Management",
-        "implementations/csharp/src/CIS.CommonTesting",
-        "implementations/csharp/tests/CIS.Core.UnitTests/Jobs",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Coordination",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/coordination",
-        "docs/modules/management"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Integrate the optional durable scheduler attempt-entry gate into existing Jobs after actual workload scope/current authorization/RM05 grant and before effect-producing callback. Record admitted provenance and separately observe actual entry; unknown/refused admission never enters code. Recheck local/managed/drain/lease/compatibility after awaits and preserve exact stable-key occupancy, original operation and actual callback/scope settlement. Add typed detached captured business settings without replacing live Configuration roots, and explicit binding-owned start/recover/checkpoint compatibility; event-driven external occurrences need no fake calendar while legacy recurrence stays compatible. Changing profile aliases or release labels cannot reinterpret old admitted identity/settings/contracts. Owns runtime slices of RM10-AC03, RM10-AC11, RM10-AC12, RM10-AC13, RM10-AC14, RM10-AC15, RM10-AC17, RM10-AC18, RM10-AC23, RM10-AC29, RM10-AC31, RM10-AC32, RM10-AC36, RM10-AC39, RM10-AC40."
-          ],
-          "description": "Extend existing Jobs unit/native owners for legacy external/calendar compatibility, both cancel/disable entry orders, gate rechecks after held awaits, actual native workload/scoped grant, detached old settings versus live root, unsupported contract and uncooperative held callback cleanup. Document precise entry/admission/business/settlement distinctions and review independently. Verify this owner consumes only the declared medium prerequisites (WORK-151, WORK-152, WORK-157, WORK-158, WORK-160) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Extend existing Jobs unit/native owners for legacy external/calendar compatibility, both cancel/disable entry orders, gate rechecks after held awaits, actual native workload/scoped grant, detached old settings versus live root, unsupported contract and uncooperative held callback cleanup. Document precise entry/admission/business/settlement distinctions and review independently. Verify this owner consumes only the declared medium prerequisites (WORK-151, WORK-152, WORK-157, WORK-158, WORK-160) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
-      "id": "WORK-162",
-      "category": "lifecycle",
-      "complexity": "medium",
-      "parentId": "WORK-140",
-      "taskPath": "agent-tasks/WORK-162.md",
-      "title": "Integrate managed worker rescan immutable build provenance and drain compatibility",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-161",
-        "WORK-158",
-        "WORK-160"
-      ],
-      "acceptanceCriteria": "Deliver the concrete Management-backed run source and bounded worker ready-run rescan using the existing managed bootstrap/control/reconciliation and Jobs owners. Each actual local immutable handler/startup build/contract binding is checked before selecting/entering work and copied to durable attempts; payload/desire labels do not supply authority or build identity. Missing compatible workers retain same pending/unknown run with bounded NoCompatibleWorkerVersion and no business retry consumed. Close new runs/retries/acquisitions/continuous iterations during local drain or Management outage, retain entered finite code/renewal/settlement dependencies, and join actual callback/scope lifetime. Reconnect/restart rescan authoritative responsibility; no lost local prompt or new independent execution fleet/lease/retry engine. Owns worker/lifecycle slices of RM10-AC01, RM10-AC14, RM10-AC17, RM10-AC18, RM10-AC19, RM10-AC20, RM10-AC29, RM10-AC32, RM10-AC36, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40.",
-      "validation": "Reuse existing actual native Management/Jobs/Coordination fixtures for closed-bootstrap/admission and current build/identity/contract selection, bounded rescan/reconnect, old-build finite drain and continuous next-iteration refusal. Test missing compatibility and unsupported rollback without changing ownership key or captured run. Keep original-outcome interrupted effect proof with delivery integration; document deployment/drain limits and review independently. Verify this owner consumes only the declared medium prerequisites (WORK-161, WORK-158, WORK-160) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:608cb090a35945908c7f3753b55492aa",
-      "workOwnerTaskId": "WORK-140",
-      "authorizationScopeIds": [
-        "scheduler",
-        "capability-contracts",
-        "integration"
-      ],
-      "authorizationScopeBasis": "sha256:238a5c2b2c79c9c10ae55275104cac98a1df0a142bb258102087f40ef3d71576",
-      "workPaths": [
-        "implementations/csharp/src/CIS.Core/Jobs",
-        "implementations/csharp/src/CIS.Core/Management",
-        "implementations/csharp/src/CIS.CommonTesting",
-        "implementations/csharp/tests/CIS.Core.UnitTests/Jobs",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Coordination",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/coordination",
-        "docs/modules/management"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Deliver the concrete Management-backed run source and bounded worker ready-run rescan using the existing managed bootstrap/control/reconciliation and Jobs owners. Each actual local immutable handler/startup build/contract binding is checked before selecting/entering work and copied to durable attempts; payload/desire labels do not supply authority or build identity. Missing compatible workers retain same pending/unknown run with bounded NoCompatibleWorkerVersion and no business retry consumed. Close new runs/retries/acquisitions/continuous iterations during local drain or Management outage, retain entered finite code/renewal/settlement dependencies, and join actual callback/scope lifetime. Reconnect/restart rescan authoritative responsibility; no lost local prompt or new independent execution fleet/lease/retry engine. Owns worker/lifecycle slices of RM10-AC01, RM10-AC14, RM10-AC17, RM10-AC18, RM10-AC19, RM10-AC20, RM10-AC29, RM10-AC32, RM10-AC36, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40."
-          ],
-          "description": "Reuse existing actual native Management/Jobs/Coordination fixtures for closed-bootstrap/admission and current build/identity/contract selection, bounded rescan/reconnect, old-build finite drain and continuous next-iteration refusal. Test missing compatibility and unsupported rollback without changing ownership key or captured run. Keep original-outcome interrupted effect proof with delivery integration; document deployment/drain limits and review independently. Verify this owner consumes only the declared medium prerequisites (WORK-161, WORK-158, WORK-160) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Reuse existing actual native Management/Jobs/Coordination fixtures for closed-bootstrap/admission and current build/identity/contract selection, bounded rescan/reconnect, old-build finite drain and continuous next-iteration refusal. Test missing compatibility and unsupported rollback without changing ownership key or captured run. Keep original-outcome interrupted effect proof with delivery integration; document deployment/drain limits and review independently. Verify this owner consumes only the declared medium prerequisites (WORK-161, WORK-158, WORK-160) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
-      "id": "WORK-169",
-      "category": "integration",
-      "complexity": "medium",
-      "parentId": "WORK-110",
-      "taskPath": "agent-tasks/WORK-169.md",
-      "title": "Integrate RM04 scheduler ingress, durable outcome delivery and original recovery",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-157",
-        "WORK-158",
-        "WORK-160",
-        "WORK-161",
-        "WORK-162"
-      ],
-      "acceptanceCriteria": "Deliver the concrete existing RM04 consumption adapter into the common programmatic event port and durable application-to-Management progress/outcome path. Acknowledge only committed durable/recoverable responsibility; never hold inbox/native callback transaction for full job execution. Notifications are bounded per-run/reference prompts, not4MiB fanout envelopes or execution authority; startup/reconnect/uncertain handoff rescan authoritative runs. Stage outcome intent beside business effects/original RM03 result in the application\u0027s original protected RM02 context where supported; already-entered work settles without synchronous Management reporting and committed delivery survives closed new-work admission. Recover the same run/operation/capsule through commit acknowledgement loss, takeover and compatible build replacement; preserve recorded failure/cancellation and unknown, no business replay by default. A declared consumer checkpoint proves protected safe-boundary continuation and incompatible upgrade/rollback refusal, without generic checkpoint machinery. Owns RM09-AC17 and RM10-AC08, RM10-AC14, RM10-AC15, RM10-AC16, RM10-AC17, RM10-AC18, RM10-AC19, RM10-AC20, RM10-AC22, RM10-AC23, RM10-AC31, RM10-AC36, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40.",
-      "validation": "Reuse actual owned PostgreSQL/RabbitMQ/HTTPS and existing Coordination/Operations/Messaging process fixtures for transactional ingress/outbox, lost notification/restart rescan, one original committed effect, unknown commit, ordered/late reports, graceful old build and forced compatible replacement/checkpoint. Verify both applications\u0027 real native authority/guard and joined callback/provider/drain ownership; no remote rollback inference. Document exact handoff/retry/result/protection ownership and unverified external failover boundaries. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158, WORK-160, WORK-161, WORK-162) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:02464df00c1042be875c20fbf509cb9c",
-      "workOwnerTaskId": "WORK-110",
-      "authorizationScopeIds": [
-        "scheduler",
-        "integration"
-      ],
-      "authorizationScopeBasis": "sha256:3d225de977ca00ec09c52d4539ea58b6d510ecd409014e5f1fecd459b8b17cf1",
-      "workPaths": [
-        "implementations/csharp/src/CIS.Core/Management",
-        "implementations/csharp/src/CIS.Core/Jobs",
-        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
-        "implementations/csharp/applications/CIS.Management.Service/ManagementServiceApplication.Metadata.cs",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Coordination",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging",
-        "docs/modules/management",
-        "docs/modules/coordination"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Deliver the concrete existing RM04 consumption adapter into the common programmatic event port and durable application-to-Management progress/outcome path. Acknowledge only committed durable/recoverable responsibility; never hold inbox/native callback transaction for full job execution. Notifications are bounded per-run/reference prompts, not4MiB fanout envelopes or execution authority; startup/reconnect/uncertain handoff rescan authoritative runs. Stage outcome intent beside business effects/original RM03 result in the application\u0027s original protected RM02 context where supported; already-entered work settles without synchronous Management reporting and committed delivery survives closed new-work admission. Recover the same run/operation/capsule through commit acknowledgement loss, takeover and compatible build replacement; preserve recorded failure/cancellation and unknown, no business replay by default. A declared consumer checkpoint proves protected safe-boundary continuation and incompatible upgrade/rollback refusal, without generic checkpoint machinery. Owns RM09-AC17 and RM10-AC08, RM10-AC14, RM10-AC15, RM10-AC16, RM10-AC17, RM10-AC18, RM10-AC19, RM10-AC20, RM10-AC22, RM10-AC23, RM10-AC31, RM10-AC36, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40."
-          ],
-          "description": "Reuse actual owned PostgreSQL/RabbitMQ/HTTPS and existing Coordination/Operations/Messaging process fixtures for transactional ingress/outbox, lost notification/restart rescan, one original committed effect, unknown commit, ordered/late reports, graceful old build and forced compatible replacement/checkpoint. Verify both applications\u0027 real native authority/guard and joined callback/provider/drain ownership; no remote rollback inference. Document exact handoff/retry/result/protection ownership and unverified external failover boundaries. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158, WORK-160, WORK-161, WORK-162) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Reuse actual owned PostgreSQL/RabbitMQ/HTTPS and existing Coordination/Operations/Messaging process fixtures for transactional ingress/outbox, lost notification/restart rescan, one original committed effect, unknown commit, ordered/late reports, graceful old build and forced compatible replacement/checkpoint. Verify both applications\u0027 real native authority/guard and joined callback/provider/drain ownership; no remote rollback inference. Document exact handoff/retry/result/protection ownership and unverified external failover boundaries. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158, WORK-160, WORK-161, WORK-162) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
       "id": "WORK-154",
       "category": "security",
       "complexity": "medium",
@@ -2357,130 +2042,6 @@
           "evidenceRoute": "review",
           "evidenceExpectations": [
             "Use existing controlled delayed-request/session tests for switch/signout/expiry/grant loss, same-user receipt restoration, definition changes and exact protected state clearing. Include keyboard/navigation protection where this primitive affects it, documentation and independent review; actual full UI journeys remain with their component owners. Verify this owner consumes only the declared medium prerequisites (WORK-155, WORK-171) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
-      "id": "WORK-157",
-      "category": "backend",
-      "complexity": "medium",
-      "parentId": "WORK-090",
-      "taskPath": "agent-tasks/WORK-157.md",
-      "title": "Implement qualified scheduler persistence, trusted catalog and coherent active revisions",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-151",
-        "WORK-152",
-        "WORK-171",
-        "WORK-154"
-      ],
-      "acceptanceCriteria": "Extend the one Management PostgreSQL authority through explicit versioned migration/readiness and optional scheduler backend companion. Persist trusted immutable definition/configured-trigger/task revisions, logical identities, desired/active references and bounded execution capsules with positive configured quota; normal startup does no DDL and unselected consumers stay compatible. Apply trusted catalog conflicts and guarded task preview/promotion using exact original Operations/Audit conventions and RM08 publication/release/assignment/owner-adoption. Prior active revision remains until coherent promotion/disable; shared changes visibly revalidate every affected task against current preconditions without overwriting edits. Definitions are passive; unsupported mapper/editor/identity/contract blocks activation. Preserve exact names/IDs and configuration ownership; no arbitrary executable handler creation. Owns RM10-AC01, RM10-AC02, RM10-AC03, RM10-AC11, RM10-AC12, RM10-AC13, RM10-AC27, RM10-AC28, RM10-AC29, RM10-AC31, RM10-AC35, RM10-AC40.",
-      "validation": "Prove explicit migration from retained schema, startup read-only readiness, trusted version conflicts and exact target authorization. Run native guarded active-revision/shared-edit/adoption/ETag races and original operation replay/Audit rollback cases. Reserve shared schema edits to this owner; document options, transaction/lock order, adoption boundaries and migration. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-151, WORK-152, WORK-171, WORK-154) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:c54499a8c8cc4c4cbcf8dd3ddda3ab61",
-      "workOwnerTaskId": "WORK-090",
-      "authorizationScopeIds": [
-        "capability-contracts",
-        "configuration-portal",
-        "intake-design",
-        "integration",
-        "portal",
-        "scheduler"
-      ],
-      "authorizationScopeBasis": "sha256:99bbd8947743415b377d7f2f5904b68fa36dc4a2af26666042adb57fdff5d0c6",
-      "workPaths": [
-        "implementations/csharp/applications/CIS.Management.Service/Backends",
-        "implementations/csharp/applications/CIS.Management.Service/Persistence",
-        "implementations/csharp/applications/CIS.Management.Service/Configuration",
-        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
-        "implementations/csharp/applications/CIS.Management.Service/ManagementServiceOptions.cs",
-        "implementations/csharp/applications/CIS.Management.Service/ManagementServiceApplication.cs",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/management"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Extend the one Management PostgreSQL authority through explicit versioned migration/readiness and optional scheduler backend companion. Persist trusted immutable definition/configured-trigger/task revisions, logical identities, desired/active references and bounded execution capsules with positive configured quota; normal startup does no DDL and unselected consumers stay compatible. Apply trusted catalog conflicts and guarded task preview/promotion using exact original Operations/Audit conventions and RM08 publication/release/assignment/owner-adoption. Prior active revision remains until coherent promotion/disable; shared changes visibly revalidate every affected task against current preconditions without overwriting edits. Definitions are passive; unsupported mapper/editor/identity/contract blocks activation. Preserve exact names/IDs and configuration ownership; no arbitrary executable handler creation. Owns RM10-AC01, RM10-AC02, RM10-AC03, RM10-AC11, RM10-AC12, RM10-AC13, RM10-AC27, RM10-AC28, RM10-AC29, RM10-AC31, RM10-AC35, RM10-AC40."
-          ],
-          "description": "Prove explicit migration from retained schema, startup read-only readiness, trusted version conflicts and exact target authorization. Run native guarded active-revision/shared-edit/adoption/ETag races and original operation replay/Audit rollback cases. Reserve shared schema edits to this owner; document options, transaction/lock order, adoption boundaries and migration. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-151, WORK-152, WORK-171, WORK-154) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Prove explicit migration from retained schema, startup read-only readiness, trusted version conflicts and exact target authorization. Run native guarded active-revision/shared-edit/adoption/ETag races and original operation replay/Audit rollback cases. Reserve shared schema edits to this owner; document options, transaction/lock order, adoption boundaries and migration. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-151, WORK-152, WORK-171, WORK-154) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
-      "id": "WORK-158",
-      "category": "backend",
-      "complexity": "medium",
-      "parentId": "WORK-090",
-      "taskPath": "agent-tasks/WORK-158.md",
-      "title": "Implement atomic event fanout, manual admission and protected receipts",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-157",
-        "WORK-172"
-      ],
-      "acceptanceCriteria": "Implement authenticated programmatic event submission, authorized original receipt lookup and task-specific run-now over one original Management transaction. Check prior identity before new selection, compare immutable semantic digest, retain zero-run receipts and original selected run set across edits/pause/replay. Validate complete active task/mapping/resource/configuration capsules, deterministic trusted transformations including calendar-local-date, exact native source/target scope and all byte/fanout/quota/settlement reservations before commit. Commit every selected run, receipt and bounded existing outbox intent atomically or none; producer acceptance may redact unauthorized target identities/counts. Manual execution targets exactly one enabled authorized task, never shared trigger siblings. Serialize task disable/pending cancel with attempt admission; unknown never becomes noncommit or another-key work. Owns RM10-AC02, RM10-AC08, RM10-AC09, RM10-AC10, RM10-AC11, RM10-AC13, RM10-AC14, RM10-AC20, RM10-AC21, RM10-AC24, RM10-AC25, RM10-AC31.",
-      "validation": "Use two real Management roots/SQL authority to exercise identical/conflicting duplicate, zero-run replay after enable/edit, source pause, invalid selected mapping, exact64 fanout and combined-byte/capacity boundaries, known noncommit/uncertain commit recovery, both disable/cancel admission orders and redacted authorized receipt disclosure. Document source responsibility and original identities. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-172) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:fcf04f4afa97440cbe4d020f4da12964",
-      "workOwnerTaskId": "WORK-090",
-      "authorizationScopeIds": [
-        "scheduler",
-        "integration"
-      ],
-      "authorizationScopeBasis": "sha256:3d225de977ca00ec09c52d4539ea58b6d510ecd409014e5f1fecd459b8b17cf1",
-      "workPaths": [
-        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
-        "implementations/csharp/applications/CIS.Management.Service/Persistence",
-        "implementations/csharp/applications/CIS.Management.Service/Backends",
-        "implementations/csharp/applications/CIS.Management.Service/Http",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/management"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Implement authenticated programmatic event submission, authorized original receipt lookup and task-specific run-now over one original Management transaction. Check prior identity before new selection, compare immutable semantic digest, retain zero-run receipts and original selected run set across edits/pause/replay. Validate complete active task/mapping/resource/configuration capsules, deterministic trusted transformations including calendar-local-date, exact native source/target scope and all byte/fanout/quota/settlement reservations before commit. Commit every selected run, receipt and bounded existing outbox intent atomically or none; producer acceptance may redact unauthorized target identities/counts. Manual execution targets exactly one enabled authorized task, never shared trigger siblings. Serialize task disable/pending cancel with attempt admission; unknown never becomes noncommit or another-key work. Owns RM10-AC02, RM10-AC08, RM10-AC09, RM10-AC10, RM10-AC11, RM10-AC13, RM10-AC14, RM10-AC20, RM10-AC21, RM10-AC24, RM10-AC25, RM10-AC31."
-          ],
-          "description": "Use two real Management roots/SQL authority to exercise identical/conflicting duplicate, zero-run replay after enable/edit, source pause, invalid selected mapping, exact64 fanout and combined-byte/capacity boundaries, known noncommit/uncertain commit recovery, both disable/cancel admission orders and redacted authorized receipt disclosure. Document source responsibility and original identities. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-172) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Use two real Management roots/SQL authority to exercise identical/conflicting duplicate, zero-run replay after enable/edit, source pause, invalid selected mapping, exact64 fanout and combined-byte/capacity boundaries, known noncommit/uncertain commit recovery, both disable/cancel admission orders and redacted authorized receipt disclosure. Document source responsibility and original identities. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-172) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
           ],
           "sharedGateIds": [],
           "basisReferences": []
@@ -2677,66 +2238,6 @@
       "contractErrors": []
     },
     {
-      "id": "WORK-172",
-      "category": "security",
-      "complexity": "medium",
-      "parentId": "WORK-153",
-      "taskPath": "agent-tasks/WORK-172.md",
-      "title": "Qualify future Scheduler Task action and recovery grants",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-151",
-        "WORK-152",
-        "WORK-157"
-      ],
-      "acceptanceCriteria": "Preserve the unfinished WORK-153 Scheduler Task/manual/cancel action eligibility and exact native resource authorization obligations: current stored target checks, same-resource write plus original-result recovery bundles before submission and replay, independent recovery reauthorization, hidden target/count/cursor protection and truthful unsupported optional backends. This is deferred future Scheduler implementation under the user contract-only BRD steering, not current runtime authority. Preserve RM10-AC02/08/14/21/24/29/30 and related original RM09 action obligations without claiming delivery.",
-      "validation": "Future real selected Scheduler backend must establish exact Task/manual/cancel grant behavior, wrong-resource or revoked recovery refusal, original result and native Audit/transaction facts, and unsupported-discovery honesty through existing native fixtures and independent review. Keep this leaf unstarted until Scheduler implementation authority and its actual backend exist. Inherit the existing WORK-040 parent pool; no new capacity.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:0726210d042c4a67b2c6279e299d2712",
-      "workOwnerTaskId": "WORK-040",
-      "authorizationScopeIds": [
-        "capability-contracts",
-        "portal",
-        "integration",
-        "scheduler"
-      ],
-      "authorizationScopeBasis": "sha256:a862370ec270ed4d6905b390d696174b65f84416be187dd9697df9ed201740fd",
-      "workPaths": [
-        "implementations/csharp/applications/CIS.Management.Service/Http",
-        "implementations/csharp/applications/CIS.Management.Service/Security",
-        "implementations/csharp/applications/CIS.Management.Service/Backends",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/management"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Preserve the unfinished WORK-153 Scheduler Task/manual/cancel action eligibility and exact native resource authorization obligations: current stored target checks, same-resource write plus original-result recovery bundles before submission and replay, independent recovery reauthorization, hidden target/count/cursor protection and truthful unsupported optional backends. This is deferred future Scheduler implementation under the user contract-only BRD steering, not current runtime authority. Preserve RM10-AC02/08/14/21/24/29/30 and related original RM09 action obligations without claiming delivery."
-          ],
-          "description": "Future real selected Scheduler backend must establish exact Task/manual/cancel grant behavior, wrong-resource or revoked recovery refusal, original result and native Audit/transaction facts, and unsupported-discovery honesty through existing native fixtures and independent review. Keep this leaf unstarted until Scheduler implementation authority and its actual backend exist. Inherit the existing WORK-040 parent pool; no new capacity.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Future real selected Scheduler backend must establish exact Task/manual/cancel grant behavior, wrong-resource or revoked recovery refusal, original result and native Audit/transaction facts, and unsupported-discovery honesty through existing native fixtures and independent review. Keep this leaf unstarted until Scheduler implementation authority and its actual backend exist. Inherit the existing WORK-040 parent pool; no new capacity."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
       "id": "WORK-173",
       "category": "frontend",
       "complexity": "medium",
@@ -2852,70 +2353,6 @@
           "evidenceRoute": "review",
           "evidenceExpectations": [
             "Use existing native Metadata/Operations/Audit and auth/browser fixtures for actual ETag race, same-key uncertain recovery/reload with one effect/Audit, direct BFF CSRF/current grant/session refusals, receipt/draft isolation and keyboard/review screenshots. Include focused tests/docs/independent review in this owner; no new test campaign. Refine the direct dependency to the current-inspection sibling once native IDs exist. Keep original WORK-100-BACKOFFICE pool; no extra capacity. Check clear-description review, dirty Cancel/Back rejection, and unresolved NotFound/expired/lookup-denied outcomes retaining the original key."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
-      "id": "WORK-175",
-      "category": "frontend",
-      "complexity": "medium",
-      "parentId": "WORK-163",
-      "taskPath": "agent-tasks/WORK-175.md",
-      "title": "Deliver future trusted application feature catalog and versioned participation inspection",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-151",
-        "WORK-152",
-        "WORK-171",
-        "WORK-155",
-        "WORK-156",
-        "WORK-157",
-        "WORK-173"
-      ],
-      "acceptanceCriteria": "When the real native owner exists, populate R07 feature groups from trusted immutable exact owner/kind/scope/definition/version descriptions with independent bounded observed instance participation. Show real names/configuration/contracts/versions and actual supported operations, maintaining explicit conflict/stale/absent/unknown/unsupported states and exact authorized feature/report detail/navigation. Reported inventory cannot install schemas, create handlers, grant permission or establish definition compatibility. Enable only delivered owner-backed allowed actions through separately qualified flows; no fabricated RuleEngine/provider/Task/history or browser scheduler. Preserve sibling diagnostics/technical details and original full163 logical-catalog acceptance. Owns trusted capability portions of RM09-AC04/05/08/09/10/12/14/15/16/17/18/19/20. This future slice remains unstarted under the explicit contract-identification-only Scheduler steering.",
-      "validation": "Future real native catalog conflict/exact version/participation paging and authorization, bounded unknown-safe CSharp/TypeScript consumer wiring, approved R07 actual desktop panels/copy/focus and protected lifecycle, independent review/docs. Missing owner remains unsupported, never fixture success. Refine direct current-inspection sibling dependency once native IDs exist. Keep original WORK-100-BACKOFFICE pool and full original163 provenance; no extra capacity.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:8f701f03cb004703aa13a276f56630bb",
-      "workOwnerTaskId": "WORK-100-BACKOFFICE",
-      "authorizationScopeIds": [
-        "portal",
-        "capability-contracts",
-        "scheduler",
-        "integration",
-        "intake-design"
-      ],
-      "authorizationScopeBasis": "sha256:9effaceef609708617aa182e510852735d0f87bcae085b15e05d2cf5049eced0",
-      "workPaths": [
-        "implementations/typescript/applications/management-portal",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/management",
-        "docs/changes/CIS-0030"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "When the real native owner exists, populate R07 feature groups from trusted immutable exact owner/kind/scope/definition/version descriptions with independent bounded observed instance participation. Show real names/configuration/contracts/versions and actual supported operations, maintaining explicit conflict/stale/absent/unknown/unsupported states and exact authorized feature/report detail/navigation. Reported inventory cannot install schemas, create handlers, grant permission or establish definition compatibility. Enable only delivered owner-backed allowed actions through separately qualified flows; no fabricated RuleEngine/provider/Task/history or browser scheduler. Preserve sibling diagnostics/technical details and original full163 logical-catalog acceptance. Owns trusted capability portions of RM09-AC04/05/08/09/10/12/14/15/16/17/18/19/20. This future slice remains unstarted under the explicit contract-identification-only Scheduler steering."
-          ],
-          "description": "Future real native catalog conflict/exact version/participation paging and authorization, bounded unknown-safe CSharp/TypeScript consumer wiring, approved R07 actual desktop panels/copy/focus and protected lifecycle, independent review/docs. Missing owner remains unsupported, never fixture success. Refine direct current-inspection sibling dependency once native IDs exist. Keep original WORK-100-BACKOFFICE pool and full original163 provenance; no extra capacity.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Future real native catalog conflict/exact version/participation paging and authorization, bounded unknown-safe CSharp/TypeScript consumer wiring, approved R07 actual desktop panels/copy/focus and protected lifecycle, independent review/docs. Missing owner remains unsupported, never fixture success. Refine direct current-inspection sibling dependency once native IDs exist. Keep original WORK-100-BACKOFFICE pool and full original163 provenance; no extra capacity."
           ],
           "sharedGateIds": [],
           "basisReferences": []
@@ -3041,67 +2478,6 @@
           "evidenceRoute": "review",
           "evidenceExpectations": [
             "Test declared hint/path/type limits and unsupported components, exact large numbers/Unicode/false-zero-null/unrelated members, no mask/reset/hidden value publication, conflict and same-key partial recovery. Run actual native RM08 author-review-publication-release desktop flow with read/write/lookup separation, session/outage/grant loss and focus/keyboard. Document authoring semantics and exact content handling. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-171, WORK-154, WORK-155, WORK-156, WORK-163) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites. Add exact context sibling dependency once native IDs exist; original163 is preserved Decomposed and future catalog175 stays unstarted."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
-      "id": "WORK-166",
-      "category": "frontend",
-      "complexity": "medium",
-      "parentId": "WORK-100-BACKOFFICE",
-      "taskPath": "agent-tasks/WORK-166.md",
-      "title": "Deliver scoped event/run/attempt history and worker-provenance details",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-160",
-        "WORK-161",
-        "WORK-162",
-        "WORK-173",
-        "WORK-175",
-        "WORK-172",
-        "WORK-156"
-      ],
-      "acceptanceCriteria": "Replace unavailable history states only with actual authorized scheduler API records: separate task history, aggregate job history over the same logical runs, event detail and run attempt expansion/linked detail. Preserve exact application/environment/task/job/resource context and bounded filters/pages/cursors. Present captured configuration/revision/identity facts; configured actor, producer, optional requester, actual executor/profile and reported instance remain distinct. Each attempt shows actual release/build/handler and execution/recovery role, mixed-version transitions, NoCompatibleWorkerVersion, unknown original provenance and stale observed ages without desired-version substitution. Distinguish waiting, committed business outcome, unknown, cancel request and actual settlement. Do not reveal unauthorized result/input/detail references or invent task/event bindings/history samples. Owns RM09-AC04, RM09-AC05, RM09-AC06, RM09-AC10, RM09-AC14, RM09-AC15, RM09-AC16, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC22, RM10-AC23, RM10-AC24, RM10-AC29, RM10-AC30, RM10-AC36, RM10-AC38, RM10-AC40.",
-      "validation": "Test exact projections, same-run Task/Job identity, mixed-build/recovered original attribution, unknown and stale labels, bounded paging and protected result links. Reuse real authenticated scheduler store/API fixture and desktop checks for history/run/attempt navigation, hidden-target/session-loss/late-response cases and keyboard/focus at approved desktop layout. Broader executed worker recovery evidence remains with native integration owner, not fabricated by this UI fixture. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-160, WORK-161, WORK-162, WORK-163, WORK-172, WORK-156) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:f5c5f08e782f4687a8187346f71e23f4",
-      "workOwnerTaskId": "WORK-100-BACKOFFICE",
-      "authorizationScopeIds": [
-        "portal",
-        "scheduler",
-        "integration"
-      ],
-      "authorizationScopeBasis": "sha256:a3285495898dc7280212a2058df4210b5175580cfab7f927d4075c08597be102",
-      "workPaths": [
-        "implementations/typescript/applications/management-portal",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/management"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Replace unavailable history states only with actual authorized scheduler API records: separate task history, aggregate job history over the same logical runs, event detail and run attempt expansion/linked detail. Preserve exact application/environment/task/job/resource context and bounded filters/pages/cursors. Present captured configuration/revision/identity facts; configured actor, producer, optional requester, actual executor/profile and reported instance remain distinct. Each attempt shows actual release/build/handler and execution/recovery role, mixed-version transitions, NoCompatibleWorkerVersion, unknown original provenance and stale observed ages without desired-version substitution. Distinguish waiting, committed business outcome, unknown, cancel request and actual settlement. Do not reveal unauthorized result/input/detail references or invent task/event bindings/history samples. Owns RM09-AC04, RM09-AC05, RM09-AC06, RM09-AC10, RM09-AC14, RM09-AC15, RM09-AC16, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC22, RM10-AC23, RM10-AC24, RM10-AC29, RM10-AC30, RM10-AC36, RM10-AC38, RM10-AC40."
-          ],
-          "description": "Test exact projections, same-run Task/Job identity, mixed-build/recovered original attribution, unknown and stale labels, bounded paging and protected result links. Reuse real authenticated scheduler store/API fixture and desktop checks for history/run/attempt navigation, hidden-target/session-loss/late-response cases and keyboard/focus at approved desktop layout. Broader executed worker recovery evidence remains with native integration owner, not fabricated by this UI fixture. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-160, WORK-161, WORK-162, WORK-163, WORK-172, WORK-156) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Test exact projections, same-run Task/Job identity, mixed-build/recovered original attribution, unknown and stale labels, bounded paging and protected result links. Reuse real authenticated scheduler store/API fixture and desktop checks for history/run/attempt navigation, hidden-target/session-loss/late-response cases and keyboard/focus at approved desktop layout. Broader executed worker recovery evidence remains with native integration owner, not fabricated by this UI fixture. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-160, WORK-161, WORK-162, WORK-163, WORK-172, WORK-156) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
           ],
           "sharedGateIds": [],
           "basisReferences": []
@@ -4295,148 +3671,6 @@
       "contractErrors": []
     },
     {
-      "id": "WORK-165",
-      "category": "frontend",
-      "complexity": "medium",
-      "parentId": "WORK-100-BACKOFFICE",
-      "taskPath": "agent-tasks/WORK-165.md",
-      "title": "Deliver real whole-ScheduledTask editing, preview and operational commands",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-157",
-        "WORK-158",
-        "WORK-159",
-        "WORK-161",
-        "WORK-162",
-        "WORK-179",
-        "WORK-190",
-        "WORK-168",
-        "WORK-172",
-        "WORK-155",
-        "WORK-156"
-      ],
-      "acceptanceCriteria": "Deliver the accepted ScheduledTask main settings/name/enablement/trigger/job/resource/mapping/identity selectors above exactly Trigger and Job contextual configuration tabs, with separate history action. Selection changes update exact owner/schema/contract/identity context immediately and keep per-definition drafts isolated; incompatible mappings block publication. Distinguish shared configured trigger, job defaults, task input/overrides and affected-task impact. Whole-task preview from either tab uses authoritative calendar evaluator/time zone/next instants or truthfully event-driven behavior. Compose native RM08 publication/release/assignment/adoption and guarded task activation sequentially with exact independent original keys, completed/outstanding step facts and old active revision preserved while pending/rejected. Show inherited real workload identity and supported contract/build compatibility only; unsupported delegation cannot fall back. Add supported enable/disable/retire/run-now/cancel with fresh permissions and original operation recovery; cancellation does not claim physical settlement. Owns RM09-AC07, RM09-AC09, RM09-AC10, RM09-AC11, RM09-AC12, RM09-AC14, RM09-AC16, RM09-AC17, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC21, RM10-AC26, RM10-AC27, RM10-AC28, RM10-AC29, RM10-AC35, RM10-AC40.",
-      "validation": "Use approved two-tab design and exact uncovered preview approval; test selectors/per-definition drafts/mappings/identity, authoritative DST preview and no fake next time, shared setting scope/revalidation, whole-task conflict/partial/unknown operation recovery. Reuse actual scheduler/Configuration service and desktop fixture for create-preview-publish-adopt-activate and one selected manual command, with session/grant/outage and keyboard/focus checks. Document task versus trigger/job ownership and actual runtime gates. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158, WORK-159, WORK-161, WORK-162, WORK-164, WORK-190, WORK-168, WORK-172, WORK-155, WORK-156) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:4283ad0acf844d78aec8ff2d3f060d44",
-      "workOwnerTaskId": "WORK-100-BACKOFFICE",
-      "authorizationScopeIds": [
-        "portal",
-        "scheduler",
-        "configuration-portal",
-        "integration"
-      ],
-      "authorizationScopeBasis": "sha256:c3bfe0a3f2c3dbe4245eaa206b2f2c283c42e4ca80680531b31d422f10d6e192",
-      "workPaths": [
-        "implementations/typescript/applications/management-portal",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "docs/modules/management",
-        "docs/modules/coordination"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Deliver the accepted ScheduledTask main settings/name/enablement/trigger/job/resource/mapping/identity selectors above exactly Trigger and Job contextual configuration tabs, with separate history action. Selection changes update exact owner/schema/contract/identity context immediately and keep per-definition drafts isolated; incompatible mappings block publication. Distinguish shared configured trigger, job defaults, task input/overrides and affected-task impact. Whole-task preview from either tab uses authoritative calendar evaluator/time zone/next instants or truthfully event-driven behavior. Compose native RM08 publication/release/assignment/adoption and guarded task activation sequentially with exact independent original keys, completed/outstanding step facts and old active revision preserved while pending/rejected. Show inherited real workload identity and supported contract/build compatibility only; unsupported delegation cannot fall back. Add supported enable/disable/retire/run-now/cancel with fresh permissions and original operation recovery; cancellation does not claim physical settlement. Owns RM09-AC07, RM09-AC09, RM09-AC10, RM09-AC11, RM09-AC12, RM09-AC14, RM09-AC16, RM09-AC17, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC21, RM10-AC26, RM10-AC27, RM10-AC28, RM10-AC29, RM10-AC35, RM10-AC40."
-          ],
-          "description": "Use approved two-tab design and exact uncovered preview approval; test selectors/per-definition drafts/mappings/identity, authoritative DST preview and no fake next time, shared setting scope/revalidation, whole-task conflict/partial/unknown operation recovery. Reuse actual scheduler/Configuration service and desktop fixture for create-preview-publish-adopt-activate and one selected manual command, with session/grant/outage and keyboard/focus checks. Document task versus trigger/job ownership and actual runtime gates. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158, WORK-159, WORK-161, WORK-162, WORK-164, WORK-190, WORK-168, WORK-172, WORK-155, WORK-156) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Use approved two-tab design and exact uncovered preview approval; test selectors/per-definition drafts/mappings/identity, authoritative DST preview and no fake next time, shared setting scope/revalidation, whole-task conflict/partial/unknown operation recovery. Reuse actual scheduler/Configuration service and desktop fixture for create-preview-publish-adopt-activate and one selected manual command, with session/grant/outage and keyboard/focus checks. Document task versus trigger/job ownership and actual runtime gates. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158, WORK-159, WORK-161, WORK-162, WORK-164, WORK-190, WORK-168, WORK-172, WORK-155, WORK-156) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
-      "id": "WORK-170",
-      "category": "integration",
-      "complexity": "medium",
-      "parentId": "WORK-110",
-      "taskPath": "agent-tasks/WORK-170.md",
-      "title": "Complete maintained scheduler consumer composition and portable portal delivery",
-      "requirementIds": [],
-      "impactIds": [],
-      "dependsOn": [
-        "WORK-169",
-        "WORK-173",
-        "WORK-175",
-        "WORK-174",
-        "WORK-179",
-        "WORK-165",
-        "WORK-166",
-        "WORK-190",
-        "WORK-168",
-        "WORK-162"
-      ],
-      "acceptanceCriteria": "Deliver one maintained explicit opt-in CountryData scheduler recipe composing real central calendar and one application-produced/custom trigger through the public port, two ScheduledTasks sharing the same registered job, exact native workload/build/contracts, captured settings and durable original outcome/checkpoint example. Keep normal CountryData database-free/unmanaged default unchanged; no new consumer harness or independent worker fleet. Finish actual public C#/TypeScript SDK and portal composition gaps found at this boundary, and document migration/options/quotas/pause/drain/recovery/retention/upgrade/rollback. Reuse current real desktop/native owners for principal metadata, exact Configuration rollout and task/history flows, with few representative idle-definition/bounded-work observations, not a new qualification campaign. Produce current qualified-candidate cross-reference for all60 imported acceptance scenarios and material residual/external deployment limitations; missing acceptance remains incomplete. Owns RM09-AC01, RM09-AC02, RM09-AC03, RM09-AC04, RM09-AC05, RM09-AC06, RM09-AC07, RM09-AC08, RM09-AC09, RM09-AC10, RM09-AC11, RM09-AC12, RM09-AC13, RM09-AC14, RM09-AC15, RM09-AC16, RM09-AC17, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC20, RM10-AC32, RM10-AC33, RM10-AC34, RM10-AC35, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40 through integration of the component proofs, without claiming one small test proves every scenario.",
-      "validation": "Compile/run the maintained public consumer with existing CommonTesting units and current native package/provider/browser owners, verify exact candidate DLL/SDK bytes and impacted compatibility gates, and execute the focused hundreds-idle-definition bounded check. Reuse current task-specific evidence rather than duplicate complete matrices. Check actual qualified commit/inputs, screenshot fidelity and native cleanup, update consumer/operator/agent docs and record every remaining gap honestly. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-169, WORK-163, WORK-164, WORK-165, WORK-166, WORK-190, WORK-168, WORK-162) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-      "status": "Draft",
-      "taskTypeKey": "core.legacy",
-      "taskTypeVersion": "1.0",
-      "approvalGate": "none",
-      "targets": [],
-      "decisionIds": [],
-      "negativeCriteria": [],
-      "requiredOutputs": [],
-      "frontendType": null,
-      "storyId": null,
-      "instanceKey": "outcome:1a1bcb77cb38450c94cfcc08e763dd38",
-      "workOwnerTaskId": "WORK-110",
-      "authorizationScopeIds": [
-        "capability-contracts",
-        "configuration-portal",
-        "intake-design",
-        "integration",
-        "portal",
-        "scheduler"
-      ],
-      "authorizationScopeBasis": "sha256:99bbd8947743415b377d7f2f5904b68fa36dc4a2af26666042adb57fdff5d0c6",
-      "workPaths": [
-        "implementations/csharp/examples/CountryData/Coordination",
-        "implementations/csharp/examples/CountryData.UnitTests",
-        "implementations/csharp/src/CIS.Core/Management",
-        "implementations/typescript/packages/management-client",
-        "implementations/typescript/examples/node",
-        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
-        "implementations/typescript/applications/management-portal/README.md",
-        "docs/modules/management",
-        "docs/modules/coordination",
-        "docs/changes/CIS-0030",
-        ".github/skills"
-      ],
-      "assignee": null,
-      "verificationObligations": [
-        {
-          "id": "task-contract",
-          "criteria": [
-            "Deliver one maintained explicit opt-in CountryData scheduler recipe composing real central calendar and one application-produced/custom trigger through the public port, two ScheduledTasks sharing the same registered job, exact native workload/build/contracts, captured settings and durable original outcome/checkpoint example. Keep normal CountryData database-free/unmanaged default unchanged; no new consumer harness or independent worker fleet. Finish actual public C#/TypeScript SDK and portal composition gaps found at this boundary, and document migration/options/quotas/pause/drain/recovery/retention/upgrade/rollback. Reuse current real desktop/native owners for principal metadata, exact Configuration rollout and task/history flows, with few representative idle-definition/bounded-work observations, not a new qualification campaign. Produce current qualified-candidate cross-reference for all60 imported acceptance scenarios and material residual/external deployment limitations; missing acceptance remains incomplete. Owns RM09-AC01, RM09-AC02, RM09-AC03, RM09-AC04, RM09-AC05, RM09-AC06, RM09-AC07, RM09-AC08, RM09-AC09, RM09-AC10, RM09-AC11, RM09-AC12, RM09-AC13, RM09-AC14, RM09-AC15, RM09-AC16, RM09-AC17, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC20, RM10-AC32, RM10-AC33, RM10-AC34, RM10-AC35, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40 through integration of the component proofs, without claiming one small test proves every scenario."
-          ],
-          "description": "Compile/run the maintained public consumer with existing CommonTesting units and current native package/provider/browser owners, verify exact candidate DLL/SDK bytes and impacted compatibility gates, and execute the focused hundreds-idle-definition bounded check. Reuse current task-specific evidence rather than duplicate complete matrices. Check actual qualified commit/inputs, screenshot fidelity and native cleanup, update consumer/operator/agent docs and record every remaining gap honestly. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-169, WORK-163, WORK-164, WORK-165, WORK-166, WORK-190, WORK-168, WORK-162) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
-          "evidenceRoute": "review",
-          "evidenceExpectations": [
-            "Compile/run the maintained public consumer with existing CommonTesting units and current native package/provider/browser owners, verify exact candidate DLL/SDK bytes and impacted compatibility gates, and execute the focused hundreds-idle-definition bounded check. Reuse current task-specific evidence rather than duplicate complete matrices. Check actual qualified commit/inputs, screenshot fidelity and native cleanup, update consumer/operator/agent docs and record every remaining gap honestly. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-169, WORK-163, WORK-164, WORK-165, WORK-166, WORK-190, WORK-168, WORK-162) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
-          ],
-          "sharedGateIds": [],
-          "basisReferences": []
-        }
-      ],
-      "contractErrors": []
-    },
-    {
       "id": "WORK-196",
       "category": "frontend",
       "complexity": "medium",
@@ -4858,6 +4092,893 @@
           "evidenceRoute": "review",
           "evidenceExpectations": [
             "Use existing actual MSTest/Playwright/provider fixtures and current approved desktop screens. Retain old failure evidence, focused red reproduction and corrected named cases; verify exact current expected originals/effects and real native cleanup, scoped format/build and independent review. Include tests/docs in this leaf, no new harness/runtime/pin/package or broader qualification campaign. Standard full Ubuntu CI retry is charged once to202. User authorizes push/merge after verification; no release."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-162",
+      "category": "lifecycle",
+      "complexity": "medium",
+      "parentId": "WORK-140",
+      "taskPath": "agent-tasks/WORK-162.md",
+      "title": "Integrate managed worker rescan immutable build provenance and drain compatibility",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-161",
+        "WORK-158",
+        "WORK-160"
+      ],
+      "acceptanceCriteria": "Deliver the concrete Management-backed run source and bounded worker ready-run rescan using the existing managed bootstrap/control/reconciliation and Jobs owners. Each actual local immutable handler/startup build/contract binding is checked before selecting/entering work and copied to durable attempts; payload/desire labels do not supply authority or build identity. Missing compatible workers retain same pending/unknown run with bounded NoCompatibleWorkerVersion and no business retry consumed. Close new runs/retries/acquisitions/continuous iterations during local drain or Management outage, retain entered finite code/renewal/settlement dependencies, and join actual callback/scope lifetime. Reconnect/restart rescan authoritative responsibility; no lost local prompt or new independent execution fleet/lease/retry engine. Owns worker/lifecycle slices of RM10-AC01, RM10-AC14, RM10-AC17, RM10-AC18, RM10-AC19, RM10-AC20, RM10-AC29, RM10-AC32, RM10-AC36, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40.",
+      "validation": "Reuse existing actual native Management/Jobs/Coordination fixtures for closed-bootstrap/admission and current build/identity/contract selection, bounded rescan/reconnect, old-build finite drain and continuous next-iteration refusal. Test missing compatibility and unsupported rollback without changing ownership key or captured run. Keep original-outcome interrupted effect proof with delivery integration; document deployment/drain limits and review independently. Verify this owner consumes only the declared medium prerequisites (WORK-161, WORK-158, WORK-160) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:608cb090a35945908c7f3753b55492aa",
+      "workOwnerTaskId": "WORK-140",
+      "authorizationScopeIds": [
+        "scheduler",
+        "capability-contracts",
+        "integration"
+      ],
+      "authorizationScopeBasis": "sha256:b2c178b71e9a58ce4b1aada54aa4e675f80e565c6eb64fa1f16edc1ea6b693d3",
+      "workPaths": [
+        "implementations/csharp/src/CIS.Core/Jobs",
+        "implementations/csharp/src/CIS.Core/Management",
+        "implementations/csharp/src/CIS.CommonTesting",
+        "implementations/csharp/tests/CIS.Core.UnitTests/Jobs",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Coordination",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/coordination",
+        "docs/modules/management"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Deliver the concrete Management-backed run source and bounded worker ready-run rescan using the existing managed bootstrap/control/reconciliation and Jobs owners. Each actual local immutable handler/startup build/contract binding is checked before selecting/entering work and copied to durable attempts; payload/desire labels do not supply authority or build identity. Missing compatible workers retain same pending/unknown run with bounded NoCompatibleWorkerVersion and no business retry consumed. Close new runs/retries/acquisitions/continuous iterations during local drain or Management outage, retain entered finite code/renewal/settlement dependencies, and join actual callback/scope lifetime. Reconnect/restart rescan authoritative responsibility; no lost local prompt or new independent execution fleet/lease/retry engine. Owns worker/lifecycle slices of RM10-AC01, RM10-AC14, RM10-AC17, RM10-AC18, RM10-AC19, RM10-AC20, RM10-AC29, RM10-AC32, RM10-AC36, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40."
+          ],
+          "description": "Reuse existing actual native Management/Jobs/Coordination fixtures for closed-bootstrap/admission and current build/identity/contract selection, bounded rescan/reconnect, old-build finite drain and continuous next-iteration refusal. Test missing compatibility and unsupported rollback without changing ownership key or captured run. Keep original-outcome interrupted effect proof with delivery integration; document deployment/drain limits and review independently. Verify this owner consumes only the declared medium prerequisites (WORK-161, WORK-158, WORK-160) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Reuse existing actual native Management/Jobs/Coordination fixtures for closed-bootstrap/admission and current build/identity/contract selection, bounded rescan/reconnect, old-build finite drain and continuous next-iteration refusal. Test missing compatibility and unsupported rollback without changing ownership key or captured run. Keep original-outcome interrupted effect proof with delivery integration; document deployment/drain limits and review independently. Verify this owner consumes only the declared medium prerequisites (WORK-161, WORK-158, WORK-160) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-169",
+      "category": "integration",
+      "complexity": "medium",
+      "parentId": "WORK-110",
+      "taskPath": "agent-tasks/WORK-169.md",
+      "title": "Integrate RM04 scheduler ingress, durable outcome delivery and original recovery",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-157",
+        "WORK-158",
+        "WORK-160",
+        "WORK-161",
+        "WORK-162"
+      ],
+      "acceptanceCriteria": "Deliver the concrete existing RM04 consumption adapter into the common programmatic event port and durable application-to-Management progress/outcome path. Acknowledge only committed durable/recoverable responsibility; never hold inbox/native callback transaction for full job execution. Notifications are bounded per-run/reference prompts, not4MiB fanout envelopes or execution authority; startup/reconnect/uncertain handoff rescan authoritative runs. Stage outcome intent beside business effects/original RM03 result in the application\u0027s original protected RM02 context where supported; already-entered work settles without synchronous Management reporting and committed delivery survives closed new-work admission. Recover the same run/operation/capsule through commit acknowledgement loss, takeover and compatible build replacement; preserve recorded failure/cancellation and unknown, no business replay by default. A declared consumer checkpoint proves protected safe-boundary continuation and incompatible upgrade/rollback refusal, without generic checkpoint machinery. Owns RM09-AC17 and RM10-AC08, RM10-AC14, RM10-AC15, RM10-AC16, RM10-AC17, RM10-AC18, RM10-AC19, RM10-AC20, RM10-AC22, RM10-AC23, RM10-AC31, RM10-AC36, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40.",
+      "validation": "Reuse actual owned PostgreSQL/RabbitMQ/HTTPS and existing Coordination/Operations/Messaging process fixtures for transactional ingress/outbox, lost notification/restart rescan, one original committed effect, unknown commit, ordered/late reports, graceful old build and forced compatible replacement/checkpoint. Verify both applications\u0027 real native authority/guard and joined callback/provider/drain ownership; no remote rollback inference. Document exact handoff/retry/result/protection ownership and unverified external failover boundaries. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158, WORK-160, WORK-161, WORK-162) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:02464df00c1042be875c20fbf509cb9c",
+      "workOwnerTaskId": "WORK-110",
+      "authorizationScopeIds": [
+        "scheduler",
+        "integration"
+      ],
+      "authorizationScopeBasis": "sha256:863de17fd48f27a908f1eba856cac69a92a5a59b5b2824eb3eac640d7c236270",
+      "workPaths": [
+        "implementations/csharp/src/CIS.Core/Management",
+        "implementations/csharp/src/CIS.Core/Jobs",
+        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
+        "implementations/csharp/applications/CIS.Management.Service/ManagementServiceApplication.Metadata.cs",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Coordination",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging",
+        "docs/modules/management",
+        "docs/modules/coordination"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Deliver the concrete existing RM04 consumption adapter into the common programmatic event port and durable application-to-Management progress/outcome path. Acknowledge only committed durable/recoverable responsibility; never hold inbox/native callback transaction for full job execution. Notifications are bounded per-run/reference prompts, not4MiB fanout envelopes or execution authority; startup/reconnect/uncertain handoff rescan authoritative runs. Stage outcome intent beside business effects/original RM03 result in the application\u0027s original protected RM02 context where supported; already-entered work settles without synchronous Management reporting and committed delivery survives closed new-work admission. Recover the same run/operation/capsule through commit acknowledgement loss, takeover and compatible build replacement; preserve recorded failure/cancellation and unknown, no business replay by default. A declared consumer checkpoint proves protected safe-boundary continuation and incompatible upgrade/rollback refusal, without generic checkpoint machinery. Owns RM09-AC17 and RM10-AC08, RM10-AC14, RM10-AC15, RM10-AC16, RM10-AC17, RM10-AC18, RM10-AC19, RM10-AC20, RM10-AC22, RM10-AC23, RM10-AC31, RM10-AC36, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40."
+          ],
+          "description": "Reuse actual owned PostgreSQL/RabbitMQ/HTTPS and existing Coordination/Operations/Messaging process fixtures for transactional ingress/outbox, lost notification/restart rescan, one original committed effect, unknown commit, ordered/late reports, graceful old build and forced compatible replacement/checkpoint. Verify both applications\u0027 real native authority/guard and joined callback/provider/drain ownership; no remote rollback inference. Document exact handoff/retry/result/protection ownership and unverified external failover boundaries. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158, WORK-160, WORK-161, WORK-162) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Reuse actual owned PostgreSQL/RabbitMQ/HTTPS and existing Coordination/Operations/Messaging process fixtures for transactional ingress/outbox, lost notification/restart rescan, one original committed effect, unknown commit, ordered/late reports, graceful old build and forced compatible replacement/checkpoint. Verify both applications\u0027 real native authority/guard and joined callback/provider/drain ownership; no remote rollback inference. Document exact handoff/retry/result/protection ownership and unverified external failover boundaries. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes only the declared medium prerequisites (WORK-157, WORK-158, WORK-160, WORK-161, WORK-162) and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-175",
+      "category": "frontend",
+      "complexity": "medium",
+      "parentId": "WORK-163",
+      "taskPath": "agent-tasks/WORK-175.md",
+      "title": "Deliver future trusted application feature catalog and versioned participation inspection",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-151",
+        "WORK-152",
+        "WORK-171",
+        "WORK-155",
+        "WORK-156",
+        "WORK-157",
+        "WORK-173"
+      ],
+      "acceptanceCriteria": "When the real native owner exists, populate R07 feature groups from trusted immutable exact owner/kind/scope/definition/version descriptions with independent bounded observed instance participation. Show real names/configuration/contracts/versions and actual supported operations, maintaining explicit conflict/stale/absent/unknown/unsupported states and exact authorized feature/report detail/navigation. Reported inventory cannot install schemas, create handlers, grant permission or establish definition compatibility. Enable only delivered owner-backed allowed actions through separately qualified flows; no fabricated RuleEngine/provider/Task/history or browser scheduler. Preserve sibling diagnostics/technical details and original full163 logical-catalog acceptance. Owns trusted capability portions of RM09-AC04/05/08/09/10/12/14/15/16/17/18/19/20. This future slice remains unstarted under the explicit contract-identification-only Scheduler steering.",
+      "validation": "Future real native catalog conflict/exact version/participation paging and authorization, bounded unknown-safe CSharp/TypeScript consumer wiring, approved R07 actual desktop panels/copy/focus and protected lifecycle, independent review/docs. Missing owner remains unsupported, never fixture success. Refine direct current-inspection sibling dependency once native IDs exist. Keep original WORK-100-BACKOFFICE pool and full original163 provenance; no extra capacity.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:8f701f03cb004703aa13a276f56630bb",
+      "workOwnerTaskId": "WORK-100-BACKOFFICE",
+      "authorizationScopeIds": [
+        "portal",
+        "capability-contracts",
+        "scheduler",
+        "integration",
+        "intake-design"
+      ],
+      "authorizationScopeBasis": "sha256:1b4841352bafc55c893407b39708a6ee91dcacd145c3e618ac0da57511de3a8a",
+      "workPaths": [
+        "implementations/typescript/applications/management-portal",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/management",
+        "docs/changes/CIS-0030"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "When the real native owner exists, populate R07 feature groups from trusted immutable exact owner/kind/scope/definition/version descriptions with independent bounded observed instance participation. Show real names/configuration/contracts/versions and actual supported operations, maintaining explicit conflict/stale/absent/unknown/unsupported states and exact authorized feature/report detail/navigation. Reported inventory cannot install schemas, create handlers, grant permission or establish definition compatibility. Enable only delivered owner-backed allowed actions through separately qualified flows; no fabricated RuleEngine/provider/Task/history or browser scheduler. Preserve sibling diagnostics/technical details and original full163 logical-catalog acceptance. Owns trusted capability portions of RM09-AC04/05/08/09/10/12/14/15/16/17/18/19/20. This future slice remains unstarted under the explicit contract-identification-only Scheduler steering."
+          ],
+          "description": "Future real native catalog conflict/exact version/participation paging and authorization, bounded unknown-safe CSharp/TypeScript consumer wiring, approved R07 actual desktop panels/copy/focus and protected lifecycle, independent review/docs. Missing owner remains unsupported, never fixture success. Refine direct current-inspection sibling dependency once native IDs exist. Keep original WORK-100-BACKOFFICE pool and full original163 provenance; no extra capacity.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Future real native catalog conflict/exact version/participation paging and authorization, bounded unknown-safe CSharp/TypeScript consumer wiring, approved R07 actual desktop panels/copy/focus and protected lifecycle, independent review/docs. Missing owner remains unsupported, never fixture success. Refine direct current-inspection sibling dependency once native IDs exist. Keep original WORK-100-BACKOFFICE pool and full original163 provenance; no extra capacity."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-157",
+      "category": "backend",
+      "complexity": "medium",
+      "parentId": "WORK-090",
+      "taskPath": "agent-tasks/WORK-157.md",
+      "title": "Implement qualified scheduler persistence, trusted catalog and coherent active revisions",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-151",
+        "WORK-152",
+        "WORK-171",
+        "WORK-154",
+        "WORK-204"
+      ],
+      "acceptanceCriteria": "Extend the one Management PostgreSQL authority through explicit versioned migration/readiness and optional scheduler backend companion. Persist trusted immutable definition/configured-trigger/task revisions, logical identities, desired/active references and bounded execution capsules with positive configured quota; normal startup does no DDL and unselected consumers stay compatible. Apply trusted catalog conflicts and guarded task preview/promotion using exact original Operations/Audit conventions and RM08 publication/release/assignment/owner-adoption. Prior active revision remains until coherent promotion/disable; shared changes visibly revalidate every affected task against current preconditions without overwriting edits. Definitions are passive; unsupported mapper/editor/identity/contract blocks activation. Preserve exact names/IDs and configuration ownership; no arbitrary executable handler creation. Owns RM10-AC01, RM10-AC02, RM10-AC03, RM10-AC11, RM10-AC12, RM10-AC13, RM10-AC27, RM10-AC28, RM10-AC29, RM10-AC31, RM10-AC35, RM10-AC40. RM10 continuation reconciliation: reuse the optional scheduler backend companion and explicit v4 migration; preserve exact active snapshot ownership, inherited identity and original-effect provenance under the reviewed204 contract delta. Protect scheduler settings/identity/capsule references from RM08 and registration cleanup. See rm10-contract-reconciliation.md; profile/resource amendment is approved; actual storage and eligible owner admission still precede native work.",
+      "validation": "Prove explicit migration from retained schema, startup read-only readiness, trusted version conflicts and exact target authorization. Run native guarded active-revision/shared-edit/adoption/ETag races and original operation replay/Audit rollback cases. Reserve shared schema edits to this owner; document options, transaction/lock order, adoption boundaries and migration. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-151, WORK-152, WORK-171, WORK-154, WORK-204); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent. Reuse the approved layouts and existing fixtures; preserve old v1 discovery while the complete installed inventory uses the explicit compatible extended profile. Record real migration/authority/epoch/retention and false-support tests in this leaf.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:c54499a8c8cc4c4cbcf8dd3ddda3ab61",
+      "workOwnerTaskId": "WORK-090",
+      "authorizationScopeIds": [
+        "capability-contracts",
+        "configuration-portal",
+        "intake-design",
+        "integration",
+        "portal",
+        "scheduler"
+      ],
+      "authorizationScopeBasis": "sha256:5fc37ab5dab47c5e5f3ed43230748abbdf1462432a62b121ba03fa56b6063787",
+      "workPaths": [
+        "implementations/csharp/applications/CIS.Management.Service/Backends",
+        "implementations/csharp/applications/CIS.Management.Service/Persistence",
+        "implementations/csharp/applications/CIS.Management.Service/Configuration",
+        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
+        "implementations/csharp/applications/CIS.Management.Service/ManagementServiceOptions.cs",
+        "implementations/csharp/applications/CIS.Management.Service/ManagementServiceApplication.cs",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/management"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Extend the one Management PostgreSQL authority through explicit versioned migration/readiness and optional scheduler backend companion. Persist trusted immutable definition/configured-trigger/task revisions, logical identities, desired/active references and bounded execution capsules with positive configured quota; normal startup does no DDL and unselected consumers stay compatible. Apply trusted catalog conflicts and guarded task preview/promotion using exact original Operations/Audit conventions and RM08 publication/release/assignment/owner-adoption. Prior active revision remains until coherent promotion/disable; shared changes visibly revalidate every affected task against current preconditions without overwriting edits. Definitions are passive; unsupported mapper/editor/identity/contract blocks activation. Preserve exact names/IDs and configuration ownership; no arbitrary executable handler creation. Owns RM10-AC01, RM10-AC02, RM10-AC03, RM10-AC11, RM10-AC12, RM10-AC13, RM10-AC27, RM10-AC28, RM10-AC29, RM10-AC31, RM10-AC35, RM10-AC40. RM10 continuation reconciliation: reuse the optional scheduler backend companion and explicit v4 migration; preserve exact active snapshot ownership, inherited identity and original-effect provenance under the reviewed204 contract delta. Protect scheduler settings/identity/capsule references from RM08 and registration cleanup. See rm10-contract-reconciliation.md; profile/resource amendment is approved; actual storage and eligible owner admission still precede native work."
+          ],
+          "description": "Prove explicit migration from retained schema, startup read-only readiness, trusted version conflicts and exact target authorization. Run native guarded active-revision/shared-edit/adoption/ETag races and original operation replay/Audit rollback cases. Reserve shared schema edits to this owner; document options, transaction/lock order, adoption boundaries and migration. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-151, WORK-152, WORK-171, WORK-154, WORK-204); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent. Reuse the approved layouts and existing fixtures; preserve old v1 discovery while the complete installed inventory uses the explicit compatible extended profile. Record real migration/authority/epoch/retention and false-support tests in this leaf.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Prove explicit migration from retained schema, startup read-only readiness, trusted version conflicts and exact target authorization. Run native guarded active-revision/shared-edit/adoption/ETag races and original operation replay/Audit rollback cases. Reserve shared schema edits to this owner; document options, transaction/lock order, adoption boundaries and migration. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-151, WORK-152, WORK-171, WORK-154, WORK-204); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent. Reuse the approved layouts and existing fixtures; preserve old v1 discovery while the complete installed inventory uses the explicit compatible extended profile. Record real migration/authority/epoch/retention and false-support tests in this leaf."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-165",
+      "category": "frontend",
+      "complexity": "medium",
+      "parentId": "WORK-100-BACKOFFICE",
+      "taskPath": "agent-tasks/WORK-165.md",
+      "title": "Deliver real whole-ScheduledTask editing, preview and operational commands",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-157",
+        "WORK-158",
+        "WORK-159",
+        "WORK-161",
+        "WORK-162",
+        "WORK-179",
+        "WORK-190",
+        "WORK-168",
+        "WORK-172",
+        "WORK-155",
+        "WORK-156"
+      ],
+      "acceptanceCriteria": "Deliver the accepted ScheduledTask main settings/name/enablement/trigger/job/resource/mapping/identity selectors above exactly Trigger and Job contextual configuration tabs, with separate history action. Selection changes update exact owner/schema/contract/identity context immediately and keep per-definition drafts isolated; incompatible mappings block publication. Distinguish shared configured trigger, job defaults, task input/overrides and affected-task impact. Whole-task preview from either tab uses authoritative calendar evaluator/time zone/next instants or truthfully event-driven behavior. Compose native RM08 publication/release/assignment/adoption and guarded task activation sequentially with exact independent original keys, completed/outstanding step facts and old active revision preserved while pending/rejected. Show inherited real workload identity and supported contract/build compatibility only; unsupported delegation cannot fall back. Add supported enable/disable/retire/run-now/cancel with fresh permissions and original operation recovery; cancellation does not claim physical settlement. Owns RM09-AC07, RM09-AC09, RM09-AC10, RM09-AC11, RM09-AC12, RM09-AC14, RM09-AC16, RM09-AC17, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC21, RM10-AC26, RM10-AC27, RM10-AC28, RM10-AC29, RM10-AC35, RM10-AC40.",
+      "validation": "Use approved two-tab design and exact uncovered preview approval; test selectors/per-definition drafts/mappings/identity, authoritative DST preview and no fake next time, shared setting scope/revalidation, whole-task conflict/partial/unknown operation recovery. Reuse actual scheduler/Configuration service and desktop fixture for create-preview-publish-adopt-activate and one selected manual command, with session/grant/outage and keyboard/focus checks. Document task versus trigger/job ownership and actual runtime gates. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-157, WORK-158, WORK-159, WORK-161, WORK-162, WORK-179, WORK-190, WORK-168, WORK-172, WORK-155, WORK-156); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:4283ad0acf844d78aec8ff2d3f060d44",
+      "workOwnerTaskId": "WORK-100-BACKOFFICE",
+      "authorizationScopeIds": [
+        "portal",
+        "scheduler",
+        "configuration-portal",
+        "integration"
+      ],
+      "authorizationScopeBasis": "sha256:8236f17adedf5a1548e3bc7e18af8baab8538de53a03fec57112641778ac442d",
+      "workPaths": [
+        "implementations/typescript/applications/management-portal",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/management",
+        "docs/modules/coordination"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Deliver the accepted ScheduledTask main settings/name/enablement/trigger/job/resource/mapping/identity selectors above exactly Trigger and Job contextual configuration tabs, with separate history action. Selection changes update exact owner/schema/contract/identity context immediately and keep per-definition drafts isolated; incompatible mappings block publication. Distinguish shared configured trigger, job defaults, task input/overrides and affected-task impact. Whole-task preview from either tab uses authoritative calendar evaluator/time zone/next instants or truthfully event-driven behavior. Compose native RM08 publication/release/assignment/adoption and guarded task activation sequentially with exact independent original keys, completed/outstanding step facts and old active revision preserved while pending/rejected. Show inherited real workload identity and supported contract/build compatibility only; unsupported delegation cannot fall back. Add supported enable/disable/retire/run-now/cancel with fresh permissions and original operation recovery; cancellation does not claim physical settlement. Owns RM09-AC07, RM09-AC09, RM09-AC10, RM09-AC11, RM09-AC12, RM09-AC14, RM09-AC16, RM09-AC17, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC21, RM10-AC26, RM10-AC27, RM10-AC28, RM10-AC29, RM10-AC35, RM10-AC40."
+          ],
+          "description": "Use approved two-tab design and exact uncovered preview approval; test selectors/per-definition drafts/mappings/identity, authoritative DST preview and no fake next time, shared setting scope/revalidation, whole-task conflict/partial/unknown operation recovery. Reuse actual scheduler/Configuration service and desktop fixture for create-preview-publish-adopt-activate and one selected manual command, with session/grant/outage and keyboard/focus checks. Document task versus trigger/job ownership and actual runtime gates. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-157, WORK-158, WORK-159, WORK-161, WORK-162, WORK-179, WORK-190, WORK-168, WORK-172, WORK-155, WORK-156); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Use approved two-tab design and exact uncovered preview approval; test selectors/per-definition drafts/mappings/identity, authoritative DST preview and no fake next time, shared setting scope/revalidation, whole-task conflict/partial/unknown operation recovery. Reuse actual scheduler/Configuration service and desktop fixture for create-preview-publish-adopt-activate and one selected manual command, with session/grant/outage and keyboard/focus checks. Document task versus trigger/job ownership and actual runtime gates. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-157, WORK-158, WORK-159, WORK-161, WORK-162, WORK-179, WORK-190, WORK-168, WORK-172, WORK-155, WORK-156); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-166",
+      "category": "frontend",
+      "complexity": "medium",
+      "parentId": "WORK-100-BACKOFFICE",
+      "taskPath": "agent-tasks/WORK-166.md",
+      "title": "Deliver scoped event/run/attempt history and worker-provenance details",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-160",
+        "WORK-161",
+        "WORK-162",
+        "WORK-173",
+        "WORK-175",
+        "WORK-172",
+        "WORK-156"
+      ],
+      "acceptanceCriteria": "Replace unavailable history states only with actual authorized scheduler API records: separate task history, aggregate job history over the same logical runs, event detail and run attempt expansion/linked detail. Preserve exact application/environment/task/job/resource context and bounded filters/pages/cursors. Present captured configuration/revision/identity facts; configured actor, producer, optional requester, actual executor/profile and reported instance remain distinct. Each attempt shows actual release/build/handler and execution/recovery role, mixed-version transitions, NoCompatibleWorkerVersion, unknown original provenance and stale observed ages without desired-version substitution. Distinguish waiting, committed business outcome, unknown, cancel request and actual settlement. Do not reveal unauthorized result/input/detail references or invent task/event bindings/history samples. Owns RM09-AC04, RM09-AC05, RM09-AC06, RM09-AC10, RM09-AC14, RM09-AC15, RM09-AC16, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC22, RM10-AC23, RM10-AC24, RM10-AC29, RM10-AC30, RM10-AC36, RM10-AC38, RM10-AC40.",
+      "validation": "Test exact projections, same-run Task/Job identity, mixed-build/recovered original attribution, unknown and stale labels, bounded paging and protected result links. Reuse real authenticated scheduler store/API fixture and desktop checks for history/run/attempt navigation, hidden-target/session-loss/late-response cases and keyboard/focus at approved desktop layout. Broader executed worker recovery evidence remains with native integration owner, not fabricated by this UI fixture. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-160, WORK-161, WORK-162, WORK-173, WORK-175, WORK-172, WORK-156); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:f5c5f08e782f4687a8187346f71e23f4",
+      "workOwnerTaskId": "WORK-100-BACKOFFICE",
+      "authorizationScopeIds": [
+        "portal",
+        "scheduler",
+        "integration"
+      ],
+      "authorizationScopeBasis": "sha256:d9b8e56ea39a37c8a214b7c5c486fd5f1cfad24f8233163ff8359def1da6a855",
+      "workPaths": [
+        "implementations/typescript/applications/management-portal",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/management"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Replace unavailable history states only with actual authorized scheduler API records: separate task history, aggregate job history over the same logical runs, event detail and run attempt expansion/linked detail. Preserve exact application/environment/task/job/resource context and bounded filters/pages/cursors. Present captured configuration/revision/identity facts; configured actor, producer, optional requester, actual executor/profile and reported instance remain distinct. Each attempt shows actual release/build/handler and execution/recovery role, mixed-version transitions, NoCompatibleWorkerVersion, unknown original provenance and stale observed ages without desired-version substitution. Distinguish waiting, committed business outcome, unknown, cancel request and actual settlement. Do not reveal unauthorized result/input/detail references or invent task/event bindings/history samples. Owns RM09-AC04, RM09-AC05, RM09-AC06, RM09-AC10, RM09-AC14, RM09-AC15, RM09-AC16, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC22, RM10-AC23, RM10-AC24, RM10-AC29, RM10-AC30, RM10-AC36, RM10-AC38, RM10-AC40."
+          ],
+          "description": "Test exact projections, same-run Task/Job identity, mixed-build/recovered original attribution, unknown and stale labels, bounded paging and protected result links. Reuse real authenticated scheduler store/API fixture and desktop checks for history/run/attempt navigation, hidden-target/session-loss/late-response cases and keyboard/focus at approved desktop layout. Broader executed worker recovery evidence remains with native integration owner, not fabricated by this UI fixture. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-160, WORK-161, WORK-162, WORK-173, WORK-175, WORK-172, WORK-156); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Test exact projections, same-run Task/Job identity, mixed-build/recovered original attribution, unknown and stale labels, bounded paging and protected result links. Reuse real authenticated scheduler store/API fixture and desktop checks for history/run/attempt navigation, hidden-target/session-loss/late-response cases and keyboard/focus at approved desktop layout. Broader executed worker recovery evidence remains with native integration owner, not fabricated by this UI fixture. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-160, WORK-161, WORK-162, WORK-173, WORK-175, WORK-172, WORK-156); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-170",
+      "category": "integration",
+      "complexity": "medium",
+      "parentId": "WORK-110",
+      "taskPath": "agent-tasks/WORK-170.md",
+      "title": "Complete maintained scheduler consumer composition and portable portal delivery",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-169",
+        "WORK-173",
+        "WORK-175",
+        "WORK-174",
+        "WORK-179",
+        "WORK-165",
+        "WORK-166",
+        "WORK-190",
+        "WORK-168",
+        "WORK-162"
+      ],
+      "acceptanceCriteria": "Deliver one maintained explicit opt-in CountryData scheduler recipe composing real central calendar and one application-produced/custom trigger through the public port, two ScheduledTasks sharing the same registered job, exact native workload/build/contracts, captured settings and durable original outcome/checkpoint example. Keep normal CountryData database-free/unmanaged default unchanged; no new consumer harness or independent worker fleet. Finish actual public C#/TypeScript SDK and portal composition gaps found at this boundary, and document migration/options/quotas/pause/drain/recovery/retention/upgrade/rollback. Reuse current real desktop/native owners for principal metadata, exact Configuration rollout and task/history flows, with few representative idle-definition/bounded-work observations, not a new qualification campaign. Produce current qualified-candidate cross-reference for all60 imported acceptance scenarios and material residual/external deployment limitations; missing acceptance remains incomplete. Owns RM09-AC01, RM09-AC02, RM09-AC03, RM09-AC04, RM09-AC05, RM09-AC06, RM09-AC07, RM09-AC08, RM09-AC09, RM09-AC10, RM09-AC11, RM09-AC12, RM09-AC13, RM09-AC14, RM09-AC15, RM09-AC16, RM09-AC17, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC20, RM10-AC32, RM10-AC33, RM10-AC34, RM10-AC35, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40 through integration of the component proofs, without claiming one small test proves every scenario.",
+      "validation": "Compile/run the maintained public consumer with existing CommonTesting units and current native package/provider/browser owners, verify exact candidate DLL/SDK bytes and impacted compatibility gates, and execute the focused hundreds-idle-definition bounded check. Reuse current task-specific evidence rather than duplicate complete matrices. Check actual qualified commit/inputs, screenshot fidelity and native cleanup, update consumer/operator/agent docs and record every remaining gap honestly. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-169, WORK-173, WORK-175, WORK-174, WORK-179, WORK-165, WORK-166, WORK-190, WORK-168, WORK-162); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:1a1bcb77cb38450c94cfcc08e763dd38",
+      "workOwnerTaskId": "WORK-110",
+      "authorizationScopeIds": [
+        "capability-contracts",
+        "configuration-portal",
+        "intake-design",
+        "integration",
+        "portal",
+        "scheduler"
+      ],
+      "authorizationScopeBasis": "sha256:5fc37ab5dab47c5e5f3ed43230748abbdf1462432a62b121ba03fa56b6063787",
+      "workPaths": [
+        "implementations/csharp/examples/CountryData/Coordination",
+        "implementations/csharp/examples/CountryData.UnitTests",
+        "implementations/csharp/src/CIS.Core/Management",
+        "implementations/typescript/packages/management-client",
+        "implementations/typescript/examples/node",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "implementations/typescript/applications/management-portal/README.md",
+        "docs/modules/management",
+        "docs/modules/coordination",
+        "docs/changes/CIS-0030",
+        ".github/skills"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Deliver one maintained explicit opt-in CountryData scheduler recipe composing real central calendar and one application-produced/custom trigger through the public port, two ScheduledTasks sharing the same registered job, exact native workload/build/contracts, captured settings and durable original outcome/checkpoint example. Keep normal CountryData database-free/unmanaged default unchanged; no new consumer harness or independent worker fleet. Finish actual public C#/TypeScript SDK and portal composition gaps found at this boundary, and document migration/options/quotas/pause/drain/recovery/retention/upgrade/rollback. Reuse current real desktop/native owners for principal metadata, exact Configuration rollout and task/history flows, with few representative idle-definition/bounded-work observations, not a new qualification campaign. Produce current qualified-candidate cross-reference for all60 imported acceptance scenarios and material residual/external deployment limitations; missing acceptance remains incomplete. Owns RM09-AC01, RM09-AC02, RM09-AC03, RM09-AC04, RM09-AC05, RM09-AC06, RM09-AC07, RM09-AC08, RM09-AC09, RM09-AC10, RM09-AC11, RM09-AC12, RM09-AC13, RM09-AC14, RM09-AC15, RM09-AC16, RM09-AC17, RM09-AC18, RM09-AC19, RM09-AC20 and RM10-AC20, RM10-AC32, RM10-AC33, RM10-AC34, RM10-AC35, RM10-AC37, RM10-AC38, RM10-AC39, RM10-AC40 through integration of the component proofs, without claiming one small test proves every scenario."
+          ],
+          "description": "Compile/run the maintained public consumer with existing CommonTesting units and current native package/provider/browser owners, verify exact candidate DLL/SDK bytes and impacted compatibility gates, and execute the focused hundreds-idle-definition bounded check. Reuse current task-specific evidence rather than duplicate complete matrices. Check actual qualified commit/inputs, screenshot fidelity and native cleanup, update consumer/operator/agent docs and record every remaining gap honestly. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-169, WORK-173, WORK-175, WORK-174, WORK-179, WORK-165, WORK-166, WORK-190, WORK-168, WORK-162); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Compile/run the maintained public consumer with existing CommonTesting units and current native package/provider/browser owners, verify exact candidate DLL/SDK bytes and impacted compatibility gates, and execute the focused hundreds-idle-definition bounded check. Reuse current task-specific evidence rather than duplicate complete matrices. Check actual qualified commit/inputs, screenshot fidelity and native cleanup, update consumer/operator/agent docs and record every remaining gap honestly. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-169, WORK-173, WORK-175, WORK-174, WORK-179, WORK-165, WORK-166, WORK-190, WORK-168, WORK-162); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-159",
+      "category": "backend",
+      "complexity": "medium",
+      "parentId": "WORK-090",
+      "taskPath": "agent-tasks/WORK-159.md",
+      "title": "Implement authoritative calendar evaluator and bounded replicated production",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-157",
+        "WORK-158"
+      ],
+      "acceptanceCriteria": "Implement one pure BCL evaluator shared by authoritative preview and Management calendar production for FixedDelay/Daily/Weekly. Validate IANA zone, Skip invalid local times and OnceAtEarlierInstant repeats, explicit missed policies/defaults and bounded chronological catch-up. In one qualified transaction atomically arbitrate due instant/event/run set/progress across replicas, with canonical instant identity independent of revision. Active boundary changes supersede unadmitted old backlog honestly; unchanged pause/resume retains cursor. FixedDelay has exactly one designated TaskId/predecessor/successor, completion-relative timing, explicit immediate/Continue choices and default terminal pause; unresolved predecessor never advances and manual runs never advance it. Use existing sequential Management readiness/lifecycle with at most100 due records per yielding batch; no self-bootstrap cycle, per-trigger thread, unbounded ticks or poll history. Owns RM10-AC04, RM10-AC05, RM10-AC06, RM10-AC07, RM10-AC13, RM10-AC34. Completion of this leaf requires WORK-160 authoritative predecessor outcome/attempt semantics for FixedDelay; component work may progress in parallel but cannot close on substitute completion feedback.",
+      "validation": "Use controllable time for zone/unavailable zone/DST/preview, boundary edits, all missed policies/window/batch and FixedDelay retry/unknown/disabled-task/resume/delay edit cases. Reuse real two-root PostgreSQL arbitration and commit-boundary interruption proof for no duplicate/lost cursor progress. Document production policies and quiet bounded idle behavior. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-157, WORK-158); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent. Before closure, use WORK-160 actual native outcome authority to prove FixedDelay predecessor/recovery/successor cases; pure evaluator or mocked feedback alone is insufficient.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:280a9dcb3dde4be79a9d574792477a64",
+      "workOwnerTaskId": "WORK-090",
+      "authorizationScopeIds": [
+        "scheduler",
+        "integration"
+      ],
+      "authorizationScopeBasis": "sha256:863de17fd48f27a908f1eba856cac69a92a5a59b5b2824eb3eac640d7c236270",
+      "workPaths": [
+        "implementations/csharp/src/CIS.Core/Jobs",
+        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
+        "implementations/csharp/applications/CIS.Management.Service/Persistence",
+        "implementations/csharp/tests/CIS.Core.UnitTests/Jobs",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/coordination",
+        "docs/modules/management"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Implement one pure BCL evaluator shared by authoritative preview and Management calendar production for FixedDelay/Daily/Weekly. Validate IANA zone, Skip invalid local times and OnceAtEarlierInstant repeats, explicit missed policies/defaults and bounded chronological catch-up. In one qualified transaction atomically arbitrate due instant/event/run set/progress across replicas, with canonical instant identity independent of revision. Active boundary changes supersede unadmitted old backlog honestly; unchanged pause/resume retains cursor. FixedDelay has exactly one designated TaskId/predecessor/successor, completion-relative timing, explicit immediate/Continue choices and default terminal pause; unresolved predecessor never advances and manual runs never advance it. Use existing sequential Management readiness/lifecycle with at most100 due records per yielding batch; no self-bootstrap cycle, per-trigger thread, unbounded ticks or poll history. Owns RM10-AC04, RM10-AC05, RM10-AC06, RM10-AC07, RM10-AC13, RM10-AC34. Completion of this leaf requires WORK-160 authoritative predecessor outcome/attempt semantics for FixedDelay; component work may progress in parallel but cannot close on substitute completion feedback."
+          ],
+          "description": "Use controllable time for zone/unavailable zone/DST/preview, boundary edits, all missed policies/window/batch and FixedDelay retry/unknown/disabled-task/resume/delay edit cases. Reuse real two-root PostgreSQL arbitration and commit-boundary interruption proof for no duplicate/lost cursor progress. Document production policies and quiet bounded idle behavior. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-157, WORK-158); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent. Before closure, use WORK-160 actual native outcome authority to prove FixedDelay predecessor/recovery/successor cases; pure evaluator or mocked feedback alone is insufficient.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Use controllable time for zone/unavailable zone/DST/preview, boundary edits, all missed policies/window/batch and FixedDelay retry/unknown/disabled-task/resume/delay edit cases. Reuse real two-root PostgreSQL arbitration and commit-boundary interruption proof for no duplicate/lost cursor progress. Document production policies and quiet bounded idle behavior. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-157, WORK-158); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent. Before closure, use WORK-160 actual native outcome authority to prove FixedDelay predecessor/recovery/successor cases; pure evaluator or mocked feedback alone is insufficient."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-161",
+      "category": "lifecycle",
+      "complexity": "medium",
+      "parentId": "WORK-140",
+      "taskPath": "agent-tasks/WORK-161.md",
+      "title": "Integrate durable attempt entry captured settings and exact execution contracts",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-151",
+        "WORK-152",
+        "WORK-157",
+        "WORK-158",
+        "WORK-160"
+      ],
+      "acceptanceCriteria": "Integrate the optional durable scheduler attempt-entry gate into existing Jobs after actual workload scope/current authorization/RM05 grant and before effect-producing callback. Record admitted provenance and separately observe actual entry; unknown/refused admission never enters code. Recheck local/managed/drain/lease/compatibility after awaits and preserve exact stable-key occupancy, original operation and actual callback/scope settlement. Add typed detached captured business settings without replacing live Configuration roots, and explicit binding-owned start/recover/checkpoint compatibility; event-driven external occurrences need no fake calendar while legacy recurrence stays compatible. Changing profile aliases or release labels cannot reinterpret old admitted identity/settings/contracts. Owns runtime slices of RM10-AC03, RM10-AC11, RM10-AC12, RM10-AC13, RM10-AC14, RM10-AC15, RM10-AC17, RM10-AC18, RM10-AC23, RM10-AC29, RM10-AC31, RM10-AC32, RM10-AC36, RM10-AC39, RM10-AC40. Preserve exact scope ordering: initial trusted acquisition scope authorizes/acquires RM05 then disposes; independent native execution scope reauthorizes, resolves/verifies the actual handler once, records durable admission, checks final local gates and invokes that same instance through actual scope cleanup. No handler is retained from a disposed acquisition scope.",
+      "validation": "Extend existing Jobs unit/native owners for legacy external/calendar compatibility, both cancel/disable entry orders, gate rechecks after held awaits, actual native workload/scoped grant, detached old settings versus live root, unsupported contract and uncooperative held callback cleanup. Document precise entry/admission/business/settlement distinctions and review independently. Use only the canonical prerequisites (WORK-151, WORK-152, WORK-157, WORK-158, WORK-160); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:b217ebe565d8440c926846b54989f5c3",
+      "workOwnerTaskId": "WORK-140",
+      "authorizationScopeIds": [
+        "capability-contracts",
+        "configuration-portal",
+        "intake-design",
+        "integration",
+        "portal",
+        "scheduler"
+      ],
+      "authorizationScopeBasis": "sha256:5fc37ab5dab47c5e5f3ed43230748abbdf1462432a62b121ba03fa56b6063787",
+      "workPaths": [
+        "implementations/csharp/src/CIS.Core/Jobs",
+        "implementations/csharp/src/CIS.Core/Management",
+        "implementations/csharp/src/CIS.CommonTesting",
+        "implementations/csharp/tests/CIS.Core.UnitTests/Jobs",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Coordination",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/coordination",
+        "docs/modules/management"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Integrate the optional durable scheduler attempt-entry gate into existing Jobs after actual workload scope/current authorization/RM05 grant and before effect-producing callback. Record admitted provenance and separately observe actual entry; unknown/refused admission never enters code. Recheck local/managed/drain/lease/compatibility after awaits and preserve exact stable-key occupancy, original operation and actual callback/scope settlement. Add typed detached captured business settings without replacing live Configuration roots, and explicit binding-owned start/recover/checkpoint compatibility; event-driven external occurrences need no fake calendar while legacy recurrence stays compatible. Changing profile aliases or release labels cannot reinterpret old admitted identity/settings/contracts. Owns runtime slices of RM10-AC03, RM10-AC11, RM10-AC12, RM10-AC13, RM10-AC14, RM10-AC15, RM10-AC17, RM10-AC18, RM10-AC23, RM10-AC29, RM10-AC31, RM10-AC32, RM10-AC36, RM10-AC39, RM10-AC40. Preserve exact scope ordering: initial trusted acquisition scope authorizes/acquires RM05 then disposes; independent native execution scope reauthorizes, resolves/verifies the actual handler once, records durable admission, checks final local gates and invokes that same instance through actual scope cleanup. No handler is retained from a disposed acquisition scope."
+          ],
+          "description": "Extend existing Jobs unit/native owners for legacy external/calendar compatibility, both cancel/disable entry orders, gate rechecks after held awaits, actual native workload/scoped grant, detached old settings versus live root, unsupported contract and uncooperative held callback cleanup. Document precise entry/admission/business/settlement distinctions and review independently. Use only the canonical prerequisites (WORK-151, WORK-152, WORK-157, WORK-158, WORK-160); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Extend existing Jobs unit/native owners for legacy external/calendar compatibility, both cancel/disable entry orders, gate rechecks after held awaits, actual native workload/scoped grant, detached old settings versus live root, unsupported contract and uncooperative held callback cleanup. Document precise entry/admission/business/settlement distinctions and review independently. Use only the canonical prerequisites (WORK-151, WORK-152, WORK-157, WORK-158, WORK-160); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-204",
+      "category": "contract",
+      "complexity": "medium",
+      "parentId": null,
+      "taskPath": "agent-tasks/WORK-204.md",
+      "title": "Reconcile RM10 v1.1 portable contracts and bounded compatible discovery",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-151",
+        "WORK-152"
+      ],
+      "acceptanceCriteria": "Own the additive contract delta identified in rm10-contract-reconciliation.md without rewriting completed WORK-151/152. Preserve old v1 clients and their64-entry responses; agree and implement explicit bounded extended discovery rather than truncation or an SDK-only limit raise. Specify complete installed-handler inventory, exact active task snapshots, business outcome and occurred/received report facts, captured instance labels, original-effect provenance, and authorized inherited identity metadata. Preserve all existing API/constructor/substitute contracts. Implement only after the shared approved RM10 profile and recorded resource amendment are admitted; this Draft task grants no execution authority. Covers RM10-AC32, RM10-AC35, RM10-AC36 and supports the full40-case map. Approved P14 distinguishes64 ordinary execution/continuation records from one pre-reserved bounded terminal-only Recovery record. At ordinary cap, fresh authorized read-only original lookup and late terminal evidence remain possible; preserve all original history and actual resolving-worker provenance, permit no unrecorded callback/continuation or new business start, and do not reuse an old attempt identity.",
+      "validation": "Include compatible old-client and new-profile discovery tests, false support advertisement, exact bounded pages/cursors/current principal, denied/malformed/lossless CSharp/TypeScript/conformance cases and useful public CommonTesting substitutes. Keep implementation/tests/docs/review together; no new runtime package/framework or claim of native scheduling from codec tests. Task budget and whole-outcome checkpoints are proposed in rm10-implementation-plan.md. For P14, test only the portable65-record representation, bounds, distinct business-attempt count, terminal-reconciliation role/provenance and lossless compatible codecs in this leaf. Actual63/64 store/commit/interruption/resolver proof belongs to160 and full worker integration162/169; those dependents are not completion prerequisites for204. User adopted the profile; storage and owner admission still precede native work.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:4c4db269bc7349ff9f81641faa5fe5aa",
+      "workOwnerTaskId": null,
+      "authorizationScopeIds": [
+        "capability-contracts",
+        "scheduler",
+        "integration",
+        "portal"
+      ],
+      "authorizationScopeBasis": "sha256:837bde8c8dced6e60d69db080d43f0a1a2792f57ba6ca0c6bbb0073c45494e34",
+      "workPaths": [
+        "contracts/management",
+        "conformance/management",
+        "implementations/csharp/src",
+        "implementations/csharp/applications/CIS.Management.Service",
+        "implementations/csharp/tests",
+        "implementations/typescript",
+        "docs",
+        "planning/scheduler"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Own the additive contract delta identified in rm10-contract-reconciliation.md without rewriting completed WORK-151/152. Preserve old v1 clients and their64-entry responses; agree and implement explicit bounded extended discovery rather than truncation or an SDK-only limit raise. Specify complete installed-handler inventory, exact active task snapshots, business outcome and occurred/received report facts, captured instance labels, original-effect provenance, and authorized inherited identity metadata. Preserve all existing API/constructor/substitute contracts. Implement only after the shared approved RM10 profile and recorded resource amendment are admitted; this Draft task grants no execution authority. Covers RM10-AC32, RM10-AC35, RM10-AC36 and supports the full40-case map. Approved P14 distinguishes64 ordinary execution/continuation records from one pre-reserved bounded terminal-only Recovery record. At ordinary cap, fresh authorized read-only original lookup and late terminal evidence remain possible; preserve all original history and actual resolving-worker provenance, permit no unrecorded callback/continuation or new business start, and do not reuse an old attempt identity."
+          ],
+          "description": "Include compatible old-client and new-profile discovery tests, false support advertisement, exact bounded pages/cursors/current principal, denied/malformed/lossless CSharp/TypeScript/conformance cases and useful public CommonTesting substitutes. Keep implementation/tests/docs/review together; no new runtime package/framework or claim of native scheduling from codec tests. Task budget and whole-outcome checkpoints are proposed in rm10-implementation-plan.md. For P14, test only the portable65-record representation, bounds, distinct business-attempt count, terminal-reconciliation role/provenance and lossless compatible codecs in this leaf. Actual63/64 store/commit/interruption/resolver proof belongs to160 and full worker integration162/169; those dependents are not completion prerequisites for204. User adopted the profile; storage and owner admission still precede native work.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Include compatible old-client and new-profile discovery tests, false support advertisement, exact bounded pages/cursors/current principal, denied/malformed/lossless CSharp/TypeScript/conformance cases and useful public CommonTesting substitutes. Keep implementation/tests/docs/review together; no new runtime package/framework or claim of native scheduling from codec tests. Task budget and whole-outcome checkpoints are proposed in rm10-implementation-plan.md. For P14, test only the portable65-record representation, bounds, distinct business-attempt count, terminal-reconciliation role/provenance and lossless compatible codecs in this leaf. Actual63/64 store/commit/interruption/resolver proof belongs to160 and full worker integration162/169; those dependents are not completion prerequisites for204. User adopted the profile; storage and owner admission still precede native work."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-160",
+      "category": "backend",
+      "complexity": "medium",
+      "parentId": "WORK-090",
+      "taskPath": "agent-tasks/WORK-160.md",
+      "title": "Implement durable run/attempt history, report reconciliation and protected retention",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-157",
+        "WORK-158"
+      ],
+      "acceptanceCriteria": "Persist/query the same durable logical runs and meaningful attempts for task/job/event views, with separate admission/entry/business-outcome/settlement and occurred/received observations, exact original operation and captured settings references. Authorize actual application/resource/run/attempt and every page/filter/detail; producer admission grants no target-history disclosure. Authenticate immutable sequenced reports: identical replay idempotent, conflicting same sequence refused, older progress cannot overwrite, late authorized original completion evidence may resolve unknown without reviving ownership. Retain actual immutable per-attempt release/build/handler and execution/recovery role; recovering build never steals original effect attribution. Coalesce ordinary progress5seconds, validate16KiB summaries/protected references, bound milestones/diagnostics and state growth. Use existing bounded cleanup/cached metrics-health owners: terminal details30days, aggregates180days, never prune unresolved/unsettled responsibility or needed compact receipts; quota reserves completion/recovery headroom and refuses new work. Owns RM10-AC16, RM10-AC17, RM10-AC22, RM10-AC23, RM10-AC24, RM10-AC25, RM10-AC30, RM10-AC34, RM10-AC36, RM10-AC38, RM10-AC40; this also supplies actual API and acceptance references for the approved history UI. Approved P14 distinguishes64 ordinary execution/continuation records from one pre-reserved bounded terminal-only Recovery record. At ordinary cap, fresh authorized read-only original lookup and late terminal evidence remain possible; preserve all original history and actual resolving-worker provenance, permit no unrecorded callback/continuation or new business start, and do not reuse an old attempt identity.",
+      "validation": "Use real native store/auth fixtures for duplicates/conflicts/lower/late reports, mixed-version recovered outcomes/unknown provenance, exact original-result evidence, task/job same-row totals, hidden filters/totals/cursors/details, progress/result bounds, protected history pruning/replay and settlement quota. Coordinate schema solely with WORK-157. Document logical versus physical quota, replay horizons, stale/unknown states and source/attempt authority. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-157, WORK-158); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent. Test63/64 capacity, interruption of the64th worker after actual commit, and a different compatible resolver filling only the reserved terminal record without a65th business start; repeated unknown polls add no rows. User adopted the profile; storage and owner admission still precede native work. This leaf proves63/64 reservation and terminal recovery at store/client plus real application-original-transaction boundaries. Full dispatcher/actual A-B replacement and worker-process interruption acceptance belongs to162/169 after161; do not make the later worker integration an implicit completion prerequisite for160.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:55e7bbd056944d628353b47355356168",
+      "workOwnerTaskId": "WORK-090",
+      "authorizationScopeIds": [
+        "scheduler",
+        "integration",
+        "portal",
+        "intake-design"
+      ],
+      "authorizationScopeBasis": "sha256:92e627726e1142d256acd21b5705184a4ff5deee7c9d38288b4003f0eaace0ae",
+      "workPaths": [
+        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
+        "implementations/csharp/applications/CIS.Management.Service/Persistence",
+        "implementations/csharp/applications/CIS.Management.Service/Backends",
+        "implementations/csharp/applications/CIS.Management.Service/Http",
+        "implementations/csharp/src/CIS.Core/Management",
+        "implementations/typescript/packages/management-client",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/management",
+        "docs/changes/CIS-0030"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Persist/query the same durable logical runs and meaningful attempts for task/job/event views, with separate admission/entry/business-outcome/settlement and occurred/received observations, exact original operation and captured settings references. Authorize actual application/resource/run/attempt and every page/filter/detail; producer admission grants no target-history disclosure. Authenticate immutable sequenced reports: identical replay idempotent, conflicting same sequence refused, older progress cannot overwrite, late authorized original completion evidence may resolve unknown without reviving ownership. Retain actual immutable per-attempt release/build/handler and execution/recovery role; recovering build never steals original effect attribution. Coalesce ordinary progress5seconds, validate16KiB summaries/protected references, bound milestones/diagnostics and state growth. Use existing bounded cleanup/cached metrics-health owners: terminal details30days, aggregates180days, never prune unresolved/unsettled responsibility or needed compact receipts; quota reserves completion/recovery headroom and refuses new work. Owns RM10-AC16, RM10-AC17, RM10-AC22, RM10-AC23, RM10-AC24, RM10-AC25, RM10-AC30, RM10-AC34, RM10-AC36, RM10-AC38, RM10-AC40; this also supplies actual API and acceptance references for the approved history UI. Approved P14 distinguishes64 ordinary execution/continuation records from one pre-reserved bounded terminal-only Recovery record. At ordinary cap, fresh authorized read-only original lookup and late terminal evidence remain possible; preserve all original history and actual resolving-worker provenance, permit no unrecorded callback/continuation or new business start, and do not reuse an old attempt identity."
+          ],
+          "description": "Use real native store/auth fixtures for duplicates/conflicts/lower/late reports, mixed-version recovered outcomes/unknown provenance, exact original-result evidence, task/job same-row totals, hidden filters/totals/cursors/details, progress/result bounds, protected history pruning/replay and settlement quota. Coordinate schema solely with WORK-157. Document logical versus physical quota, replay horizons, stale/unknown states and source/attempt authority. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-157, WORK-158); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent. Test63/64 capacity, interruption of the64th worker after actual commit, and a different compatible resolver filling only the reserved terminal record without a65th business start; repeated unknown polls add no rows. User adopted the profile; storage and owner admission still precede native work. This leaf proves63/64 reservation and terminal recovery at store/client plus real application-original-transaction boundaries. Full dispatcher/actual A-B replacement and worker-process interruption acceptance belongs to162/169 after161; do not make the later worker integration an implicit completion prerequisite for160.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Use real native store/auth fixtures for duplicates/conflicts/lower/late reports, mixed-version recovered outcomes/unknown provenance, exact original-result evidence, task/job same-row totals, hidden filters/totals/cursors/details, progress/result bounds, protected history pruning/replay and settlement quota. Coordinate schema solely with WORK-157. Document logical versus physical quota, replay horizons, stale/unknown states and source/attempt authority. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Use only the canonical prerequisites (WORK-157, WORK-158); decomposed provenance containers are not additional early completion gates. Preserve accounting ancestry and historical consumption. A recorded shared resource amendment adds capacity once at the resolved owner, not separately to every child or agent. Test63/64 capacity, interruption of the64th worker after actual commit, and a different compatible resolver filling only the reserved terminal record without a65th business start; repeated unknown polls add no rows. User adopted the profile; storage and owner admission still precede native work. This leaf proves63/64 reservation and terminal recovery at store/client plus real application-original-transaction boundaries. Full dispatcher/actual A-B replacement and worker-process interruption acceptance belongs to162/169 after161; do not make the later worker integration an implicit completion prerequisite for160."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-158",
+      "category": "backend",
+      "complexity": "medium",
+      "parentId": "WORK-090",
+      "taskPath": "agent-tasks/WORK-158.md",
+      "title": "Implement atomic event fanout, manual admission and protected receipts",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-157"
+      ],
+      "acceptanceCriteria": "Implement authenticated programmatic event submission, authorized original receipt lookup and task-specific run-now over one original Management transaction. Check prior identity before new selection, compare immutable semantic digest, retain zero-run receipts and original selected run set across edits/pause/replay. Validate complete active task/mapping/resource/configuration capsules, deterministic trusted transformations including calendar-local-date, exact native source/target scope and all byte/fanout/quota/settlement reservations before commit. Commit every selected run, receipt and bounded existing outbox intent atomically or none; producer acceptance may redact unauthorized target identities/counts. Manual execution targets exactly one enabled authorized task, never shared trigger siblings. Serialize task disable/pending cancel with attempt admission; unknown never becomes noncommit or another-key work. Owns RM10-AC02, RM10-AC08, RM10-AC09, RM10-AC10, RM10-AC11, RM10-AC13, RM10-AC14, RM10-AC20, RM10-AC21, RM10-AC24, RM10-AC25, RM10-AC31.",
+      "validation": "Use two real Management roots/SQL authority to exercise identical/conflicting duplicate, zero-run replay after enable/edit, source pause, invalid selected mapping, exact64 fanout and combined-byte/capacity boundaries, known noncommit/uncertain commit recovery, both disable/cancel admission orders and redacted authorized receipt disclosure. Document source responsibility and original identities. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes the declared completed foundation prerequisite (WORK-157); real ingress and receipt native authority remain part of this owner and final WORK-172 cross-action qualification follows the actual admission/history backends. Do not use a fake backend to satisfy WORK-172 or weaken native authorization. Verify it and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:fcf04f4afa97440cbe4d020f4da12964",
+      "workOwnerTaskId": "WORK-090",
+      "authorizationScopeIds": [
+        "scheduler",
+        "integration"
+      ],
+      "authorizationScopeBasis": "sha256:863de17fd48f27a908f1eba856cac69a92a5a59b5b2824eb3eac640d7c236270",
+      "workPaths": [
+        "implementations/csharp/applications/CIS.Management.Service/Scheduling",
+        "implementations/csharp/applications/CIS.Management.Service/Persistence",
+        "implementations/csharp/applications/CIS.Management.Service/Backends",
+        "implementations/csharp/applications/CIS.Management.Service/Http",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/management"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Implement authenticated programmatic event submission, authorized original receipt lookup and task-specific run-now over one original Management transaction. Check prior identity before new selection, compare immutable semantic digest, retain zero-run receipts and original selected run set across edits/pause/replay. Validate complete active task/mapping/resource/configuration capsules, deterministic trusted transformations including calendar-local-date, exact native source/target scope and all byte/fanout/quota/settlement reservations before commit. Commit every selected run, receipt and bounded existing outbox intent atomically or none; producer acceptance may redact unauthorized target identities/counts. Manual execution targets exactly one enabled authorized task, never shared trigger siblings. Serialize task disable/pending cancel with attempt admission; unknown never becomes noncommit or another-key work. Owns RM10-AC02, RM10-AC08, RM10-AC09, RM10-AC10, RM10-AC11, RM10-AC13, RM10-AC14, RM10-AC20, RM10-AC21, RM10-AC24, RM10-AC25, RM10-AC31."
+          ],
+          "description": "Use two real Management roots/SQL authority to exercise identical/conflicting duplicate, zero-run replay after enable/edit, source pause, invalid selected mapping, exact64 fanout and combined-byte/capacity boundaries, known noncommit/uncertain commit recovery, both disable/cancel admission orders and redacted authorized receipt disclosure. Document source responsibility and original identities. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes the declared completed foundation prerequisite (WORK-157); real ingress and receipt native authority remain part of this owner and final WORK-172 cross-action qualification follows the actual admission/history backends. Do not use a fake backend to satisfy WORK-172 or weaken native authorization. Verify it and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Use two real Management roots/SQL authority to exercise identical/conflicting duplicate, zero-run replay after enable/edit, source pause, invalid selected mapping, exact64 fanout and combined-byte/capacity boundaries, known noncommit/uncertain commit recovery, both disable/cancel admission orders and redacted authorized receipt disclosure. Document source responsibility and original identities. Include meaningful focused native/unit or browser checks for this implementation, affected documentation, and proportionate independent review; preserve failures and actual joined cleanup. Do not turn authored tests or reused evidence from different source bytes into a pass. Verify this owner consumes the declared completed foundation prerequisite (WORK-157); real ingress and receipt native authority remain part of this owner and final WORK-172 cross-action qualification follows the actual admission/history backends. Do not use a fake backend to satisfy WORK-172 or weaken native authorization. Verify it and keeps the original parent accounting pool; broad provenance containers are not early completion prerequisites."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-172",
+      "category": "security",
+      "complexity": "medium",
+      "parentId": "WORK-153",
+      "taskPath": "agent-tasks/WORK-172.md",
+      "title": "Qualify Scheduler Task action and recovery grants",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-151",
+        "WORK-152",
+        "WORK-157",
+        "WORK-158",
+        "WORK-160"
+      ],
+      "acceptanceCriteria": "Preserve the unfinished WORK-153 Scheduler Task/manual/cancel action eligibility and exact native resource authorization obligations: current stored target checks, same-resource write plus original-result recovery bundles before submission and replay, independent recovery reauthorization, hidden target/count/cursor protection and truthful unsupported optional backends. The user-approved RM10 implementation now owns these native obligations; qualify them against the real admission/history backends after they exist. Preserve RM10-AC02/08/14/21/24/29/30 and related original RM09 action obligations without claiming delivery.",
+      "validation": "The real selected Scheduler backend must establish exact Task/manual/cancel grant behavior, wrong-resource or revoked recovery refusal, original result and native Audit/transaction facts, and unsupported-discovery honesty through existing native fixtures and independent review. Keep this leaf pending until its actual prerequisite backends qualify; CRUD-only checks are not completion evidence for manual/cancel/recovery obligations. Preserve the existing WORK-040 accounting ancestry; distribute only a recorded shared increment once, without resetting historical consumption or creating another pool.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:0726210d042c4a67b2c6279e299d2712",
+      "workOwnerTaskId": "WORK-040",
+      "authorizationScopeIds": [
+        "capability-contracts",
+        "portal",
+        "integration",
+        "scheduler"
+      ],
+      "authorizationScopeBasis": "sha256:837bde8c8dced6e60d69db080d43f0a1a2792f57ba6ca0c6bbb0073c45494e34",
+      "workPaths": [
+        "implementations/csharp/applications/CIS.Management.Service/Http",
+        "implementations/csharp/applications/CIS.Management.Service/Security",
+        "implementations/csharp/applications/CIS.Management.Service/Backends",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/modules/management"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Preserve the unfinished WORK-153 Scheduler Task/manual/cancel action eligibility and exact native resource authorization obligations: current stored target checks, same-resource write plus original-result recovery bundles before submission and replay, independent recovery reauthorization, hidden target/count/cursor protection and truthful unsupported optional backends. The user-approved RM10 implementation now owns these native obligations; qualify them against the real admission/history backends after they exist. Preserve RM10-AC02/08/14/21/24/29/30 and related original RM09 action obligations without claiming delivery."
+          ],
+          "description": "The real selected Scheduler backend must establish exact Task/manual/cancel grant behavior, wrong-resource or revoked recovery refusal, original result and native Audit/transaction facts, and unsupported-discovery honesty through existing native fixtures and independent review. Keep this leaf pending until its actual prerequisite backends qualify; CRUD-only checks are not completion evidence for manual/cancel/recovery obligations. Preserve the existing WORK-040 accounting ancestry; distribute only a recorded shared increment once, without resetting historical consumption or creating another pool.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "The real selected Scheduler backend must establish exact Task/manual/cancel grant behavior, wrong-resource or revoked recovery refusal, original result and native Audit/transaction facts, and unsupported-discovery honesty through existing native fixtures and independent review. Keep this leaf pending until its actual prerequisite backends qualify; CRUD-only checks are not completion evidence for manual/cancel/recovery obligations. Preserve the existing WORK-040 accounting ancestry; distribute only a recorded shared increment once, without resetting historical consumption or creating another pool."
+          ],
+          "sharedGateIds": [],
+          "basisReferences": []
+        }
+      ],
+      "contractErrors": []
+    },
+    {
+      "id": "WORK-205",
+      "category": "integration",
+      "complexity": "medium",
+      "parentId": null,
+      "taskPath": "agent-tasks/WORK-205.md",
+      "title": "Integrate completed Scheduler delivery with current main",
+      "requirementIds": [],
+      "impactIds": [],
+      "dependsOn": [
+        "WORK-170"
+      ],
+      "acceptanceCriteria": "Prepare the user-requested Scheduler delivery branch atop current main, preserving merged RM11 fixes and every primary/user edit. Correct explicit migration from the actual merged-main v11 layout without treating corrupt partial Scheduler metadata as a fresh installation. Preserve prior qualified results and the no-main-merge boundary; no unrelated RuleEngine changes or private launch settings in the delivery delta.",
+      "validation": "Use existing native migration fixture for true main v11 with no Scheduler tables, idempotence and partial-layout refusal. Build affected projects and run meaningful focused migration/discovery checks under an eligible bounded owner; review exact main-to-branch diff and preserved RuleEngine browser paths. Reuse final unchanged-input evidence without rerunning completed accepted adoption tests. All already-performed delivery intake, agents and checks consume redistributed unused existing time/attempts; no resource increase.",
+      "status": "Complete",
+      "taskTypeKey": "core.legacy",
+      "taskTypeVersion": "1.0",
+      "approvalGate": "none",
+      "targets": [],
+      "decisionIds": [],
+      "negativeCriteria": [],
+      "requiredOutputs": [],
+      "frontendType": null,
+      "storyId": null,
+      "instanceKey": "outcome:a513465a2a474081a73a4c5890224d16",
+      "workOwnerTaskId": null,
+      "authorizationScopeIds": [
+        "scheduler",
+        "integration",
+        "portal"
+      ],
+      "authorizationScopeBasis": "sha256:d9b8e56ea39a37c8a214b7c5c486fd5f1cfad24f8233163ff8359def1da6a855",
+      "workPaths": [
+        "implementations/csharp/applications/CIS.Management.Service",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "implementations/typescript/applications/management-portal",
+        "docs/changes/CIS-0030",
+        "docs/modules/management"
+      ],
+      "assignee": null,
+      "verificationObligations": [
+        {
+          "id": "task-contract",
+          "criteria": [
+            "Prepare the user-requested Scheduler delivery branch atop current main, preserving merged RM11 fixes and every primary/user edit. Correct explicit migration from the actual merged-main v11 layout without treating corrupt partial Scheduler metadata as a fresh installation. Preserve prior qualified results and the no-main-merge boundary; no unrelated RuleEngine changes or private launch settings in the delivery delta."
+          ],
+          "description": "Use existing native migration fixture for true main v11 with no Scheduler tables, idempotence and partial-layout refusal. Build affected projects and run meaningful focused migration/discovery checks under an eligible bounded owner; review exact main-to-branch diff and preserved RuleEngine browser paths. Reuse final unchanged-input evidence without rerunning completed accepted adoption tests. All already-performed delivery intake, agents and checks consume redistributed unused existing time/attempts; no resource increase.",
+          "evidenceRoute": "review",
+          "evidenceExpectations": [
+            "Use existing native migration fixture for true main v11 with no Scheduler tables, idempotence and partial-layout refusal. Build affected projects and run meaningful focused migration/discovery checks under an eligible bounded owner; review exact main-to-branch diff and preserved RuleEngine browser paths. Reuse final unchanged-input evidence without rerunning completed accepted adoption tests. All already-performed delivery intake, agents and checks consume redistributed unused existing time/attempts; no resource increase."
           ],
           "sharedGateIds": [],
           "basisReferences": []

@@ -45,14 +45,15 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
         services.AddSingleton<ICallerContextAccessor>(new OperationFixtureCaller());
         services.AddSingleton<ICapabilityAuthorizer>(Authorizer);
         services.AddCisOperations();
-        services.AddCisOperation(new OperationDefinition<DebitInput, DebitReceipt>("Debit", "Ledger", new("debit-input", 1),
+        Definition = new OperationDefinition<DebitInput, DebitReceipt>("Debit", "Ledger", new("debit-input", 1),
             new DebitNormalizer(), Codec, _ => new DebitScopeResolver(), new()
             {
                 ExecuteCapabilities = ["debit.submit", "debit.read"],
                 LookupCapabilities = ["debit.read"],
                 MaintenanceCapabilities = maintenanceEnabled ? ["debit.maintain"] : [],
                 Retention = retention ?? new()
-            }));
+            });
+        services.AddCisOperation(Definition);
         services.AddCisPostgreSqlOperationRetentionMaintenance();
         provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
@@ -78,6 +79,11 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
     }
 
     internal DebitCodec Codec { get; } = new();
+
+    internal OperationDefinition<DebitInput, DebitReceipt> Definition
+    {
+        get;
+    }
 
     internal OperationFixtureAuthorizer Authorizer { get; } = new();
 
@@ -151,14 +157,21 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
         }
     }
 
+    internal Task<OperationDecision<DebitReceipt>> HandleAsync(ILocalTransactionContext context, DebitInput input,
+        CancellationToken token) => HandleAsync(context, input, Guid.NewGuid(), token);
+
     internal async Task<OperationDecision<DebitReceipt>> HandleAsync(ILocalTransactionContext context, DebitInput input,
-        CancellationToken token)
+        Guid producerAttemptId, CancellationToken token)
     {
+        if (producerAttemptId == Guid.Empty)
+        {
+            throw new ArgumentException("A retained original producer requires its exact admitted identity.", nameof(producerAttemptId));
+        }
         if (!input.Accepted)
         {
             return OperationDecision<DebitReceipt>.Reject("debit.declined", "The application declined this debit.");
         }
-        var receipt = new DebitReceipt(Guid.NewGuid(), input.Amount);
+        var receipt = new DebitReceipt(producerAttemptId, input.Amount);
         await context.UseAdoNetAsync(async (connection, transaction, workToken) =>
         {
             Assert.AreSame(connection, transaction.Connection);

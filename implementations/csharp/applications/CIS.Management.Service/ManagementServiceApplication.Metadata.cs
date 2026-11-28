@@ -21,6 +21,7 @@ public static partial class ManagementServiceApplication
 {
     static partial void ConfigureMetadataSecurity(SecurityOptions policy, ManagementServiceOptions options)
     {
+        ConfigureSchedulerSecurity(policy, options);
         if (options.Configuration is not null)
         {
             foreach (string capability in ManagementConfigurationCapabilities.All)
@@ -77,6 +78,7 @@ public static partial class ManagementServiceApplication
             root.GetRequiredService<PostgreSqlManagementAuthority>()));
         builder.Services.AddCisOperation(ManagementMetadataDefinition.Create());
         ConfigureConfiguration(builder, options);
+        ConfigureScheduler(builder, options);
         builder.Services.AddCisOperations();
         builder.Services.AddScoped<ManagementMetadataTarget>();
         builder.Services.AddScoped<ManagementMetadataService>();

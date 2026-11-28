@@ -39,6 +39,7 @@ internal static partial class Program
             Task? native = null;
             SelectRuleEngineAuditCommand(args, ref native);
             SelectCountryDataCommand(args, ref native);
+            SelectSchedulerCommand(args, ref native);
             if (native is not null)
             {
                 await native;
@@ -303,6 +304,7 @@ internal static partial class Program
     // Public package proof also compiles this file without the native-only fixture commands.
     static partial void SelectRuleEngineAuditCommand(string[] args, ref Task? command);
     static partial void SelectCountryDataCommand(string[] args, ref Task? command);
+    static partial void SelectSchedulerCommand(string[] args, ref Task? command);
 
     // Public package/process proof reuses this existing entry. No Docker, schema installation or alternate application mode escapes the fixture.
     private static async Task RunCoordinationAsync(CrashDescriptor descriptor, NpgsqlDataSource source,

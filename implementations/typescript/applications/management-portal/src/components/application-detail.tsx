@@ -10,9 +10,11 @@ import { ConfigurationRows } from "./configuration-list";
 import { ConfigurationDetails } from "./configuration-details";
 import type { ConfigurationRow } from "./configuration-list";
 import { InstanceGroups } from "./instance-list";
+import { TrustedCapabilityGroup } from "./trusted-capabilities";
 import { instancePresence } from "../instance-groups.ts";
 import { applicationRoute, configurationRoute, jobDetailsRoute, readableSlug } from "../portal-routes.ts";
 import { ruleEngineRoute } from "../rule-engine-routes.ts";
+import { schedulerRoute } from "../scheduler-routes.ts";
 import type { PortalApplication, PortalCapabilities, PortalCapability, PortalInstance, PortalInventory, PortalJob, PortalJobObservation, PortalPage } from "../portal-model";
 import { applicationSelection, configurationSelection as captureConfigurationSelection, parameter, validRouteParameters } from "../page-input.ts";
 import type { PageInput } from "../page-input.ts";
@@ -123,13 +125,15 @@ export function ApplicationDetail({ applicationId, initialTab = "instances", ini
         <Tabs.Content className="tab-content" value={tab}>
           {tab !== "instances" ? <div className="section-heading"><div><h2>{({ configuration: "Configurations", capabilities: "Capabilities", jobs: "Scheduled jobs" })[tab]}</h2>
             <p>{({ configuration: "Inspect the assigned JSON or prepare changes for this application.", capabilities: "Registered application features. Service API details are separate diagnostics.", jobs: "One selected instance report at a time. Reported modes do not establish configured tasks or schedules." })[tab]}</p></div>
-            {tab === "configuration" ? <Link className="button primary" href={queryUrl(`/applications/${readableSlug(applicationName, "application")}/configuration/new`, { applicationId, cursor: pages.cursor, ...context })}>New configuration</Link> : null}
+            {tab === "configuration" ? <Link className="button primary" href={queryUrl(`/applications/${readableSlug(applicationName, "application")}/configuration/new`, { applicationId, cursor: pages.cursor, ...context })}>New configuration</Link>
+              : tab === "jobs" ? <Link className="button" href={schedulerRoute({ applicationId, applicationName, context })}>Scheduled Tasks</Link> : null}
           </div> : null}
           <ReadNotice state={listState} restart={() => { select(undefined); pages.reset(); }} />
           {value !== undefined ? tab === "configuration" && "items" in value
             ? <ConfigurationRows applicationId={applicationId} applicationName={applicationName} items={value.items as readonly ConfigurationRow[]} context={context} onOpen={openConfiguration} />
             : <DetailList tab={tab} value={value} open={open}
-              rulesets={tab === "capabilities" ? { applicationId, href: ruleEngineRoute({ applicationId, applicationName, context }) } : undefined} /> : null}
+              rulesets={tab === "capabilities" ? { applicationId, href: ruleEngineRoute({ applicationId, applicationName, context }),
+                label: `${application.metadata.displayName || application.application} · ${application.environment}`, revision } : undefined} /> : null}
           {value !== undefined && "items" in value ? <Pager pages={pages} nextCursor={value.nextCursor} busy={listState.busy} changed={() => select(undefined)} label={tab === "jobs" ? "Registration inventories" : `${value.items.length} items on this page`} /> : null}
         </Tabs.Content>
       </Tabs.Root>
@@ -145,14 +149,14 @@ export function ApplicationDetail({ applicationId, initialTab = "instances", ini
 }
 
 function DetailList({ tab, value, open, rulesets }: { tab: ApplicationTab; value: PortalPage<PortalInstance | ConfigurationRow | PortalInventory> | PortalCapabilities;
-  open: (key: string, event: MouseEvent<HTMLButtonElement>) => void; rulesets: { applicationId: string; href: string } | undefined }) {
+  open: (key: string, event: MouseEvent<HTMLButtonElement>) => void; rulesets: { applicationId: string; href: string; label: string; revision: number } | undefined }) {
   if (tab === "capabilities" && "serviceApis" in value) {
     return <><div className="feature-groups">
-      <section className="card feature-group"><div className="feature-heading"><h3>Schedulable job types</h3><Badge tone="warning">Unavailable</Badge></div>
-        <p>Trusted job definitions and their supported versions are unavailable. Reported jobs can still be inspected under Scheduled jobs.</p></section>
+      {rulesets === undefined ? null : <TrustedCapabilityGroup applicationId={rulesets.applicationId} applicationLabel={rulesets.label}
+        kind="job" title="Schedulable job types" revision={rulesets.revision} />}
       {rulesets === undefined ? null : <RuleEngineCapability {...rulesets} />}
-      <section className="card feature-group"><div className="feature-heading"><h3>Trigger providers</h3><Badge tone="warning">Unavailable</Badge></div>
-        <p>Trusted trigger-provider definitions and supported configuration operations are unavailable in this view.</p></section>
+      {rulesets === undefined ? null : <TrustedCapabilityGroup applicationId={rulesets.applicationId} applicationLabel={rulesets.label}
+        kind="triggerProvider" title="Trigger providers" revision={rulesets.revision} />}
     </div><details className="service-api-details"><summary>Service API details</summary>
       <p>{value.catalog.message} The descriptors below describe Management HTTP APIs; permission hints are advisory and grant no authority.</p>
       <div className="table-frame"><table><thead><tr><th>Operation</th><th>API version</th><th>Method / path</th><th>Caller hint</th></tr></thead><tbody>
@@ -175,15 +179,15 @@ function DetailList({ tab, value, open, rulesets }: { tab: ApplicationTab; value
     </section>)}</>;
 }
 
-function RuleEngineCapability({ applicationId, href }: { readonly applicationId: string; readonly href: string }) {
+function RuleEngineCapability({ applicationId, href, label, revision }: { readonly applicationId: string; readonly href: string; readonly label: string; readonly revision: number }) {
   const read = usePortalRead<readonly { operationId: string; allowed: boolean }[]>("/api/portal/applications/" + applicationId + "/rule-engine/capabilities");
   const listing = ready(read)?.find(item => item.operationId === "listRuleEngineRulesets");
   const visible = listing?.allowed === true && !read.stale && !read.busy;
-  return <section className="card feature-group"><div className="feature-heading"><h3>Registered RuleEngine instances</h3>
-    <Badge tone={visible ? "good" : "warning"}>{visible ? "Available" : read.busy ? "Checking" : "Unavailable"}</Badge></div>
+  return <TrustedCapabilityGroup applicationId={applicationId} applicationLabel={label} kind="ruleEngine" title="Registered RuleEngine instances"
+    revision={revision} fallbackAvailable={visible}>
     {visible ? <><p>Open registered rulesets for this application and environment.</p><Link className="button" href={href}>Rule engines</Link></>
-      : <p>Trusted registered engine definitions and versioned participation are unavailable in this view.</p>}
-  </section>;
+      : <p>Registered ruleset navigation is unavailable for this caller. Reported names create no trusted engine definition.</p>}
+  </TrustedCapabilityGroup>;
 }
 function Item({ onClick, children }: { onClick: (event: MouseEvent<HTMLButtonElement>) => void; children: ReactNode }) { return <button className="item-link" onClick={onClick}>{children}</button>; }
 function hint(value: PortalCapability["callerHint"]) { return ({ allowed: "Allowed hint", denied: "Denied hint", notEvaluated: "Not evaluated" })[value]; }

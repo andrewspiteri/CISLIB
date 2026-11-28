@@ -4,6 +4,8 @@ import type { Duplex } from "node:stream";
 import { createServer as createHttpsServer } from "node:https";
 import { fileURLToPath } from "node:url";
 import { captureConfig } from "./src/server/config.ts";
+import { validateCatalogRequestTransport } from "./src/portal-catalog.ts";
+import { validateSchedulerRequestTransport } from "./src/scheduler-routes.ts";
 import { requireNextResponseDrain } from "./src/server/next-response-drain.ts";
 import { createRuntime, publishRuntime, readOwnedPem, unpublishRuntime } from "./src/server/runtime.ts";
 
@@ -128,6 +130,16 @@ try {
     // issuer. Keep form destinations bounded without blocking that real flow.
     response.setHeader("Content-Security-Policy", `base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' ${config.authorityOrigin}`);
     if (!accepting || handlers.size >= 64) { response.writeHead(503); response.end("Portal unavailable."); return; }
+    try {
+      validateCatalogRequestTransport(request.method, request.url);
+      validateSchedulerRequestTransport(request.method, request.url);
+    }
+    catch {
+      response.writeHead(400, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "private, no-store, max-age=0",
+        Pragma: "no-cache", Vary: "Cookie" });
+      response.end(JSON.stringify({ state: "invalid", message: "The selected query is invalid. Return to the list and try again." }));
+      return;
+    }
     const observation: HandlerObservation = { kind: handlerKind(request.url), method: request.method !== undefined
       && ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(request.method) ? request.method : "OTHER",
       finished: response.writableFinished, closed: response.closed, aborted: request.aborted, rsc: request.headers.rsc === "1",

@@ -292,6 +292,7 @@ public sealed partial class PostgreSqlManagementStore
             {
                 timestamp = ManagementSql.Timestamp((DateTime)(await update.ExecuteScalarAsync(token))!);
             }
+            await MarkSchedulerConfigurationChangedAsync(connection, transaction, null, token);
             return new ConfigurationEffect(new(1, "catalogApplied", "applied", "management.configuration.catalog_applied", timestamp,
                 CatalogId: catalogId, ManifestDigest: selected.ManifestDigest, ETag: ConfigurationETag("catalog", revision + 1)));
 

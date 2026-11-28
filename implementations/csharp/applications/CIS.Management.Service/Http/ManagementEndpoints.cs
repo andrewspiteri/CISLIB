@@ -107,6 +107,12 @@ internal static partial class ManagementEndpoints
         MapMetadata(group);
         MapConfiguration(group, options);
         MapRuleEngine(group, options);
+        MapSchedulerAdmission(group, options);
+        MapSchedulerAdministration(group, options);
+        MapSchedulerParticipation(group, options);
+        MapSchedulerHistory(group, options);
+        MapSchedulerWorkerObservations(group, options);
+        MapSchedulerCalendar(group, options);
     }
 
     private static async Task<IResult> Control(HttpContext context, string registrationId, IManagementBackend store)

@@ -100,7 +100,7 @@ internal static class ManagementDiscoveryQuery
         return true;
     }
 
-    private static bool TryReadValues(HttpContext context, string[] allowedNames, out Dictionary<string, string> values)
+    internal static bool TryReadValues(HttpContext context, string[] allowedNames, out Dictionary<string, string> values)
     {
         values = new(StringComparer.Ordinal);
         string? rawTarget = context.Features.Get<IHttpRequestFeature>()?.RawTarget;

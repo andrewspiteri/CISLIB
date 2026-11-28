@@ -19,7 +19,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace CIS.Tests.UnitTests.Management;
 
 [TestClass]
-public sealed class ManagementRegistrationHostingTests
+public sealed partial class ManagementRegistrationHostingTests
 {
     private const string ApplicationId = "6d2222a6-2ffd-4010-bf15-bd22a8b70f4b";
     private const string Time = "2026-11-23T10:00:00.0000000Z";

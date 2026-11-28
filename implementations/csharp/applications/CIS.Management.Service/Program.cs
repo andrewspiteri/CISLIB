@@ -2,6 +2,7 @@ using CIS.Management.Service.Security;
 using CIS.Management.Service.Metadata;
 using CIS.Management.Service.Backends;
 using CIS.Management.Service.Configuration;
+using CIS.Management.Service.Scheduler;
 
 namespace CIS.Management.Service;
 
@@ -31,7 +32,8 @@ internal static class Program
         {
             ManagementDeliveryOptions topology = ManagementDeliveryOptions.FromConfiguration(configuration.GetSection("Delivery"), setupCredentials: true);
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-            await topology.InstallTopologyAsync(deadline.Token);
+            await topology.InstallTopologyAsync(deadline.Token,
+                ManagementSchedulerOptions.FromConfiguration(configuration.GetSection("Scheduler")) is not null);
             return 0;
         }
         string connectionVariable = configuration["DatabaseConnectionEnvironment"] ?? "CIS_MANAGEMENT_POSTGRES";
@@ -45,7 +47,8 @@ internal static class Program
                 delivery: migrate ? null
                     : ManagementDeliveryOptions.FromConfiguration(configuration.GetSection("Delivery")),
                 backend: ManagementBackendOptions.FromConfiguration(configuration.GetSection("Backend")),
-                configuration: ManagementConfigurationOptions.FromConfiguration(configuration.GetSection("Configuration")));
+                configuration: ManagementConfigurationOptions.FromConfiguration(configuration.GetSection("Configuration")),
+                scheduler: ManagementSchedulerOptions.FromConfiguration(configuration.GetSection("Scheduler")));
         }
         finally
         {

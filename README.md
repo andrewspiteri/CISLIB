@@ -13,15 +13,16 @@ the portable client foundation and Management SDK, plus a separate private
 The portal owns its Next.js, React, OIDC/session and database dependencies;
 the portable SDKs gain none of them. Desktop inspection includes
 Applications, Instances, Configuration metadata, Capabilities and reported
-Scheduled jobs with quick details and full Job details. Run history and typed Task/Event services
-remain unavailable until their RM-10 contracts are delivered. See the portal
+Scheduled jobs with quick details and full Job details. The optional Scheduler
+adds whole-Task editing, exact Trigger/Job configuration and separately paged
+Task, Job and source-event run history over the native service. See the portal
 guide for its explicit build, session-schema migration and run commands.
 
 The portal also contains explicitly authorized display metadata and Configuration
 authoring: exact source preview/publication, separate coherent releases, reviewed
 whole-map assignment and bounded adoption observations. Current implementation
 and native proof limits are recorded in the linked module guides and CIS-0030;
-these workflows do not implement the Scheduler or make publication imply adoption.
+publication, assignment, local adoption and Scheduler activation remain separate facts.
 
 Run commands from `implementations/csharp` so `global.json` selects SDK **10.0.401**. The selected qualification runtime is **10.0.12**; install its ASP.NET Core shared framework as well.
 

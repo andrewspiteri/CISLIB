@@ -256,7 +256,18 @@ public sealed record ManagementJobInventory(string ExecutionScope, string JobId,
 /// <param name="Jobs">Complete bounded unique native scope/job definitions.</param>
 public sealed record ManagementInventorySnapshot(string Sequence, string ObservedAtUtc,
     IReadOnlyList<ManagementModuleInventory> Modules, IReadOnlyList<ManagementCategoryInventory> Categories,
-    IReadOnlyList<ManagementJobInventory> Jobs);
+    IReadOnlyList<ManagementJobInventory> Jobs)
+{
+    private readonly IReadOnlyList<ManagementCapabilityInventory>? capabilities;
+
+    /// <summary>Gets explicit reported installed versions; omission never infers them from legacy Jobs names.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ManagementCapabilityInventory>? Capabilities
+    {
+        get => capabilities;
+        init => capabilities = ManagementCapabilityInventory.Capture(value);
+    }
+}
 
 /// <summary>One complete retained inventory with registration/version/freshness provenance.</summary>
 /// <param name="RegistrationId">The canonical registration UUID.</param>

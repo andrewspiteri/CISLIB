@@ -11,7 +11,7 @@ using Npgsql;
 namespace CIS.Tests.IntegrationTests.Messaging;
 
 // One bounded existing-fixture composition shared by B01-B06 and the package-only public entry consumer.
-internal sealed class MessageRpcProcessFixture : IAsyncDisposable
+internal sealed partial class MessageRpcProcessFixture : IAsyncDisposable
 {
     private readonly TemporaryDirectory directory = new();
     private readonly List<RpcChild> children = [];
@@ -124,6 +124,29 @@ internal sealed class MessageRpcProcessFixture : IAsyncDisposable
             if (child.Execution.IsCompleted)
             {
                 ProcessResult finished = await child.Execution;
+                if (child.Descriptor.Mode == "coord-scheduler")
+                {
+                    SchedulerProcessResult? observed = null;
+                    var report = new FileInfo(child.Descriptor.ResultPath);
+                    if (report.Exists && report.Length is > 0 and <= 65_536)
+                    {
+                        try
+                        {
+                            observed = JsonSerializer.Deserialize<SchedulerProcessResult>(await File.ReadAllBytesAsync(report.FullName));
+                        }
+                        catch (JsonException)
+                        {
+                            // The unavailable private result cannot establish the expected marker.
+                        }
+                    }
+                    string SafeCode(string? value) => value is { Length: > 0 and <= 128 }
+                        && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-') ? value : "unavailable";
+                    string diagnostic = observed?.CallbackFailure is { Length: <= 1024 } detail
+                        && detail.All(character => character is >= ' ' and <= '~') ? detail : "unavailable";
+                    Assert.Fail("The Scheduler process ended before its expected marker: exit=" + finished.ExitCode
+                        + "; outcome=" + SafeCode(observed?.Outcome) + "; reason=" + SafeCode(observed?.ReasonCode)
+                        + "; callback=" + diagnostic);
+                }
                 Assert.Fail("The process ended before its expected marker: " + finished.StandardError);
             }
             string path = result ? child.Descriptor.ResultPath : child.Descriptor.MarkerPath;

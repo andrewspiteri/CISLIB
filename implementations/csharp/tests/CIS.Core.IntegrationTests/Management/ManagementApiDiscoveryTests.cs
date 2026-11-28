@@ -49,6 +49,8 @@ public sealed class ManagementApiDiscoveryTests
             installed.Select(feature => feature.OperationId).ToArray());
         Assert.IsFalse(installed.Any(feature => feature.Path.Contains("/rule-engine", StringComparison.Ordinal)),
             "An unenrolled Rule Engine must not be advertised by portable declarations alone.");
+        Assert.IsFalse(installed.Any(feature => feature.Path.Contains("scheduler", StringComparison.Ordinal)),
+            "Unselected Scheduler handlers must not be advertised by portable declarations alone.");
 
         string path = "applications/" + fixture.ApplicationA + "/api-capabilities?pageSize=1";
         using HttpResponseMessage first = await reader.GetAsync(path);

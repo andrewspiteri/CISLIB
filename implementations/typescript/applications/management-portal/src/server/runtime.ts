@@ -1,7 +1,7 @@
 import { open } from "node:fs/promises";
 import type { Pool } from "pg";
 import { createNodeHttpsTransport, createNodeManagementClient, createNodeManagementConfigurationClient } from "@cislib/management-client/server";
-import { ManagementConfigurationAdministrationClient, ManagementRuleEngineClient } from "@cislib/management-client";
+import { ManagementApplicationCatalogClient, ManagementConfigurationAdministrationClient, ManagementRuleEngineClient, ManagementSchedulerClient } from "@cislib/management-client";
 import type { ManagementClient, ManagementConfigurationClient } from "@cislib/management-client";
 import type { PortalConfig } from "./config.ts";
 import { OidcHttpAgent } from "./oidc-http.ts";
@@ -19,6 +19,8 @@ export class PortalRuntime {
   readonly configuration: ManagementConfigurationClient;
   readonly configurationAdministration: ManagementConfigurationAdministrationClient;
   readonly ruleEngine: ManagementRuleEngineClient;
+  readonly applicationCatalog: ManagementApplicationCatalogClient;
+  readonly scheduler: ManagementSchedulerClient;
   private readonly stop = new AbortController();
   private disposal: Promise<void> | undefined;
   private activeRequests = 0;
@@ -34,6 +36,8 @@ export class PortalRuntime {
     const transport = createNodeHttpsTransport({ origin: new URL(config.managementUrl).origin, ...(ca === undefined ? {} : { ca }) });
     this.configurationAdministration = new ManagementConfigurationAdministrationClient({ baseUrl: config.managementUrl, timeoutMs: 30000, transport });
     this.ruleEngine = new ManagementRuleEngineClient({ baseUrl: config.managementUrl, timeoutMs: 30000, transport });
+    this.applicationCatalog = new ManagementApplicationCatalogClient({ baseUrl: config.managementUrl, timeoutMs: 30000, transport });
+    this.scheduler = new ManagementSchedulerClient({ baseUrl: config.managementUrl, timeoutMs: 30000, transport });
     this.pool.on("error", () => { console.error("[Portal] Session store connection failed."); });
   }
 

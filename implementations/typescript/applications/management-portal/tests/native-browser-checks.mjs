@@ -9,10 +9,11 @@ import { capturePortalContext, portalContextHeader, portalContextKey } from "../
 
 export async function verifyBrowser({ origin, applicationA, applicationB, registrationA, operatorAContext, operatorBContext, lookupOperatorContext, rollout, adoptionObservations, r08 = false, reviewCorrections = false, versionWorkflow = false, instanceStatus = false, firstVersion = false,
   newSaveRecovery = false, releaseConflict = false, configurationDeploy, configurationBoundary, instanceStatusBoundaries,
-  configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext,
-  ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate }) {
+  configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext, ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate, capabilityCatalog, schedulerEditor, schedulerHistory }) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
-  const evidence = join(root, ruleEngineSchemaUpdate != null ? ".artifacts/management-portal/CIS-0031/schema-update"
+  const evidence = join(root, schedulerEditor != null ? ".artifacts/management-portal/CIS-0030/WORK-165"
+    : schedulerHistory != null ? ".artifacts/management-portal/CIS-0030/WORK-166" : capabilityCatalog != null ? ".artifacts/management-portal/CIS-0030/WORK-175"
+    : ruleEngineSchemaUpdate != null ? ".artifacts/management-portal/CIS-0031/schema-update"
     : ruleEngineInspection != null ? ".artifacts/management-portal/CIS-0031/WORK-012"
     : ruleEngineWorkflow == null ? ".artifacts/management-portal/CIS-0029/WORK-005"
       : ".artifacts/management-portal/CIS-0031/WORK-011", "browser-" + randomUUID());
@@ -38,6 +39,32 @@ export async function verifyBrowser({ origin, applicationA, applicationB, regist
   }
   async function screenshot(page, name) { await page.screenshot({ path: join(evidence, name + ".png"), fullPage: true }); }
   try {
+    if (schedulerEditor != null || schedulerHistory != null) {
+      stage = schedulerEditor != null ? "whole-scheduled-task-editor" : "scoped-scheduler-history";
+      const a = await context(operatorAContext), b = await context(operatorBContext);
+      const page = await a.newPage(), pageB = await b.newPage();
+      activePage = page;
+      const proofName = schedulerEditor != null ? "schedulerEditor" : "schedulerHistory";
+      const proof = schedulerEditor != null
+        ? await (await import("./native-scheduler-editor-checks.mjs")).verifySchedulerEditor({ page, pageB, origin, applicationA, applicationB,
+          editor: schedulerEditor, screenshot, cases })
+        : await (await import("./native-scheduler-history-checks.mjs")).verifySchedulerHistory({ page, pageB, origin, applicationA, applicationB,
+          history: schedulerHistory, screenshot, cases });
+      assert.deepEqual(errors, []);
+      await writeFile(join(evidence, "browser-evidence.json"), JSON.stringify({ passed: true, cases, [proofName]: true }, null, 2));
+      return { cases, metadataAppliedKeys, metadataConflictKeys, [proofName]: proof };
+    }
+    if (capabilityCatalog != null) {
+      stage = "trusted-application-catalog";
+      const a = await context(operatorAContext);
+      const page = await a.newPage();
+      activePage = page;
+      const { verifyTrustedCatalog } = await import("./native-catalog-checks.mjs");
+      const proof = await verifyTrustedCatalog({ page, origin, applicationA, applicationB, catalog: capabilityCatalog, screenshot, cases });
+      assert.deepEqual(errors, []);
+      await writeFile(join(evidence, "browser-evidence.json"), JSON.stringify({ passed: true, cases, trustedCatalog: true }, null, 2));
+      return { cases, metadataAppliedKeys, metadataConflictKeys, capabilityCatalog: proof };
+    }
     if (ruleEngineSchemaUpdate != null) {
       stage = "rule-engine-schema-update";
       const a = await context(operatorAContext);
@@ -545,11 +572,43 @@ export async function verifyBrowser({ origin, applicationA, applicationB, regist
       try { await screenshot(activePage, "failure-" + stage); failureScreenshotSaved = true; }
       catch { /* The original assertion and all native cleanup remain required. */ }
     }
-    const sourceLine = error instanceof Error ? /(native-rule-engine-inspection-checks|native-rule-engine-checks|native-browser-checks|native-config-save-consumer|native-config-deploy-consumer|native-configuration-menu-checks|native-deploy-session-checks|native-session-tabs-checks|native-configuration-refresh-checks|native-instance-status-boundaries-checks|native-configuration-boundaries-checks|native-instance-status-checks|native-configuration-versions-checks|native-configuration-checks|native-r08-checks|native-rollout-checks)\.mjs:(\d+):(\d+)/u.exec(error.stack ?? "") : null;
+    const sourceLine = error instanceof Error ? /(native-scheduler-editor-checks|native-scheduler-history-checks|native-rule-engine-inspection-checks|native-rule-engine-checks|native-browser-checks|native-config-save-consumer|native-config-deploy-consumer|native-configuration-menu-checks|native-deploy-session-checks|native-session-tabs-checks|native-configuration-refresh-checks|native-instance-status-boundaries-checks|native-configuration-boundaries-checks|native-instance-status-checks|native-configuration-versions-checks|native-configuration-checks|native-r08-checks|native-rollout-checks)\.mjs:(\d+):(\d+)/u.exec(error.stack ?? "") : null;
     // Source coordinates and fixed stages identify the failed assertion without persisting DOM, URLs or credentials.
     await writeFile(join(evidence, "browser-failure.json"), JSON.stringify({ stage, ruleEngineStage: error?.ruleEngineStage, completedCases: cases,
       sourceFile: sourceLine === null ? null : sourceLine[1] + ".mjs",
       sourceLine: sourceLine === null ? null : Number(sourceLine[2]), sourceColumn: sourceLine === null ? null : Number(sourceLine[3]),
+      ...(error?.schedulerManual === undefined ? {} : { schedulerManual: {
+        status: Number.isInteger(error.schedulerManual.status) ? error.schedulerManual.status : null,
+        state: ["ready", "unauthenticated", "denied", "not-found", "invalid", "unavailable"].includes(error.schedulerManual.state)
+          ? error.schedulerManual.state : "unreadable",
+        disposition: ["applied", "rejected", "conflict", "notCommitted", "unresolved"].includes(error.schedulerManual.disposition)
+          ? error.schedulerManual.disposition : "unknown",
+        nativeStatus: Number.isInteger(error.schedulerManual.nativeStatus) ? error.schedulerManual.nativeStatus : null,
+        cleanupSucceeded: typeof error.schedulerManual.cleanupSucceeded === "boolean" ? error.schedulerManual.cleanupSucceeded : null,
+        originalCompletion: ["committed", "notCommitted", "unknown"].includes(error.schedulerManual.originalCompletion)
+          ? error.schedulerManual.originalCompletion : "unknown",
+        code: typeof error.schedulerManual.code === "string"
+          && /^(management\.scheduler\.|portal\.scheduler\.|response\.|request\.|transport\.)[A-Za-z0-9._-]{1,112}$/u.test(error.schedulerManual.code)
+          ? error.schedulerManual.code : null
+      } }),
+      ...(error?.schedulerHistoryRead === undefined ? {} : { schedulerHistoryRead: {
+        step: ["task-runs", "job-runs", "job-runs-next", "main-attempts", "main-attempts-next", "main-run", "private-run", "private-attempts",
+          "source-event", "source-event-runs", "replacement-resource"].includes(error.schedulerHistoryRead.step) ? error.schedulerHistoryRead.step : "unknown",
+        status: Number.isInteger(error.schedulerHistoryRead.status) ? error.schedulerHistoryRead.status : null,
+        state: ["ready", "unauthenticated", "denied", "not-found", "invalid", "unavailable"].includes(error.schedulerHistoryRead.state)
+          ? error.schedulerHistoryRead.state : "unreadable"
+      } }),
+      ...(error?.schedulerSelection === undefined ? {} : { schedulerSelection: {
+        ...Object.fromEntries(["triggers", "jobs"].map(name => [name, {
+          status: Number.isInteger(error.schedulerSelection[name]?.status) ? error.schedulerSelection[name].status : null,
+          state: ["ready", "unauthenticated", "denied", "not-found", "invalid", "unavailable", "unreadable"].includes(error.schedulerSelection[name]?.state)
+            ? error.schedulerSelection[name].state : "unreadable",
+          itemCount: Number.isInteger(error.schedulerSelection[name]?.itemCount) ? error.schedulerSelection[name].itemCount : null,
+          exactMatch: error.schedulerSelection[name]?.exactMatch === true
+        }])),
+        triggerOptions: Number.isInteger(error.schedulerSelection.triggerOptions) ? error.schedulerSelection.triggerOptions : null,
+        jobOptions: Number.isInteger(error.schedulerSelection.jobOptions) ? error.schedulerSelection.jobOptions : null
+      } }),
       errorKind: error instanceof Error && ["Error", "TimeoutError", "AssertionError"].includes(error.name) ? error.name : "Other", failureScreenshotSaved }, null, 2));
     throw error;
   }

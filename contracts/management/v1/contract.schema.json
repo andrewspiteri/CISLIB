@@ -814,6 +814,16 @@
           "maxItems": 65536,
           "minItems": 0,
           "x-cis-default-max-items": 1024
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/CapabilityInventory"
+          },
+          "x-cis-unique-exact-five-part-key": true,
+          "x-cis-omitted-legacy-version-unknown": true
         }
       },
       "required": [
@@ -4843,7 +4853,16 @@
       ],
       "additionalProperties": true,
       "x-cis-kind-required-fields": {
-        "configurationCreated": ["applicationId", "configurationId", "schemaVersion", "sourceId", "bindingId", "hostApplicationName", "sourceETag", "eTag"],
+        "configurationCreated": [
+          "applicationId",
+          "configurationId",
+          "schemaVersion",
+          "sourceId",
+          "bindingId",
+          "hostApplicationName",
+          "sourceETag",
+          "eTag"
+        ],
         "sourcePublished": [
           "sourceId",
           "publicationId",
@@ -5227,6 +5246,134 @@
       "x-cis-distinct-operation-ids": true,
       "x-cis-client-exact-application-echo": true,
       "x-cis-client-expected-profile": "complete-v1"
+    },
+    "CapabilityKey": {
+      "type": "object",
+      "properties": {
+        "ownerApplication": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "x-cis-control-free": true
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "x-known-values": [
+            "job",
+            "triggerProvider",
+            "ruleEngine"
+          ]
+        },
+        "executionScope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "x-cis-control-free": true,
+          "x-cis-max-utf8-bytes": 256
+        },
+        "definitionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "x-cis-control-free": true,
+          "x-cis-max-utf8-bytes": 128
+        },
+        "definitionVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 19,
+          "pattern": "^[1-9][0-9]{0,18}$",
+          "x-cis-int64-maximum": "9223372036854775807"
+        }
+      },
+      "required": [
+        "ownerApplication",
+        "kind",
+        "executionScope",
+        "definitionId",
+        "definitionVersion"
+      ],
+      "additionalProperties": true
+    },
+    "WorkerBuildReference": {
+      "type": "object",
+      "properties": {
+        "applicationVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "x-cis-control-free": true,
+          "x-cis-non-whitespace": true,
+          "x-cis-max-utf8-bytes": 512
+        },
+        "buildId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "x-cis-control-free": true,
+          "x-cis-non-whitespace": true,
+          "x-cis-max-utf8-bytes": 512,
+          "x-cis-runtime-worker-provenance": true
+        },
+        "handlerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "x-cis-control-free": true,
+          "x-cis-non-whitespace": true,
+          "x-cis-max-utf8-bytes": 512,
+          "x-cis-runtime-worker-provenance": true
+        },
+        "sourceRevision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "x-cis-control-free": true,
+          "x-cis-non-whitespace": true,
+          "x-cis-max-utf8-bytes": 128
+        }
+      },
+      "required": [
+        "applicationVersion",
+        "buildId",
+        "handlerId"
+      ],
+      "additionalProperties": true
+    },
+    "CapabilityInventory": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/CapabilityKey"
+        },
+        "availability": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$"
+        },
+        "draining": {
+          "type": "boolean"
+        },
+        "build": {
+          "$ref": "#/$defs/WorkerBuildReference"
+        },
+        "definitionDigest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "key",
+        "availability"
+      ],
+      "additionalProperties": false,
+      "x-cis-reported-not-catalog-or-execution-authority": true
     }
   },
   "description": "Canonical DTO schemas. Requests are closed; response readers tolerate optional additions and preserve unknown raw values. x-cis annotations document runtime lexical/semantic/byte requirements not all expressible in JSON Schema or the existing evaluator.",

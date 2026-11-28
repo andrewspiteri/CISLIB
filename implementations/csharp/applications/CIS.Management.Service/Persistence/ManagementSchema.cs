@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CIS.Transactions;
 using CIS.Transactions.AdoNet;
 using CIS.Management.Service.Backends;
@@ -7,7 +8,7 @@ namespace CIS.Management.Service.Persistence;
 /// <summary>Explicit application deployment migration and read-only schema readiness.</summary>
 public static partial class ManagementSchema
 {
-    public const int Version = 11;
+    public const int Version = 15;
 
     /// <summary>Explicitly installs or upgrades version one without changing retained metadata, results or audit intent.</summary>
     public static Task InstallAsync(ILocalTransactionContext context, string schema,
@@ -36,13 +37,14 @@ public static partial class ManagementSchema
                         $"SELECT COUNT(*)::integer,COALESCE(min(version),0) FROM {T("management_schema_version")}");
                     await using var reader = await version.ExecuteReaderAsync(token).ConfigureAwait(false);
                     if (!await reader.ReadAsync(token).ConfigureAwait(false) || reader.GetInt32(0) != 1
-                        || reader.GetInt32(1) is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or Version))
+                        || reader.GetInt32(1) is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 11 or 12 or 13 or 14 or Version))
                     {
                         throw new ManagementSchemaException("An existing management schema has an unsupported version.");
                     }
                     existingVersion = reader.GetInt32(1);
                 }
             }
+            bool installScheduler = existingVersion < 5;
             if (existingVersion >= 2)
             {
                 // A missing/corrupt authority is recovery, not permission to mint a new namespace.
@@ -68,9 +70,25 @@ public static partial class ManagementSchema
                     }
                     await catalogReader.DisposeAsync();
                 }
-                if (existingVersion == Version)
+                if (existingVersion >= 5)
                 {
-                    return;
+                    installScheduler = await RequiresSchedulerInstallationAsync(connection, transaction, schema,
+                        existingVersion, token).ConfigureAwait(false);
+                }
+                if (existingVersion >= 5 && !installScheduler)
+                {
+                    await using var scheduler = ManagementSql.Command(connection, transaction,
+                        $"SELECT catalog_id,revision FROM {T("scheduler_catalog")} WHERE singleton=true");
+                    await using var schedulerReader = await scheduler.ExecuteReaderAsync(token).ConfigureAwait(false);
+                    if (!await schedulerReader.ReadAsync(token).ConfigureAwait(false) || schedulerReader.GetGuid(0) == Guid.Empty
+                        || schedulerReader.GetInt64(1) <= 0)
+                    {
+                        throw new ManagementSchemaException("The installed scheduler catalog requires explicit recovery.");
+                    }
+                    if (existingVersion == Version)
+                    {
+                        return;
+                    }
                 }
             }
 
@@ -138,6 +156,12 @@ public static partial class ManagementSchema
             {
                 await provenance.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
+            if (installScheduler)
+            {
+                await using var scheduler = ManagementSql.Command(connection, transaction, SchedulerInstallation(schema),
+                    ("scheduler_catalog_id", Guid.NewGuid()));
+                await scheduler.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
             if (existingVersion < 6)
             {
                 await InstallRuleEngineAsync(connection, transaction, schema, token).ConfigureAwait(false);
@@ -162,6 +186,23 @@ public static partial class ManagementSchema
             {
                 await InstallRuleEngineCountersAsync(connection, transaction, schema, token).ConfigureAwait(false);
             }
+            if (existingVersion >= 5 && existingVersion < 12)
+            {
+                await InstallSchedulerTaskSourceReferencesAsync(connection, transaction, schema, token).ConfigureAwait(false);
+            }
+            if (existingVersion < 13)
+            {
+                await InstallSchedulerAdmissionAsync(connection, transaction, schema, token).ConfigureAwait(false);
+            }
+            if (existingVersion < 14)
+            {
+                await InstallSchedulerHistoryAsync(connection, transaction, schema, token).ConfigureAwait(false);
+                await InstallSchedulerCalendarAsync(connection, transaction, schema, token).ConfigureAwait(false);
+            }
+            if (existingVersion < 15)
+            {
+                await InstallSchedulerWorkerDiagnosticsAsync(connection, transaction, schema, token).ConfigureAwait(false);
+            }
             await using var advance = ManagementSql.Command(connection, transaction, $"""
                 ALTER TABLE {T("management_schema_version")} DROP CONSTRAINT IF EXISTS management_schema_version_version_check;
                 UPDATE {T("management_schema_version")} SET version={Version};
@@ -169,6 +210,35 @@ public static partial class ManagementSchema
                 """);
             await advance.ExecuteNonQueryAsync(token).ConfigureAwait(false);
         }, cancellationToken);
+    }
+
+    private static async Task<bool> RequiresSchedulerInstallationAsync(DbConnection connection, DbTransaction transaction,
+        string schema, int existingVersion, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = ManagementSql.Command(connection, transaction, """
+            SELECT COUNT(*) FILTER (WHERE c.relkind='r' AND c.relname IN (
+                'scheduler_catalog','scheduler_definition','scheduler_trigger','scheduler_trigger_revision',
+                'scheduler_task','scheduler_task_revision','scheduler_settings_reference',
+                'scheduler_run_capsule','scheduler_registration_reference')),COUNT(*)
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname=@schema AND left(c.relname,10)='scheduler_'
+            """, ("schema", schema));
+        await using DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            throw new ManagementSchemaException("The installed Scheduler layout could not be inspected.");
+        }
+        // Merged RM11 version eleven predates Scheduler storage. Only an entirely
+        // absent Scheduler namespace permits first installation at that version.
+        if (existingVersion == 11 && reader.GetInt64(1) == 0)
+        {
+            return true;
+        }
+        if (reader.GetInt64(0) != 9)
+        {
+            throw new ManagementSchemaException("The installed Scheduler layout is partial and requires explicit recovery.");
+        }
+        return false;
     }
 
     /// <summary>Reads the installed schema version; performs no migration or DDL during ordinary startup.</summary>

@@ -26,10 +26,13 @@ const editorRefresh = input.editorRefresh;
 const ruleEngineWorkflow = input.ruleEngineWorkflow;
 const ruleEngineInspection = input.ruleEngineInspection;
 const ruleEngineSchemaUpdate = input.ruleEngineSchemaUpdate;
+const capabilityCatalog = input.capabilityCatalog;
+const schedulerEditor = input.schedulerEditor, schedulerHistory = input.schedulerHistory;
+const schedulerScenario = schedulerEditor != null || schedulerHistory != null;
 const expectedApplicationsA = configurationBoundary?.scenario === "Predeployment"
   ? [input.applicationA, configurationBoundary.applicationId] : [input.applicationA];
 const hasBoundaryJourney = configurationBoundary != null || instanceStatusBoundaries != null || configurationMenus != null || editorRefresh != null
-  || input.sessionTabs === true || ruleEngineWorkflow != null || ruleEngineSchemaUpdate != null;
+  || input.sessionTabs === true || ruleEngineWorkflow != null || ruleEngineSchemaUpdate != null || capabilityCatalog != null || schedulerScenario;
 const manual = captureManualSession(input.manual);
 if (manual !== undefined) {
   assert.match(input.continuityOperator, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
@@ -40,9 +43,10 @@ const fixtureSubjects = Object.freeze(manual === undefined ? [input.operatorA, i
   : [input.operatorA, input.operatorB, input.continuityOperator]);
 const portalDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
 const evidenceDirectory = join(resolve(portalDirectory, "../../../.."), ".artifacts", "management-portal",
-  ruleEngineInspection == null && ruleEngineSchemaUpdate == null ? "CIS-0029" : "CIS-0031",
-  ruleEngineSchemaUpdate != null ? "schema-update" : ruleEngineInspection != null ? "WORK-012"
-    : manual === undefined ? "WORK-004" : "WORK-006", "native-host-" + randomUUID());
+  capabilityCatalog != null || schedulerScenario ? "CIS-0030" : ruleEngineInspection == null && ruleEngineSchemaUpdate == null ? "CIS-0029" : "CIS-0031",
+  schedulerEditor != null ? "WORK-165" : schedulerHistory != null ? "WORK-166" : capabilityCatalog != null ? "WORK-175"
+    : ruleEngineSchemaUpdate != null ? "schema-update" : ruleEngineInspection != null ? "WORK-012"
+      : manual === undefined ? "WORK-004" : "WORK-006", "native-host-" + randomUUID());
 mkdirSync(evidenceDirectory, { recursive: true });
 const signing = createPrivateKey(await readFile(join(directory, "oidc.key")));
 const jwk = { ...createPublicKey(signing).export({ format: "jwk" }), kid: "rm09-portal-owned-key", alg: "RS256", use: "sig" };
@@ -100,6 +104,8 @@ let editorRefreshProof;
 let ruleEngineWorkflowProof;
 let ruleEngineInspectionProof;
 let ruleEngineSchemaUpdateProof;
+let capabilityCatalogProof;
+let schedulerEditorProof, schedulerHistoryProof;
 recordPhase("preparation");
 if (manual !== undefined) { await publishManualStatus("starting"); }
 const ownerStore = createSessionStore(captureStoreConfig({ CIS_PORTAL_SESSION_DATABASE: input.sessionOwnerUrl,
@@ -225,17 +231,25 @@ try {
         instances.value.items.push(...next.value.items);
       } finally { await continuation.dispose(); }
     }
-    assert.equal(instances.value.items.find(item => item.registrationId === input.registrationA)?.applicationVersion, "1.0.0");
-    assert.equal(instances.value.items.find(item => item.registrationId === input.secondRegistration)?.applicationVersion, "2.4.2");
+    if (capabilityCatalog == null && !schedulerScenario) {
+      assert.equal(instances.value.items.find(item => item.registrationId === input.registrationA)?.applicationVersion, "1.0.0");
+      assert.equal(instances.value.items.find(item => item.registrationId === input.secondRegistration)?.applicationVersion, "2.4.2");
+    } else {
+      // The focused catalog fixture adds26 actual registrations. Its first bounded
+      // UUID-ordered page need not contain either unrelated legacy inventory seed.
+      assert.ok(instances.value.items.every(item => item.applicationId === input.applicationA));
+    }
     const inventoryResponse = await a.get(`/api/portal/applications/${input.applicationA}/inventory`);
     assert.equal(inventoryResponse.status(), 200);
     const inventory = await inventoryResponse.json();
     assert.equal(inventory.state, "ready");
     assert.deepEqual(responseContext(inventory), contextA);
     assert.equal(inventory.value.items.length, 1);
-    assert.equal(inventory.value.items[0].registrationId, input.registrationA);
-    assert.equal(inventory.value.items[0].applicationVersion, "1.0.0");
-    assert.equal(inventory.value.items[0].inventory.jobs[0].jobId, "customer.dormancy");
+    if (capabilityCatalog == null && !schedulerScenario) {
+      assert.equal(inventory.value.items[0].registrationId, input.registrationA);
+      assert.equal(inventory.value.items[0].applicationVersion, "1.0.0");
+      assert.equal(inventory.value.items[0].inventory.jobs[0].jobId, "customer.dormancy");
+    }
     const definitionResponse = await a.get(`/api/portal/applications/${input.applicationA}/configuration`);
     assert.equal(definitionResponse.status(), 200);
     const definitionText = await definitionResponse.text();
@@ -257,7 +271,7 @@ try {
     const capabilities = await capabilitiesResponse.json();
     assert.equal(capabilities.state, "ready");
     assert.deepEqual(responseContext(capabilities), contextA);
-    assert.equal(capabilities.value.catalog.state, "unsupported");
+    assert.equal(capabilities.value.catalog.state, "independent");
     assert.ok(capabilities.value.serviceApis.some(item => item.operationId === "registerInstance"));
     assert.equal("implementedApis" in capabilities.value, false, "The private portal response separates diagnostics from an application feature catalog.");
     assert.equal("jobs" in capabilities.value, false, "Inventory cannot create trusted capability definitions.");
@@ -338,16 +352,16 @@ try {
       const browserOperatorA = ruleEngineInspection == null ? a : await newContext(origin);
       if (browserOperatorA !== a) { await login(browserOperatorA, idp, origin, input.operatorA); }
       const { verifyBrowser } = await import("./native-browser-checks.mjs");
-      const desktop = await verifyBrowser({ origin, applicationA: input.applicationA, applicationB: input.applicationB,
+      const desktop = await verifyBrowser({ origin, applicationA: input.applicationA, applicationB: input.applicationB, capabilityCatalog: input.capabilityCatalog,
+        schedulerEditor, schedulerHistory,
         registrationA: input.registrationA, operatorAContext: browserOperatorA, operatorBContext: b, lookupOperatorContext: lookupProof.lookup,
         directory, rollout: input.rollout, adoptionObservations: input.adoptionObservations, r08: input.r08 === true,
         reviewCorrections: input.reviewCorrections === true, versionWorkflow: input.versionWorkflow === true,
         instanceStatus: input.instanceStatus === true, firstVersion: input.firstVersion === true,
         newSaveRecovery: input.newSaveRecovery === true, releaseConflict: input.releaseConflict === true,
         configurationDeploy: input.configurationDeploy, configurationBoundary, instanceStatusBoundaries,
-        configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext,
-        ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate });
-      if (ruleEngineWorkflow != null || ruleEngineSchemaUpdate != null) { cases.push(...desktop.cases); }
+        configurationMenus, sessionTabsContexts, editorRefresh, refreshOperatorContext, ruleEngineWorkflow, ruleEngineInspection, ruleEngineSchemaUpdate });
+      if (ruleEngineWorkflow != null || ruleEngineSchemaUpdate != null || capabilityCatalog != null || schedulerScenario) { cases.push(...desktop.cases); }
       metadataAppliedKeys.push(...desktop.metadataAppliedKeys);
       metadataConflictKeys.push(...desktop.metadataConflictKeys);
       configurationProof = desktop.configuration;
@@ -368,6 +382,9 @@ try {
       ruleEngineWorkflowProof = desktop.ruleEngineWorkflow;
       ruleEngineInspectionProof = desktop.ruleEngineInspection;
       ruleEngineSchemaUpdateProof = desktop.ruleEngineSchemaUpdate;
+      capabilityCatalogProof = desktop.capabilityCatalog;
+      schedulerEditorProof = desktop.schedulerEditor;
+      schedulerHistoryProof = desktop.schedulerHistory;
     }
     // Exercise this changed UI first while retaining every legacy API assertion
     // below. A later native crash still fails the test, but cannot erase saved
@@ -566,6 +583,9 @@ if (failures.length !== 0) {
     ...(ruleEngineWorkflowProof === undefined ? {} : { ruleEngineWorkflow: ruleEngineWorkflowProof }),
     ...(ruleEngineInspectionProof === undefined ? {} : { ruleEngineInspection: ruleEngineInspectionProof }),
     ...(ruleEngineSchemaUpdateProof === undefined ? {} : { ruleEngineSchemaUpdate: ruleEngineSchemaUpdateProof }),
+    ...(capabilityCatalogProof === undefined ? {} : { capabilityCatalog: capabilityCatalogProof }),
+    ...(schedulerEditorProof === undefined ? {} : { schedulerEditor: schedulerEditorProof }),
+    ...(schedulerHistoryProof === undefined ? {} : { schedulerHistory: schedulerHistoryProof }),
     hostClosed, socketsDrained: true, browserChecked: manual === undefined && input.browser,
     ...(manual === undefined ? {} : { manualSession: true, manualStopReason, manualTokenExchanges, manualBrowserClosed }) };
   writeFileSync(join(evidenceDirectory, "report.json"), JSON.stringify(report, null, 2));

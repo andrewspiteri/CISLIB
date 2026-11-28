@@ -9,11 +9,16 @@ Applications, instances, definition metadata
 and complete reported Jobs inventories use delivered APIs. Names and reported
 versions lead; exact identifiers remain under Technical details with Copy.
 Capabilities separates application feature groups from secondary Service API
-details. The trusted logical catalog is unavailable in this portal; reported
-Jobs and HTTP descriptors do not become executable feature definitions.
+details. Its three existing groups read the trusted native feature catalog;
+opening one exact definition reads separately paged versioned participation.
+Names and contract/schema versions are description facts, while availability,
+presence, conflicts and builds remain attributed observations. A failed or
+unsupported read never becomes an empty successful catalog. Reported Jobs and
+HTTP descriptors do not become executable feature definitions.
 See the [inspection guide](../../../../docs/modules/management/portal-inspection.md).
-Run history and typed Task/Event services remain RM-10
-prerequisites; production never substitutes demonstration records for them.
+The optional Scheduler supplies whole-Task editing and separately paged Task,
+Job and source-event history through its native typed ports. Unsupported or
+denied reads retain that state; reported inventory does not invent associations.
 
 Display [metadata editing](../../../../docs/modules/management/portal-metadata.md),
 exact [Configuration authoring/publication and separate releases](../../../../docs/modules/management/portal-configuration.md),
@@ -238,7 +243,7 @@ Hints remain advisory.
 | `/applications/{id}` | One actual authorized application. |
 | `/applications/{id}/instances?cursor=` | 25 registrations, with each reported version preserved. |
 | `/applications/{id}/configuration?cursor=` | 25 exact application definitions, metadata only. |
-| `/applications/{id}/capabilities` | Explicit unavailable logical feature groups, with separate Service API diagnostics and advisory hints. |
+| `/applications/{id}/capabilities` | Trusted feature definitions and separately paged participation, with separate Service API diagnostics and advisory hints. |
 | `/applications/{id}/inventory?cursor=` | One complete bounded registration inventory, never truncated jobs. |
 
 Inventory provides a registration UUID and application version, not an instance
@@ -258,7 +263,7 @@ restarts application paging. Opening an application retains that filter context.
 | --- | --- |
 | Instances | Each registration's reported app version, presence and timestamps. Different registrations may report different versions; there is no application-wide current version. |
 | Configuration | Exact application/environment definition metadata, with no defaults, values or publication content. |
-| Capabilities | Actually implemented Management APIs and separate advisory permission hints. A hint grants no authority. |
+| Capabilities | Trusted Trigger, Job and Command definitions, separately reported participation and secondary Service API details. Descriptions and advisory hints grant no authority. |
 | Scheduled jobs | One complete registration inventory per page, with scoped job/resource identities, supported modes, actual reported mode/state and report provenance. Supporting Scheduled mode does not establish a trigger or recurrence. |
 
 Click an item for its read-only side panel. Close or Escape returns focus to the
@@ -267,11 +272,16 @@ The Job panel's **View full details** pins the registration, report sequence,
 scoped job and resource/mode. Its Overview retains that report's version and
 timestamps; Configuration shows only reported local revision/enablement.
 
-Run history and typed Scheduled Task/Event records remain unavailable pending
-RM-10. Task configuration retains **Trigger** and **Job** tabs with a separate
-**View run history** action. These views explain missing contracts; their links
-do not invent a task/event association or captured historical configuration.
-Missing facts say **Not reported**.
+Task configuration retains **Trigger** and **Job** tabs with independent selected
+versions and drafts. Existing Configuration Save/Deploy, typed adoption checks and
+native preview remain separate from Task activation. A lost command response is
+recovered with its original key; recovery does not resubmit the mutation.
+**View run history** reads exact Task, Job or source-event associations, with
+independent run and attempt pages. Producer, resolver, captured configuration,
+outcome and cleanup retain their source distinctions and current content grants.
+Missing facts say **Not reported**. See the
+[Scheduler guide](../../../../docs/modules/management/scheduler-client.md) and
+[history guide](../../../../docs/modules/management/portal-inspection.md).
 
 **Refresh** rereads the current pages; an existing same-page result can remain
 visible with **Refreshing…** while that read runs. Superseded reads are aborted

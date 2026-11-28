@@ -2,6 +2,7 @@ using CIS.Messaging.RabbitMQ;
 using CIS.Messaging;
 using CIS.Audit;
 using CIS.Management.Service.Configuration;
+using CIS.Management.Service.Scheduler;
 
 namespace CIS.Management.Service.Metadata;
 
@@ -61,7 +62,10 @@ public sealed class ManagementDeliveryOptions
         get;
     }
 
-    public IReadOnlyList<ManagementRuleEngineAuditSource> RuleEngineAuditSources { get; }
+    public IReadOnlyList<ManagementRuleEngineAuditSource> RuleEngineAuditSources
+    {
+        get;
+    }
 
     public AuditOptions CreateAuditOptions() => new(AuditRoute);
 
@@ -72,18 +76,25 @@ public sealed class ManagementDeliveryOptions
     };
 
     /// <summary>The same finite delivery graph used by explicit topology provisioning and ordinary runtime validation.</summary>
-    public MessagingSnapshot CreateMessagingSnapshot()
+    public MessagingSnapshot CreateMessagingSnapshot(bool schedulerSelected = false)
     {
         var admin = new MessageRouteDefinition<AuditRecord>(AuditRoute, MessageKind.Event, new AuditRecordCodec(CreateAuditOptions().Limits));
-        return RuleEngineAuditSources.Count == 0
-            ? new(CreateMessagingOptions(), [admin], [new("management", "management")])
-            : new(CreateMessagingOptions(), [admin, ManagementRuleEngineAuditIngress.Route()], [new("management", "management")],
-                [ManagementRuleEngineAuditIngress.Subscription(this)]);
+        var routes = new List<MessageRouteDefinition> { admin };
+        if (schedulerSelected)
+        {
+            routes.Add(ManagementSchedulerWorkNotifications.Route());
+        }
+        if (RuleEngineAuditSources.Count > 0)
+        {
+            routes.Add(ManagementRuleEngineAuditIngress.Route());
+        }
+        return new(CreateMessagingOptions(), routes, [new("management", "management")],
+            RuleEngineAuditSources.Count == 0 ? [] : [ManagementRuleEngineAuditIngress.Subscription(this)]);
     }
 
     /// <summary>Explicit deployment action; callers deliberately select setup credentials, never runtime auto-provisioning.</summary>
-    public Task InstallTopologyAsync(CancellationToken cancellationToken = default)
-        => RabbitMqTopology.InstallAsync(CreateBrokerOptions(), CreateMessagingSnapshot(), cancellationToken);
+    public Task InstallTopologyAsync(CancellationToken cancellationToken = default, bool schedulerSelected = false)
+        => RabbitMqTopology.InstallAsync(CreateBrokerOptions(), CreateMessagingSnapshot(schedulerSelected), cancellationToken);
 
     /// <summary>Returns detached provider inputs; capture never opens a socket or reads a credential file.</summary>
     public RabbitMqOptions CreateBrokerOptions() => new()

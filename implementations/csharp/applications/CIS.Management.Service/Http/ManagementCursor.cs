@@ -14,6 +14,24 @@ internal sealed class ManagementCursor(ManagementServiceOptions options, Func<Ma
     internal string Encode(string endpoint, string actor, int size, string last)
         => EncodeCore(endpoint, actor, size, last, "uuid-ordinal");
 
+    internal string EncodeSchedulerAttempt(string endpoint, string actor, int size, string last)
+        => EncodeCore(endpoint, actor, size, last, "scheduler-attempt-number");
+
+    internal bool TryDecodeSchedulerAttempt(string? value, string endpoint, string actor, int size, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, "scheduler-attempt-number", out after);
+
+    internal string EncodeSchedulerDefinition(string endpoint, string actor, int size, string last)
+        => EncodeCore(endpoint, actor, size, last, "scheduler-definition-tuple");
+
+    internal bool TryDecodeSchedulerDefinition(string? value, string endpoint, string actor, int size, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, "scheduler-definition-tuple", out after);
+
+    internal string EncodeSchedulerParticipation(string endpoint, string actor, int size, string last)
+        => EncodeCore(endpoint, actor, size, last, "scheduler-participation-tuple");
+
+    internal bool TryDecodeSchedulerParticipation(string? value, string endpoint, string actor, int size, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, "scheduler-participation-tuple", out after);
+
     internal string EncodeApiFeature(string endpoint, string actor, int size, string last)
     {
         if (!ManagementWire.IsOperationKey(last))
@@ -160,6 +178,10 @@ internal sealed class ManagementCursor(ManagementServiceOptions options, Func<Ma
 
     private static bool ValidPosition(string order, string last) => order switch
     {
+        "scheduler-attempt-number" => ManagementWire.IsOrderedInteger(last)
+            && long.TryParse(last, out long number) && number <= ManagementSchedulerLimits.MaximumAttemptRecords,
+        "scheduler-definition-tuple" => IsSchedulerDefinitionPosition(last),
+        "scheduler-participation-tuple" => IsSchedulerParticipationPosition(last),
         "api-feature-operation-ordinal" => ManagementWire.IsOperationKey(last),
         "configuration-adoption-ordinal" => IsAdoptionPosition(last),
         "configuration-cohort-ordinal" => ManagementWire.IsOperationKey(last),
@@ -170,6 +192,38 @@ internal sealed class ManagementCursor(ManagementServiceOptions options, Func<Ma
         "rule-engine-counter-rule-ordinal" => ManagementRuleEngineWire.IsRuleId(last),
         _ => ManagementWire.IsUuid(last)
     };
+
+    private static bool IsSchedulerParticipationPosition(string last)
+    {
+        try
+        {
+            string[]? fields = JsonSerializer.Deserialize<string[]>(last);
+            return fields is { Length: 6 } && ManagementWire.IsUuid(fields[5])
+                && IsSchedulerDefinitionPosition(JsonSerializer.Serialize(fields.Take(5).ToArray()));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSchedulerDefinitionPosition(string last)
+    {
+        try
+        {
+            string[]? fields = JsonSerializer.Deserialize<string[]>(last);
+            if (fields is not { Length: 5 })
+            {
+                return false;
+            }
+            ManagementSchedulerWire.EncodeResponse(new CIS.Management.ManagementCapabilityKey(fields[0], fields[1], fields[2], fields[3], fields[4]));
+            return true;
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private static bool IsAdoptionPosition(string value)
     {

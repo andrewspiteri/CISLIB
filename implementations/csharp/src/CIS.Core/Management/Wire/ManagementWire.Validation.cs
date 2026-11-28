@@ -211,9 +211,38 @@ public static partial class ManagementWire
 
     private static void Inventory(JsonElement value, bool request, ManagementWireLimits limits)
     {
-        Shape(value, request, ["sequence", "observedAtUtc", "modules", "categories", "jobs"]);
+        Shape(value, request, ["sequence", "observedAtUtc", "modules", "categories", "jobs"], "capabilities");
         IntegerText(value, "sequence");
         Time(value, "observedAtUtc");
+        if (value.TryGetProperty("capabilities", out JsonElement capabilities))
+        {
+            Require(capabilities.ValueKind == JsonValueKind.Array && capabilities.GetArrayLength() <= ManagementCapabilityLimits.MaximumDefinitions);
+            var keys = new HashSet<ManagementCapabilityKey>();
+            foreach (JsonElement capability in capabilities.EnumerateArray())
+            {
+                Shape(capability, request, ["key", "availability"], "draining", "build", "definitionDigest");
+                JsonElement keyValue = capability.GetProperty("key");
+                Shape(keyValue, request, ["ownerApplication", "kind", "executionScope", "definitionId", "definitionVersion"]);
+                ManagementCapabilityKey? key = ManagementSchedulerWire.DecodeResponse<ManagementCapabilityKey>(System.Text.Encoding.UTF8.GetBytes(keyValue.GetRawText()));
+                Require(key is not null && keys.Add(key));
+                _ = ManagementCatalogValidation.Token(String(capability, "availability"), "availability");
+                if (capability.TryGetProperty("draining", out _))
+                {
+                    Boolean(capability, "draining");
+                }
+                if (capability.TryGetProperty("build", out JsonElement build))
+                {
+                    byte[] body = System.Text.Encoding.UTF8.GetBytes(build.GetRawText());
+                    Require((request ? ManagementSchedulerWire.DecodeRequest<ManagementWorkerBuildReference>(body)
+                        : ManagementSchedulerWire.DecodeResponse<ManagementWorkerBuildReference>(body)) is not null);
+                }
+                if (capability.TryGetProperty("definitionDigest", out JsonElement digest))
+                {
+                    string text = String(digest);
+                    Require(text.Length == 64 && text.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'));
+                }
+            }
+        }
         var modules = new HashSet<string>(StringComparer.Ordinal);
         foreach (JsonElement module in Items(value, "modules", limits.MaximumModules).EnumerateArray())
         {

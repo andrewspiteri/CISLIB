@@ -357,8 +357,16 @@ public sealed partial class ManagementConfigurationCreationTests
             query.CommandText = $"SELECT authority_id FROM {fixture.Table("management_authority")} WHERE singleton";
             return ((Guid)(await query.ExecuteScalarAsync(token))!).ToString("D");
         });
-        await fixture.SqlAsync($"""
-            {ManagementDatabaseFixture.DropRuleEngineTables(fixture.Table)}
+        await fixture.SqlAsync(ManagementSchedulerMigrationTests.RemoveLaterDependenciesForLegacyLayoutSql(fixture.Options.Schema) + $"""
+            DROP TABLE {fixture.Table("scheduler_registration_reference")};
+            DROP TABLE {fixture.Table("scheduler_run_capsule")};
+            DROP TABLE {fixture.Table("scheduler_settings_reference")};
+            DROP TABLE {fixture.Table("scheduler_task_revision")};
+            DROP TABLE {fixture.Table("scheduler_task")};
+            DROP TABLE {fixture.Table("scheduler_trigger_revision")};
+            DROP TABLE {fixture.Table("scheduler_trigger")};
+            DROP TABLE {fixture.Table("scheduler_definition")};
+            DROP TABLE {fixture.Table("scheduler_catalog")};
             ALTER TABLE {fixture.Table("configuration_binding")} DROP COLUMN predeployment_created;
             ALTER TABLE {fixture.Table("configuration_binding")} DROP COLUMN manifest_managed;
             ALTER TABLE {fixture.Table("configuration_definition")} DROP COLUMN manifest_managed;

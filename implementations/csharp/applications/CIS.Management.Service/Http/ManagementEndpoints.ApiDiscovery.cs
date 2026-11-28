@@ -48,11 +48,12 @@ internal static partial class ManagementEndpoints
     }
 
     private static async Task<IReadOnlyList<ManagementFeature>> CompleteApiFeatures(IManagementBackend backend,
-        IManagementConfigurationBackend configuration, ManagementServiceOptions options, CancellationToken cancellationToken)
+        IManagementConfigurationBackend configuration, IManagementSchedulerBackend scheduler, ManagementServiceOptions options, CancellationToken cancellationToken)
     {
         ManagementFeature[] installed = (await LegacyApiFeatures(backend, configuration, cancellationToken))
             .Concat(ApiDiscoveryFeatures)
             .Concat(options.Configuration?.Manifest.RuleEngine is { Count: > 0 } ? RuleEngineApiFeatures : [])
+            .Concat(InstalledSchedulerFeatures(scheduler, options))
             .OrderBy(feature => feature.OperationId, StringComparer.Ordinal).ToArray();
         // A finite installed descriptor inventory; page size and whole response byte bounds remain independently enforced.
         if (installed.Length > 128 || installed.Select(feature => feature.OperationId).Distinct(StringComparer.Ordinal).Count() != installed.Length)
@@ -62,6 +63,14 @@ internal static partial class ManagementEndpoints
         return Array.AsReadOnly(installed);
     }
 
+    private static IEnumerable<ManagementFeature> InstalledSchedulerFeatures(IManagementSchedulerBackend scheduler, ManagementServiceOptions options)
+        => options.Scheduler is not null && scheduler.SchedulerSelected
+            ? SchedulerAdmissionFeatures.Concat(SchedulerAdministrationFeatures).Concat(SchedulerHistoryFeatures).Concat(SchedulerCalendarFeatures)
+                .Concat(SchedulerWorkerObservationFeatures)
+                .Concat(SchedulerParticipationFeatures)
+                .Where(feature => scheduler.SupportedSchedulerOperations.Contains(feature.OperationId, StringComparer.Ordinal))
+            : [];
+
     private static string ApiFeatureScope(HttpContext context, IReadOnlyList<ManagementFeature> features, string? applicationId)
     {
         string inventoryDigest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(features)));
@@ -70,9 +79,9 @@ internal static partial class ManagementEndpoints
     }
 
     private static async Task<IResult> ServiceFeatures(HttpContext context, IManagementBackend backend,
-        IManagementConfigurationBackend configuration, ManagementCursor cursors, ManagementServiceOptions options)
+        IManagementConfigurationBackend configuration, IManagementSchedulerBackend scheduler, ManagementCursor cursors, ManagementServiceOptions options)
     {
-        IReadOnlyList<ManagementFeature> installed = await CompleteApiFeatures(backend, configuration, options, context.RequestAborted);
+        IReadOnlyList<ManagementFeature> installed = await CompleteApiFeatures(backend, configuration, scheduler, options, context.RequestAborted);
         string scope = ApiFeatureScope(context, installed, null);
         if (!ManagementDiscoveryQuery.TryReadApiFeatures(context, out int size, out string? cursor)
             || !cursors.TryDecodeApiFeature(cursor, "service-features", scope, size, out string? after))
@@ -86,13 +95,13 @@ internal static partial class ManagementEndpoints
     }
 
     private static async Task<IResult> ApplicationApiCapabilities(HttpContext context, string applicationId,
-        IManagementBackend backend, IManagementConfigurationBackend configuration, ManagementCursor cursors, ManagementServiceOptions options)
+        IManagementBackend backend, IManagementConfigurationBackend configuration, IManagementSchedulerBackend scheduler, ManagementCursor cursors, ManagementServiceOptions options)
     {
         if (await VisibleApplication(context, applicationId, backend) is null)
         {
             return ManagementHttp.Problem(context, 404, "management.not_found");
         }
-        IReadOnlyList<ManagementFeature> installed = await CompleteApiFeatures(backend, configuration, options, context.RequestAborted);
+        IReadOnlyList<ManagementFeature> installed = await CompleteApiFeatures(backend, configuration, scheduler, options, context.RequestAborted);
         string scope = ApiFeatureScope(context, installed, applicationId);
         if (!ManagementDiscoveryQuery.TryReadApiFeatures(context, out int size, out string? cursor)
             || !cursors.TryDecodeApiFeature(cursor, "application-api-capabilities", scope, size, out string? after))

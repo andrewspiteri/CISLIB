@@ -55,8 +55,32 @@ export interface PortalCapability {
 /** Current feature availability is explicit; service HTTP diagnostics are never application definitions. */
 export interface PortalCapabilities {
   readonly applicationId: string;
-  readonly catalog: { readonly state: "unsupported"; readonly message: string };
+  readonly catalog: { readonly state: "independent"; readonly message: string };
   readonly serviceApis: readonly PortalCapability[];
+}
+export interface PortalFeatureKey {
+  readonly ownerApplication: string; readonly kind: string; readonly executionScope: string;
+  readonly definitionId: string; readonly definitionVersion: string;
+}
+export interface PortalFeatureContract { readonly name: string; readonly version: number; }
+/** Trusted description metadata only. It contains no defaults, business values or permission grants. */
+export interface PortalFeatureDefinition {
+  readonly key: PortalFeatureKey; readonly displayName: string; readonly supportedOperations: readonly string[];
+  readonly description?: string; readonly categoryId?: string; readonly supported: boolean;
+  readonly configuration?: { readonly configurationId: string; readonly schemaVersion: string; readonly shapeKind: string; readonly memberCount: number };
+  readonly inputContract?: PortalFeatureContract; readonly eventContract?: PortalFeatureContract;
+  readonly resultSummaryContract?: PortalFeatureContract;
+  readonly executionSupport?: { readonly currentContract: PortalFeatureContract; readonly supportedStarts: readonly PortalFeatureContract[];
+    readonly supportedRecoveries: readonly PortalFeatureContract[]; readonly checkpointContract?: PortalFeatureContract;
+    readonly originalResultContract?: PortalFeatureContract; readonly operationName?: string };
+}
+/** Independent reported participation; these facts are neither a trusted definition nor execution permission. */
+export interface PortalFeatureParticipation {
+  readonly key: PortalFeatureKey; readonly registrationId: string; readonly inventorySequence: string;
+  readonly observedAtUtc: string; readonly receivedAtUtc: string; readonly availability: string;
+  readonly draining?: boolean; readonly presence?: string; readonly observationState?: string;
+  readonly definitionState?: string; readonly reportedDefinitionDigest?: string;
+  readonly build?: { readonly applicationVersion: string; readonly buildId: string; readonly handlerId: string; readonly sourceRevision?: string };
 }
 export interface PortalCategory {
   readonly executionScope: string;

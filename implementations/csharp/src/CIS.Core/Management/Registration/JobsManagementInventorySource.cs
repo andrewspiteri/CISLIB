@@ -12,6 +12,7 @@ public sealed class JobsManagementInventorySource : IManagementInventorySource
     private readonly JobRuntime? runtime;
     private readonly ManagementWireLimits limits;
     private readonly ManagementModuleInventory[] modules;
+    private readonly Func<IReadOnlyList<ManagementCapabilityInventory>>? capabilities;
 
     /// <summary>Captures selected existing objects without resolving a handler or starting any Jobs work.</summary>
     public JobsManagementInventorySource(IJobCatalog catalog, JobRuntime? runtime = null,
@@ -23,6 +24,20 @@ public sealed class JobsManagementInventorySource : IManagementInventorySource
         this.limits = limits ?? new();
         this.modules = modules?.ToArray() ?? [new("jobs", typeof(JobRuntime).Assembly.GetName().Version?.ToString() ?? "unknown")];
     }
+
+    private JobsManagementInventorySource(IJobCatalog catalog, JobRuntime? runtime, ManagementWireLimits? limits,
+        IReadOnlyList<ManagementModuleInventory>? modules, Func<IReadOnlyList<ManagementCapabilityInventory>> capabilities)
+        : this(catalog, runtime, limits, modules)
+    {
+        ArgumentNullException.ThrowIfNull(capabilities);
+        this.capabilities = capabilities;
+    }
+
+    /// <summary>Adds explicit installed Job version observations without changing legacy constructor or resolving handlers.</summary>
+    public static JobsManagementInventorySource CreateWithCapabilities(IJobCatalog catalog,
+        Func<IReadOnlyList<ManagementCapabilityInventory>> capabilities, JobRuntime? runtime = null,
+        ManagementWireLimits? limits = null, IReadOnlyList<ManagementModuleInventory>? modules = null)
+        => new(catalog, runtime, limits, modules, capabilities);
 
     /// <inheritdoc />
     public ManagementInventoryContent CaptureInventory(CancellationToken cancellationToken = default)
@@ -65,11 +80,27 @@ public sealed class JobsManagementInventorySource : IManagementInventorySource
             }
             offset += page.Count;
         }
+        IReadOnlyList<ManagementCapabilityInventory>? installed;
+        try
+        {
+            installed = capabilities is null ? null
+                : ManagementCapabilityInventory.Capture(capabilities() ?? throw new ManagementInventoryRejectedException("management.inventory.local_invalid"));
+        }
+        catch (ArgumentException error)
+        {
+            throw new ManagementInventoryRejectedException("management.inventory.local_invalid", error);
+        }
+        if (installed is not null && installed.Any(item => item.Key.Kind != "job"
+            || item.Key.OwnerApplication != EnvironmentOptions.ApplicationName
+            || catalog.Find(item.Key.ExecutionScope, item.Key.DefinitionId) is null))
+        {
+            throw new ManagementInventoryRejectedException("management.inventory.local_invalid");
+        }
         if (runtime is not null && !ReferenceEquals(configuration, runtime.Configuration))
         {
             throw new ManagementInventoryRejectedException("management.inventory.local_changed");
         }
-        return new(Array.AsReadOnly(modules.ToArray()), Array.AsReadOnly(categories), jobs.AsReadOnly());
+        return new(Array.AsReadOnly(modules.ToArray()), Array.AsReadOnly(categories), jobs.AsReadOnly()) { Capabilities = installed };
     }
 
     private Dictionary<(string Scope, string Job), IReadOnlyList<ManagementJobObservation>> CaptureObservations(

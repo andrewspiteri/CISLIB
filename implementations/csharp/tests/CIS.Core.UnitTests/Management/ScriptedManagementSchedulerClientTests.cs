@@ -64,5 +64,25 @@ public sealed class ScriptedManagementSchedulerClientTests
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.GetCapabilityDefinitionsAsync(AppId));
         Assert.AreEqual(2L, client.TotalCalls);
     }
+
+    [TestMethod]
+    public async Task ReconciliationUsesItsOptionalPortAndRetainsOnlyBoundedSafeIdentities()
+    {
+        var client = new ScriptedManagementSchedulerClient(1);
+        IManagementSchedulerReconciliationClient port = client;
+        const string runId = "55555555-5555-5555-5555-555555555555";
+        var command = new ManagementSchedulerReconciliationCommand(1, "99999999-9999-9999-9999-999999999999",
+            Registration, new("customer.execution", 1), new("3.0", "resolver-build", "resolver"),
+            new("customer.dormancy", "Europe", "original/key"), "66666666-6666-6666-6666-666666666666",
+            new("customer.original-result", 1), Time, "failed", "{\"private-result\":true}");
+        var expected = new ManagementSchedulerCallResult<ManagementSchedulerReconciliationResult>(
+            RestResult<ManagementSchedulerReconciliationResult>.FromValue(new(runId, "unchanged"), new(200, hasValue: true)));
+        client.EnqueueResult(ScriptedManagementSchedulerCallKind.ReconcileRun, expected);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => port.ReconcileRunAsync(AppId, runId, command, cancellationToken: new(canceled: true)));
+        Assert.AreEqual(0L, client.TotalCalls);
+        Assert.AreSame(expected, await port.ReconcileRunAsync(AppId, runId, command));
+        Assert.AreEqual(new ScriptedManagementSchedulerCall(ScriptedManagementSchedulerCallKind.ReconcileRun,
+            AppId, Registration, runId, command.AttemptId), client.Calls.Single());
+    }
 }
 

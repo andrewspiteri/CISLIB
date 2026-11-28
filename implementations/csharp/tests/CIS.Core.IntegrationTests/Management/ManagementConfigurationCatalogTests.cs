@@ -191,10 +191,12 @@ public sealed class ManagementConfigurationCatalogTests
         });
         var registered = await fixture.Store.RegisterAsync(new("prior-app", "Development", "issuer", "subject", new("notProvided")),
             Guid.NewGuid().ToString("D"), ManagementHostFixture.Request("prior"));
-        string[] tables = ["configuration_adoption", "configuration_session", "configuration_cohort", "configuration_override",
+        string[] tables = ["scheduler_registration_reference", "scheduler_run_capsule", "scheduler_settings_reference",
+            "scheduler_task_revision", "scheduler_task", "scheduler_trigger_revision", "scheduler_trigger", "scheduler_definition", "scheduler_catalog",
+            "configuration_adoption", "configuration_session", "configuration_cohort", "configuration_override",
             "configuration_assignment", "configuration_release", "configuration_publication", "configuration_source", "configuration_binding",
             "configuration_definition", "configuration_catalog"];
-        await fixture.SqlAsync(ManagementDatabaseFixture.DropRuleEngineTables(fixture.Table)
+        await fixture.SqlAsync(ManagementSchedulerMigrationTests.RemoveLaterDependenciesForLegacyLayoutSql(fixture.Options.Schema)
             + string.Join(";", tables.Select(table => "DROP TABLE " + fixture.Table(table))) + $"""
             ; ALTER TABLE {fixture.Table("management_schema_version")} DROP CONSTRAINT management_schema_version_version_check;
             UPDATE {fixture.Table("management_schema_version")} SET version=2;

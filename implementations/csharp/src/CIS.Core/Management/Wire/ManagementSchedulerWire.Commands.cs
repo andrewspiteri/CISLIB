@@ -5,6 +5,12 @@ namespace CIS.Management.Wire;
 
 public static partial class ManagementSchedulerWire
 {
+    private static void WaitingObservation(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
+    {
+        Shape(value, closed, ["commandVersion", "reasonCode"]);
+        Version(value);
+        Require(Text(value, "reasonCode") is "noCompatibleWorkerVersion" or "compatible");
+    }
     private static void TriggerReference(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
     {
         Shape(value, closed, ["applicationId", "triggerId"]);
@@ -260,7 +266,7 @@ public static partial class ManagementSchedulerWire
     private static void AttemptReport(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
     {
         Shape(value, true, ["commandVersion", "sequence", "observedAtUtc", "phase"], "businessOutcome", "businessCompletion",
-            "callbackSettled", "cleanupSucceeded", "progress", "summaryJson", "durationMs");
+            "callbackSettled", "cleanupSucceeded", "progress", "summaryJson", "durationMs", "callbackEntered");
         Version(value);
         Integer(value, "sequence");
         Time(value, "observedAtUtc");
@@ -270,22 +276,95 @@ public static partial class ManagementSchedulerWire
         Optional(value, "businessCompletion", _ => Scalar(value, "businessCompletion", 64));
         Optional(value, "callbackSettled", _ => Boolean(value, "callbackSettled"));
         Optional(value, "cleanupSucceeded", _ => Boolean(value, "cleanupSucceeded"));
+        Optional(value, "callbackEntered", _ => Boolean(value, "callbackEntered"));
+        Require(!Has(value, "callbackEntered")
+            || Boolean(value, "callbackEntered") && (Text(value, "phase") == "entered"
+                || Text(value, "phase") == "settled" && Has(value, "callbackSettled") && Boolean(value, "callbackSettled"))
+            || !Boolean(value, "callbackEntered") && Text(value, "phase") == "settled"
+                && Has(value, "callbackSettled") && Boolean(value, "callbackSettled")
+                && Has(value, "businessCompletion") && Text(value, "businessCompletion") == "notCommitted");
         Optional(value, "progress", item => Progress(item, true, limits));
         Optional(value, "summaryJson", item => Raw(item, limits.MaximumSummaryBytes, limits, objectOnly: true));
         Optional(value, "durationMs", _ => Integer(value, "durationMs", zero: true));
     }
     private static void AttemptCommand(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
     {
-        Shape(value, true, ["commandVersion", "attemptId", "registrationId", "role", "executionContract", "build", "ownershipGeneration"], "acquisitionId", "effectivePolicy");
+        Shape(value, true, ["commandVersion", "attemptId", "registrationId", "role", "executionContract", "build", "ownershipGeneration"], "acquisitionId", "effectivePolicy", "checkpoint");
         Version(value);
         Id(value, "attemptId");
         Id(value, "registrationId");
-        Require(Text(value, "role") is "execution" or "recovery");
+        Require(Text(value, "role") is "execution" or "recovery" or "continuation");
         Contract(Field(value, "executionContract"), true, limits);
         Build(Field(value, "build"), true, limits);
         Integer(value, "ownershipGeneration");
         Optional(value, "acquisitionId", _ => Id(value, "acquisitionId"));
         Optional(value, "effectivePolicy", _ => Scalar(value, "effectivePolicy", 1024));
+        Optional(value, "checkpoint", item => Checkpoint(item, true, limits));
+        Require((Text(value, "role") == "continuation") == Has(value, "checkpoint"));
+    }
+
+    private static void Checkpoint(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
+    {
+        Shape(value, closed, ["runId", "originalOperation", "contract", "originalAttemptId", "boundary", "sha256"]);
+        Id(value, "runId");
+        BusinessOperation(Field(value, "originalOperation"), closed, limits);
+        Contract(Field(value, "contract"), closed, limits);
+        Id(value, "originalAttemptId");
+        Scalar(value, "boundary", 256);
+        Digest(value, "sha256");
+    }
+
+    private static void EventSubmission(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
+    {
+        Shape(value, true, ["applicationId", "triggerId", "command"]);
+        Id(value, "applicationId");
+        Id(value, "triggerId");
+        EventCommand(Field(value, "command"), true, limits);
+    }
+
+    private static void OutcomeIntent(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
+    {
+        Shape(value, true, ["applicationId", "runId", "attemptId", "registrationId", "executor", "entered", "report"]);
+        Id(value, "applicationId");
+        Id(value, "runId");
+        Id(value, "attemptId");
+        Id(value, "registrationId");
+        ExecutionIdentity(Field(value, "executor"), true, limits);
+        JsonElement entered = Field(value, "entered");
+        Shape(entered, true, ["commandVersion", "sequence", "observedAtUtc", "phase"]);
+        AttemptReport(entered, true, limits);
+        Require(Text(entered, "sequence") == "2" && Text(entered, "phase") == "entered");
+        JsonElement report = Field(value, "report");
+        AttemptReport(report, true, limits);
+        if (Text(report, "phase") == "progress")
+        {
+            Require(long.Parse(Text(report, "sequence"), CultureInfo.InvariantCulture) >= 5 && Has(report, "progress")
+                && !Has(report, "businessCompletion") && !Has(report, "businessOutcome") && !Has(report, "callbackSettled")
+                && !Has(report, "cleanupSucceeded") && !Has(report, "summaryJson") && !Has(report, "durationMs"));
+            return;
+        }
+        Require(Text(report, "phase") == "settled" && Text(report, "sequence") == "3"
+            && Text(report, "businessCompletion") == "committed"
+            && Text(report, "businessOutcome") is "succeeded" or "failed" or "cancelled"
+            && Has(report, "callbackSettled") && !Boolean(report, "callbackSettled")
+            && !Has(report, "cleanupSucceeded") && !Has(report, "progress") && !Has(report, "summaryJson") && !Has(report, "durationMs"));
+    }
+    private static void ReconciliationCommand(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
+    {
+        Shape(value, true, ["commandVersion", "attemptId", "registrationId", "executionContract", "build", "originalOperation",
+            "originalAttemptId", "resultContract", "observedAtUtc", "businessOutcome"], "summaryJson");
+        Version(value);
+        Id(value, "attemptId");
+        Id(value, "registrationId");
+        Contract(Field(value, "executionContract"), true, limits);
+        Build(Field(value, "build"), true, limits);
+        BusinessOperation(Field(value, "originalOperation"), true, limits);
+        Id(value, "originalAttemptId");
+        Require(Text(value, "attemptId") != Text(value, "originalAttemptId"));
+        Contract(Field(value, "resultContract"), true, limits);
+        Time(value, "observedAtUtc");
+        Require(Text(value, "businessOutcome") is "succeeded" or "failed" or "cancelled");
+        Optional(value, "summaryJson", item => Raw(item, limits.MaximumSummaryBytes, limits, objectOnly: true));
     }
     private static void EventTimes(JsonElement value)
     {

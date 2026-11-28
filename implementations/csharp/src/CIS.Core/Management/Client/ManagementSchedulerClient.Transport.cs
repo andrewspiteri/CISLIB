@@ -138,9 +138,11 @@ public sealed partial class ManagementSchedulerClient
         ManagementSchedulerStateCommand command => RestBody.Json(command),
         ManagementSchedulerTaskPreviewCommand command => RestBody.Json(command),
         ManagementSchedulerCalendarPreviewCommand command => RestBody.Json(command),
+        ManagementSchedulerWaitingObservation command => RestBody.Json(command),
         ManagementSchedulerEventCommand command => RestBody.Json(command),
         ManagementSchedulerManualRunCommand command => RestBody.Json(command),
         ManagementSchedulerAttemptCommand command => RestBody.Json(command),
+        ManagementSchedulerReconciliationCommand command => RestBody.Json(command),
         ManagementSchedulerAttemptReport report => RestBody.Json(report),
         null => null,
         _ => throw new ArgumentException("Select one declared Scheduler command.", nameof(value))
@@ -197,6 +199,30 @@ public sealed partial class ManagementSchedulerClient
         Require(requested.AsSpan().SequenceEqual(echoed));
     }
 
+    private static void CheckAttemptReportReceipt(ManagementReportReceipt receipt, ManagementSchedulerAttemptReport report)
+    {
+        Require(ManagementWire.IsUuid(receipt.RegistrationId) && receipt.Stream == "scheduler-attempt"
+            && receipt.SubmittedSequence == report.Sequence);
+        if (receipt.AcceptedSequence == report.Sequence)
+        {
+            return;
+        }
+        long accepted = long.Parse(receipt.AcceptedSequence, CultureInfo.InvariantCulture);
+        long submitted = long.Parse(report.Sequence, CultureInfo.InvariantCulture);
+        // Optional progress can be coalesced before this sample or replayed after
+        // a newer observation. Neither response replaces the retained report.
+        bool retainedProgress = report.Phase == "progress" && receipt.Disposition == "replayed";
+        bool retainedEntry = report.Phase == "entered" && report.Sequence == "2"
+            && report.BusinessCompletion is null && report.BusinessOutcome is null && report.CallbackSettled is null
+            && report.CleanupSucceeded is null && report.Progress is null && report.SummaryJson is null && report.DurationMs is null;
+        bool originalCleanup = report.Phase == "settled" && report.Sequence == "4"
+            && report.CallbackSettled == true && report.BusinessCompletion == "unknown";
+        bool originalTerminal = report.Phase == "settled" && report.BusinessCompletion == "committed"
+            && report.BusinessOutcome is "succeeded" or "failed" or "cancelled";
+        Require(retainedProgress || (retainedEntry || originalTerminal || originalCleanup)
+            && accepted > submitted && receipt.Disposition is "accepted" or "replayed");
+    }
+
     private static void CheckAdmission(ManagementSchedulerAttemptAdmission value, string runId, ManagementSchedulerAttemptCommand command)
     {
         if (value.Attempt is { } attempt)
@@ -205,8 +231,22 @@ public sealed partial class ManagementSchedulerClient
                 && attempt.RegistrationId == command.RegistrationId && attempt.Role == command.Role
                 && attempt.Build == command.Build && attempt.AcquisitionId == command.AcquisitionId
                 && (command.EffectivePolicy is null || attempt.EffectivePolicy == command.EffectivePolicy));
+            Require(value.Disposition is not ("admitted" or "replayed") || attempt.AdmissionKind is null or "execution");
         }
         Require(value.Disposition != "admitted" || value.Attempt is not null);
+    }
+
+    private static void CheckReconciliation(ManagementSchedulerReconciliationResult value, string runId,
+        ManagementSchedulerReconciliationCommand command)
+    {
+        Require(value.RunId == runId);
+        if (value.Attempt is { } attempt)
+        {
+            Require(attempt.RunId == runId && attempt.AttemptId == command.AttemptId
+                && attempt.RegistrationId == command.RegistrationId && attempt.Build == command.Build
+                && attempt.BusinessOutcome == command.BusinessOutcome && attempt.ObservedAtUtc == command.ObservedAtUtc
+                && attempt.SummaryJson == command.SummaryJson);
+        }
     }
 
     private static IReadOnlyDictionary<string, string> History(ManagementSchedulerHistoryQuery query)

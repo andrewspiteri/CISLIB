@@ -47,6 +47,10 @@ internal static partial class Program
         {
             command = RunCountryDataCommandAsync(descriptor);
         }
+        else if (args is ["scheduler-country-data", string schedulerDescriptor])
+        {
+            command = RunCountrySchedulerAsync(Absolute(schedulerDescriptor));
+        }
     }
 
     private static async Task RunCountryDataCommandAsync(string descriptor)
@@ -281,7 +285,8 @@ internal static partial class Program
         private readonly List<RestHttpTransport> finalTransports = [];
 
         private CountryNativePreparation(EntraPreparedProfile prepared, ManagementClientOptions management,
-            ManagementConfigurationClientOptions configuration, RestHttpServerTrust trust)
+            ManagementConfigurationClientOptions configuration, RestHttpServerTrust trust,
+            ManagementSchedulerClientOptions? scheduler, Action<IServiceCollection>? configureFinal)
         {
             this.prepared = prepared;
             managementBootstrap = RestHttpTransport.CreateSecurityBound(prepared.Binding, serverTrust: trust);
@@ -296,6 +301,13 @@ internal static partial class Program
                 services.AddCisEntraRestClient(new RestClientOptions(configuration.RestClientName) { LogCalls = false }
                     .ConfigureCisManagementConfigurationRestClient(configuration), CountryEntraProfile, Final);
                 services.AddCisManagementConfigurationClient(configuration);
+                if (scheduler is not null)
+                {
+                    services.AddCisEntraRestClient(new RestClientOptions(scheduler.RestClientName) { LogCalls = false }
+                        .ConfigureCisManagementSchedulerRestClient(scheduler), CountryEntraProfile, Final);
+                    services.AddCisManagementSchedulerClient(scheduler);
+                }
+                configureFinal?.Invoke(services);
             }, prepared.ActivateFinalAsync, RetireAsync, managementBootstrap, configurationBootstrap);
 
             RestClientOptions Bootstrap(string name) => new(name)
@@ -320,7 +332,9 @@ internal static partial class Program
 
         internal static async Task<CountryNativePreparation> CreateAsync(ManagementClientOptions management,
             ManagementConfigurationClientOptions configuration, RabbitMqOptions rabbit, LocalApplicationIdentity identity,
-            RestHttpServerTrust trust, string assertion, HttpClientTransport transport, CancellationToken token)
+            RestHttpServerTrust trust, string assertion, HttpClientTransport transport, CancellationToken token,
+            ManagementSchedulerClientOptions? scheduler = null, Action<SecurityOptions>? configurePolicy = null,
+            Action<IServiceCollection>? configureFinal = null)
         {
             var policy = new SecurityOptions { PolicyVersion = "country-rule-fixture-v1" };
             RabbitMqSettings broker = rabbit.Capture();
@@ -330,6 +344,7 @@ internal static partial class Program
             policy.Profiles.Add(new(CountryBrokerProfile, SecurityProfileKind.Native, SecurityProfileRoles.Inbound,
                 authenticationScheme: "cis-rabbitmq",
                 identityMappings: [new(new(broker.SubjectIssuer, broker.UserName), identity.Application, identity.Environment)]));
+            configurePolicy?.Invoke(policy);
             EntraPreparedProfile prepared = await EntraPreparedProfile.PrepareAsync(SecurityPolicySnapshot.Create(policy),
                 CountryEntraProfile, new()
                 {
@@ -346,7 +361,7 @@ internal static partial class Program
                 }, cancellationToken: token);
             try
             {
-                return new(prepared, management, configuration, trust);
+                return new(prepared, management, configuration, trust, scheduler, configureFinal);
             }
             catch
             {
