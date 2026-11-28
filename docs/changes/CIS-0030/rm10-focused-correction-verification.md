@@ -26,9 +26,10 @@ This is a development correction record, not release or deployment qualification
 | Sixth rendered editor selection | 0 | 2 | 0 | Calendar verified actual pending/applied owner adoption and original lost-save recovery before a creation-reader overlap; the unused creation-hints reader now retires as the new Task reader starts. Legacy preview testing now waits for its actual response instead of repeatedly checking the loading DOM. |
 | Final rendered Calendar and Task editor selection | 2 | 0 | 0 | Weekly Calendar 37 seconds; original Task editor 17 seconds. Real controls, candidate preview, settings Save/Deploy/adoption, uncertain original recovery, explicit activation and separate History all completed. |
 | Initial distinct-artifact process selection | 0 | 1 | 0 | Worker B genuinely compiled and early process checks ran. Retained checkpoint entry after producer closure was refused; this identified a further recovery boundary. |
+| Intermediate retained-entry/process selection | 2 | 2 | 0 | Preserved failures distinguished public admission body sequence 1 from the native initial report cursor 0. The exact closed-entry gate was corrected without permitting fresh live late-only entry. |
 | Corrected retained-entry/process selection | 4 | 0 | 0 | Actual artifact-B drain, forced-producer recovery and guarded checkpoint continuation, plus all three native live/closed entry/replay authority rows. |
 
-Counts from overlapping selections are not additive. The final rendered selection passed on the actual current source; its TRX is `WORK-211/rm10-corrections-rendered-browser-tests-v7/results/scheduler-rendered.trx` under the native report root below. The populated independent History journey passed in both earlier three-row selections. Main integration and its current-source checks follow separately.
+Counts from overlapping selections are not additive. The final correction selection passed with TRX `WORK-211/rm10-corrections-rendered-browser-tests-v7/results/scheduler-rendered.trx` under the native report root below. The populated independent History journey passed in both earlier three-row selections. Post-merge current-source observations are recorded separately below.
 
 Native reports and invocation logs are retained under the primary authority checkout's `.artifacts/management-portal/CIS-0030/WORK-207`, `WORK-208`, `WORK-209`, `WORK-210`, `WORK-211` and `WORK-213`. Browser evidence is under the isolated checkout's `.artifacts/management-portal/CIS-0030/WORK-165`, `WORK-166` and `WORK-211`. Failed fixtures retain their reports and screenshots while joining owned hosts, sockets, key scopes and isolated services.
 
@@ -63,3 +64,30 @@ The current source graph built with zero errors and 162 warnings, build `sha256:
 Graph generation exceeded its 512 MiB forecast: native admission subsequently measured 6,622,307,409 counted bytes against the 6,442,450,944-byte ceiling. No next native build was admitted. After queries and diagnostics were retained, exact hash/exclusive-open manifests retired only the newly generated 1,457,413,754-byte graph/compiler caches and restored headroom. The prior stale primary graph cache was separately retired with its own manifest. Reports, controls, authority/recovery data, user files and unknown service ownership were preserved. This transient overrun remains recorded.
 
 The approved correction increment remains 20 shared hours with 22 existing attempts redistributed, inside 208 combined hours / 206 consumer hours and the original shared attempt, restoration and physical limits. The latest redistribution funds owner lifecycle correction within that same increment. WORK-210's cumulative shared source/review forecast is 3.5 hours inside its unchanged 4-hour owner limit, covering all agents, controller review, actual browser corrections, documents and the requested main integration; exact native/metadata costs remain additional and counted. No completed historical owner is reopened.
+
+## Main integration
+
+The focused correction commit is `8de6aa49f9fdb5048f6a848ae31ad69961d08146`. Fetched `origin/main` was `bdfa2902d44a7026fd56bd6078c588a25e235807`. Merge `9de403988d4da2821ab60574eb932bec3e301a1b` has those exact two parents; `git merge-base --is-ancestor origin/main HEAD` succeeded. Main was merged into the Scheduler branch, with no push or Scheduler-to-main merge.
+
+The only conflicts were the existing native browser and host consumers. Resolutions preserve Scheduler, Calendar, catalog, Rule Engine and manual paths alongside main's bounded phase timing, status-read completion and cleanup/error custody. Independent review found no actionable issue. Main's complete six-file exact Next correction and finite Messaging delivery-expiry changes remain intact.
+
+Current post-merge observations use source commit `9de40398`:
+
+| Check | Result | Retained native phase |
+| --- | --- | --- |
+| Changed C# whitespace verification | Passed, 37 included files | `WORK-207/rm10-main-merge-format-verify` |
+| Full Integration, Unit and CountryData test-project builds | Passed, zero warnings/errors | `WORK-207/rm10-main-merge-integration-build`, `rm10-main-merge-unit-build`; `WORK-213/rm10-main-merge-country-build` |
+| Final committed fixture refresh | Passed, zero warnings/errors | `WORK-207/rm10-main-merge-current-artifact-build` |
+| Affected Scheduler worker, Messaging publisher/outbox/options unit tests | **81 passed, 0 failed, 0 skipped** | `WORK-207/rm10-main-merge-affected-unit-tests/results/affected-unit.trx` |
+| Maintained CountryData cache/Scheduler unit examples | **10 passed, 0 failed, 0 skipped** | `WORK-213/rm10-main-merge-country-tests/results/country-refresh.trx` |
+| Exact Next preparation, response-drain/session/preview/owner models and production portal build | **22 passed, 0 failed, 0 skipped**; build passed | `WORK-210/rm10-main-merge-node-checks` |
+| Retained-entry/process native selection | **4 passed, 0 failed, 0 skipped** | `WORK-208/rm10-main-merge-retained-process/results/retained-process.trx` |
+| Calendar, original editor and populated History browser selection | **3 passed, 0 failed, 0 skipped** | `WORK-211/rm10-main-merge-rendered-browser/results/scheduler-rendered.trx` |
+
+The first full Integration build began during merge resolution. The final refresh propagated the committed artifact before tests: all five selected Core copies (source, Integration, artifact A, Unit and CountryData Unit) match SHA-256 `b7c08dcca6d410e7fe571f75f98dedeb64579af44b5f4bbe9e1153aeae6f88be`. The retained receipt is `.cis/local/scheduler-intake/main-merge-core-artifacts.json`. Later documentation-only bookkeeping does not claim another native run or rebuild.
+
+The post-merge process test took 65 seconds and again compiled real artifact B, joined graceful drain, recovered a killed committed producer and continued only the compatible guarded checkpoint. All three live/closed/replay authority rows passed. The three rendered journeys took 34, 16 and 69 seconds respectively; the History fixture's phase receipt reached `complete`, with native host joined/stopped, exit 0, zero failures and zero shutdown handlers, connections or requests. Both native invocations exited 0 and completed their owned service cleanup. No owned manual review server remains running.
+
+The post-merge unit filter was `ManagementSchedulerWorkerTests|MessagePublisherTests|MessageOutboxTests|MessagingOptionsTests` (each prefixed with `FullyQualifiedName~`). The CountryData filter and the exact process/browser method filters above were reused. The final Node selection was `next-response-drain.test.mjs`, `portal-session.test.mjs`, `configuration-row-owner-bound.test.mjs` and `scheduler-preview.test.mjs`, after the ordinary exact-patch preparation and before the production build. These are focused development checks, with Linux, external deployment, broad coverage/mutation and release qualification still unverified.
+
+Canonical closure remains separately held by unavailable derived authority graph data; see [the exact CIS closeout hold](rm10-focused-cis-closeout.md). Approved foundation hashes remain unchanged and the UI questionnaire remains 12/12 complete. Completed observations are recorded in WORK-206 through WORK-213 without faking lifecycle transitions or reopening old owners. No graph campaign, new product approval or extra allocation was performed to clear this status.
