@@ -307,10 +307,19 @@ public enum OperationProtectionAuthorizationDisposition
 /// <summary>Result of authorizing one complete change set.</summary>
 public sealed record OperationProtectionAuthorization(OperationProtectionAuthorizationDisposition Disposition, AuthorizedProtectionChange? Change = null);
 
-/// <summary>Opaque one-attempt admission tied to the established caller and originating service scope.</summary>
-public sealed class AuthorizedProtectionChange
+/// <summary>Opaque one-attempt admission issued by the selected protection service.</summary>
+/// <remarks>Derived substitute tokens confer no production authority.</remarks>
+public abstract class AuthorizedProtectionChange
 {
-    internal AuthorizedProtectionChange(object origin, object authority, string databaseName,
+    /// <summary>Allows a substitute protection service to issue its own opaque tokens.</summary>
+    protected AuthorizedProtectionChange()
+    {
+    }
+}
+
+internal sealed class AdmittedProtectionChange : AuthorizedProtectionChange
+{
+    internal AdmittedProtectionChange(object origin, object authority, string databaseName,
         IReadOnlyList<BoundProtectionChange> changes, ResolvedProtectionTarget? operation)
     {
         Origin = origin;
@@ -343,10 +352,19 @@ public sealed class AuthorizedProtectionChange
     internal int Spent;
 }
 
-/// <summary>Opaque proof of the exact operation row bound to the original context and admission.</summary>
-public sealed class LockedOperationTarget
+/// <summary>Opaque proof issued by the selected protection service for an existing operation target.</summary>
+/// <remarks>Derived substitute tokens confer no production lock or authority.</remarks>
+public abstract class LockedOperationTarget
 {
-    internal LockedOperationTarget(ILocalTransactionContext context, AuthorizedProtectionChange change)
+    /// <summary>Allows a substitute protection service to issue its own opaque tokens.</summary>
+    protected LockedOperationTarget()
+    {
+    }
+}
+
+internal sealed class BoundOperationTarget : LockedOperationTarget
+{
+    internal BoundOperationTarget(ILocalTransactionContext context, AdmittedProtectionChange change)
     {
         Context = context;
         Change = change;
@@ -356,7 +374,7 @@ public sealed class LockedOperationTarget
     {
         get;
     }
-    internal AuthorizedProtectionChange Change
+    internal AdmittedProtectionChange Change
     {
         get;
     }

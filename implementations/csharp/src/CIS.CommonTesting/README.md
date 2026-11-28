@@ -93,6 +93,12 @@ and real provider fixtures for bootstrap, expiry and failover evidence.
   references until consumed; capacities bound entry count, not arbitrary scripted
   payload size. Use a fresh helper when recordings fill. See the
   [operation testing guide](../../../../docs/modules/operations/testing.md).
+- ScriptedOperationProtectionService substitutes the public
+  IOperationProtectionService. Queue authorization, target binding, apply and
+  inspection outcomes in one bounded sequence. Successful scripts issue inert
+  handles and record the exact context supplied to binding and apply. These
+  handles have no Core authority. The application still owns completion. See the
+  [protection testing example](../../../../docs/modules/operations/testing.md#script-lifecycle-protection).
 - ScriptedMessagingClient substitutes public IMessagingClient through one ordered
   typed Publish/Send/Request/WaitForReply script queue. Pending scripts and retained
   metadata default to16 each. Kind/type mismatch, recording exhaustion and a

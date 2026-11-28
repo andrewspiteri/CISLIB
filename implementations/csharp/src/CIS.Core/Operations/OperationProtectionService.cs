@@ -84,7 +84,7 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
         }
 
         resolved.Sort(CompareChanges);
-        var authorized = new AuthorizedProtectionChange(origin, caller.Authority, databaseName!, resolved.AsReadOnly(), target);
+        var authorized = new AdmittedProtectionChange(origin, caller.Authority, databaseName!, resolved.AsReadOnly(), target);
         return new(OperationProtectionAuthorizationDisposition.Authorized, authorized);
     }
 
@@ -95,12 +95,12 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
         ArgumentNullException.ThrowIfNull(authorizedChange);
         try
         {
-            IOperationProtectionJournal? journal = ProtectionJournal;
-            if (journal is null || !CurrentAuthorization(authorizedChange)
-                || Interlocked.CompareExchange(ref authorizedChange.Spent, 1, 0) != 0
-                || !ContextMatches(context, authorizedChange.DatabaseName)
-                || authorizedChange.Operation is not { ExistingReference: { } reference } target
-                || !OperationAdmission.TryReserveExistingProtection(context, authorizedChange))
+            if (authorizedChange is not AdmittedProtectionChange admitted || !CurrentAuthorization(admitted)
+                || ProtectionJournal is not { } journal
+                || Interlocked.CompareExchange(ref admitted.Spent, 1, 0) != 0
+                || !ContextMatches(context, admitted.DatabaseName)
+                || admitted.Operation is not { ExistingReference: { } reference } target
+                || !OperationAdmission.TryReserveExistingProtection(context, admitted))
             {
                 OperationAdmission.MarkRollbackOnly(context, "operations.protection_binding");
                 return new(OperationProtectionChangeDisposition.InvalidBinding);
@@ -115,7 +115,7 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
             OperationProtectionChangeDisposition disposition = await journal.LockTargetAsync(context,
                 target.Bind(reference, ProtectionOperationSource.ExistingLocked), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!ValidContext(context, authorizedChange))
+            if (!ValidContext(context, admitted))
             {
                 disposition = OperationProtectionChangeDisposition.InvalidBinding;
             }
@@ -126,7 +126,7 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
 
             if (disposition == OperationProtectionChangeDisposition.Locked)
             {
-                return new(disposition, new(context, authorizedChange));
+                return new(disposition, new BoundOperationTarget(context, admitted));
             }
 
             OperationAdmission.MarkRollbackOnly(context, "operations.protection_target_refused");
@@ -147,35 +147,42 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
         ArgumentNullException.ThrowIfNull(authorizedChange);
         try
         {
-            IOperationProtectionJournal? journal = ProtectionJournal;
-            int expectedPhase = authorizedChange.Operation?.ExistingReference is null ? 0 : 1;
-            if (journal is null || !CurrentAuthorization(authorizedChange)
-                || Interlocked.CompareExchange(ref authorizedChange.Spent, 2, expectedPhase) != expectedPhase
-                || !ContextMatches(context, authorizedChange.DatabaseName)
-                || !TryBindOperation(context, authorizedChange, initialOperation, lockedTarget, out ProtectionOperationBinding? operation)
-                || !OperationAdmission.TryEnterProtection(context, lockedTarget?.Change))
+            if (authorizedChange is not AdmittedProtectionChange admitted)
             {
                 OperationAdmission.MarkRollbackOnly(context, "operations.protection_binding");
-                return Refused(authorizedChange, OperationProtectionChangeDisposition.InvalidBinding);
+                return new([new(OperationProtectionChangeDisposition.InvalidBinding, RequestedGuaranteeSatisfied: false)]);
+            }
+
+            bool attachesExisting = admitted.Operation?.ExistingReference is not null;
+            int expectedPhase = attachesExisting ? 1 : 0;
+            if (!CurrentAuthorization(admitted)
+                || Interlocked.CompareExchange(ref admitted.Spent, 2, expectedPhase) != expectedPhase
+                || !ContextMatches(context, admitted.DatabaseName)
+                || !TryBindOperation(context, admitted, initialOperation, lockedTarget, out ProtectionOperationBinding? operation)
+                || ProtectionJournal is not { } journal
+                || !OperationAdmission.TryEnterProtection(context, attachesExisting ? admitted : null))
+            {
+                OperationAdmission.MarkRollbackOnly(context, "operations.protection_binding");
+                return Refused(admitted, OperationProtectionChangeDisposition.InvalidBinding);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
             if (context.IsRollbackOnly)
             {
-                return Refused(authorizedChange, OperationProtectionChangeDisposition.RollbackOnly);
+                return Refused(admitted, OperationProtectionChangeDisposition.RollbackOnly);
             }
 
-            OperationProtectionChangeResult result = await journal.ApplyAsync(context, authorizedChange.Changes, operation,
+            OperationProtectionChangeResult result = await journal.ApplyAsync(context, admitted.Changes, operation,
                 cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The selected journal returned no protection outcome.");
             cancellationToken.ThrowIfCancellationRequested();
-            if (!ValidContext(context, authorizedChange))
+            if (!ValidContext(context, admitted))
             {
                 OperationAdmission.MarkRollbackOnly(context, "operations.protection_binding");
-                return Refused(authorizedChange, OperationProtectionChangeDisposition.InvalidBinding);
+                return Refused(admitted, OperationProtectionChangeDisposition.InvalidBinding);
             }
 
-            if (result.Changes.Count != authorizedChange.Changes.Count)
+            if (result.Changes.Count != admitted.Changes.Count)
             {
                 throw new InvalidOperationException("The selected journal must report one outcome for each declared protection change.");
             }
@@ -186,7 +193,7 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
                 return result;
             }
 
-            return context.IsRollbackOnly ? Refused(authorizedChange, OperationProtectionChangeDisposition.RollbackOnly) : result;
+            return context.IsRollbackOnly ? Refused(admitted, OperationProtectionChangeDisposition.RollbackOnly) : result;
         }
         catch
         {
@@ -211,10 +218,10 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
         return callers.Current is { } projectedCaller ? new(projectedCaller, projectedCaller) : null;
     }
 
-    private bool CurrentAuthorization(AuthorizedProtectionChange change)
+    private bool CurrentAuthorization(AdmittedProtectionChange change)
         => ReferenceEquals(change.Origin, origin) && ReferenceEquals(change.Authority, CurrentAuthority);
 
-    private bool ValidContext(ILocalTransactionContext context, AuthorizedProtectionChange change)
+    private bool ValidContext(ILocalTransactionContext context, AdmittedProtectionChange change)
         => CurrentAuthorization(change) && ContextMatches(context, change.DatabaseName);
 
     private static bool ContextMatches(ILocalTransactionContext context, string databaseName)
@@ -305,7 +312,7 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
         return lifecycleOrder != 0 ? lifecycleOrder : left.Kind.CompareTo(right.Kind);
     }
 
-    private static bool TryBindOperation(ILocalTransactionContext context, AuthorizedProtectionChange change, OperationReference? initial,
+    private static bool TryBindOperation(ILocalTransactionContext context, AdmittedProtectionChange change, OperationReference? initial,
         LockedOperationTarget? locked, out ProtectionOperationBinding? binding)
     {
         binding = null;
@@ -316,7 +323,8 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
 
         if (target.ExistingReference is { } existing)
         {
-            if (initial is not null || locked is null || !ReferenceEquals(locked.Context, context) || !ReferenceEquals(locked.Change, change))
+            if (initial is not null || locked is not BoundOperationTarget bound
+                || !ReferenceEquals(bound.Context, context) || !ReferenceEquals(bound.Change, change))
             {
                 return false;
             }
@@ -337,7 +345,7 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
         return true;
     }
 
-    private static OperationProtectionChangeResult Refused(AuthorizedProtectionChange change, OperationProtectionChangeDisposition disposition)
+    private static OperationProtectionChangeResult Refused(AdmittedProtectionChange change, OperationProtectionChangeDisposition disposition)
         => new(change.Changes.Select((_, index) => new OperationProtectionChangeOutcome(
             index == 0 ? disposition : OperationProtectionChangeDisposition.NotApplied, RequestedGuaranteeSatisfied: false)));
 

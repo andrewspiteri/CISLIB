@@ -61,13 +61,34 @@ including an unrelated `OperationCanceledException`. A call whose supplied token
 is already canceled returns a canceled task with that token and consumes no
 script or recording. There is no timer, background work or automatic retry.
 
+## Script lifecycle protection
+
+For lifecycle-aware consumers, substitute `IOperationProtectionService` with
+`CIS.CommonTesting.ScriptedOperationProtectionService`. Queue the outcomes
+in call order with `EnqueueAuthorization`, `EnqueueLock` for an existing
+target, and `EnqueueApply`. Bind and apply using the returned tokens and the
+same explicit `ILocalTransactionContext` from `ScriptedLocalTransactionFactory`.
+For the initial path, pass the prepared operation reference from the scripted
+execution. Inspect `Calls` for the call kinds, exact supplied transaction
+contexts and initial reference. The script queue and invocation recording
+each default to 16. Assert staged protection and the supplied owner
+completion as separate facts.
+
+The scripts model declared outcomes and request-local token use. Verify
+resource authorization, rollback-only behavior, locking and durable retention
+against the Core coordinator and the
+[native PostgreSQL fixture](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Operations/PostgresOperationProtectionTests.cs).
+
+## Verification
+
 The actual public package consumer is
 [CommonTestingPackageTests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/CommonTesting/CommonTestingPackageTests.cs).
 It restores from the existing fresh local-feed/cache fixture into an assembly
 outside Core's friend list, builds and executes against the current packaged
 Core/CommonTesting DLLs, and compares loaded-byte hashes. It checks public
-substitution, exact context, business/execution/Unknown separation, original
-faults, finite limits, no handler invocation and the embedded/packaged SQL source.
+substitution for execution and lifecycle protection, exact context, separation
+of business, execution and Unknown outcomes, original faults, finite limits,
+absence of handler invocation and the embedded/packaged SQL source.
 Reading installation SQL does not execute it or establish database durability.
 
 Focused [helper units](../../../implementations/csharp/tests/CIS.Core.UnitTests/CommonTesting/ScriptedDurableOperationServiceTests.cs)

@@ -222,6 +222,73 @@ public sealed class OperationProtectionAdmissionTests
         Assert.AreEqual(0, fixture.Source.OpenCalls);
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ProductionRejectsASubstituteAdmissionBeforeAccessingTheJournal(bool lockTarget)
+    {
+        var journal = new ProtectionBoundaryJournal();
+        using OperationRuntimeFixture fixture = CreateFixture(new RuntimeResolver(),
+            services => services.AddSingleton<IOperationJournal>(journal));
+        fixture.Caller.Current = Caller();
+        IOperationProtectionService service = Service(fixture.Scope);
+        var context = new RuntimeContext();
+        var substitute = new SubstituteAdmission();
+
+        if (lockTarget)
+        {
+            OperationProtectionLockResult refused = await service.LockTargetAsync(context, substitute);
+            Assert.AreEqual(OperationProtectionChangeDisposition.InvalidBinding, refused.Disposition);
+            Assert.IsNull(refused.Target);
+        }
+        else
+        {
+            OperationProtectionChangeResult refused = await service.ApplyAsync(context, substitute);
+            Assert.AreEqual(OperationProtectionChangeDisposition.InvalidBinding, refused.Changes.Single().Disposition);
+            Assert.IsFalse(refused.RequestedGuaranteeSatisfied);
+        }
+
+        Assert.AreEqual("operations.protection_binding", context.RollbackReasonCode);
+        Assert.AreEqual(0, journal.CapabilityChecks);
+        Assert.AreEqual(0, journal.LockCalls);
+    }
+
+    [TestMethod]
+    public async Task ProductionAdmissionCannotUseASubstituteLockedTarget()
+    {
+        var journal = new ProtectionBoundaryJournal();
+        using OperationRuntimeFixture fixture = CreateFixture(new RuntimeResolver(),
+            services => services.AddSingleton<IOperationJournal>(journal));
+        fixture.Caller.Current = Caller();
+        IOperationProtectionService service = Service(fixture.Scope);
+        LocalApplicationIdentity application = fixture.Provider.GetRequiredService<LocalApplicationIdentity>();
+        var identity = new OperationIdentity(application.Application, application.Environment, "trusted-account", "Debit", "key");
+        var reference = new OperationReference(identity, Guid.NewGuid());
+        OperationProtectionLocator lifecycle = Locator();
+        AuthorizedProtectionChange authorization = await AuthorizeAsync(service, new(
+        [
+            OperationProtectionChange.Attach(lifecycle, RetentionContract),
+            OperationProtectionChange.CloseAndRelease(lifecycle)
+        ], OperationProtectionTarget.Existing(Lookup, reference)));
+        var context = new RuntimeContext();
+        OperationProtectionLockResult locked = await service.LockTargetAsync(context, authorization);
+        Assert.AreEqual(OperationProtectionChangeDisposition.Locked, locked.Disposition);
+        Assert.IsNotNull(locked.Target);
+        Assert.AreEqual(1, journal.LockCalls);
+        int capabilityChecksBeforeRefusal = journal.CapabilityChecks;
+
+        OperationProtectionChangeResult refused = await service.ApplyAsync(context, authorization, lockedTarget: new SubstituteLockedTarget());
+
+        CollectionAssert.AreEqual(new[]
+        {
+            OperationProtectionChangeDisposition.InvalidBinding,
+            OperationProtectionChangeDisposition.NotApplied
+        }, refused.Changes.Select(change => change.Disposition).ToArray());
+        Assert.IsFalse(refused.RequestedGuaranteeSatisfied);
+        Assert.AreEqual("operations.protection_binding", context.RollbackReasonCode);
+        Assert.AreEqual(capabilityChecksBeforeRefusal, journal.CapabilityChecks);
+    }
+
     private static OperationRuntimeFixture CreateFixture(IOperationScopeResolver kindResolver, Action<IServiceCollection>? configureServices = null)
         => new(ConfigureOperation, services =>
         {
@@ -268,6 +335,60 @@ public sealed class OperationProtectionAdmissionTests
 
     private static CallerContext Caller() => new("fixture", "native", new("issuer", "operator"), SecurityActorKind.User,
         null, null, new(DateTimeOffset.UnixEpoch), "policy-v1");
+
+    private sealed class SubstituteAdmission : AuthorizedProtectionChange
+    {
+    }
+
+    private sealed class SubstituteLockedTarget : LockedOperationTarget
+    {
+    }
+
+    private sealed class ProtectionBoundaryJournal : IOperationProtectionJournal
+    {
+        internal int CapabilityChecks;
+        internal int LockCalls;
+
+        public bool SupportsLifecycleRetention
+        {
+            get
+            {
+                CapabilityChecks++;
+                return true;
+            }
+        }
+
+        public Task<OperationProtectionChangeDisposition> LockTargetAsync(ILocalTransactionContext context,
+            ProtectionOperationBinding operation, CancellationToken cancellationToken)
+        {
+            LockCalls++;
+            return Task.FromResult(OperationProtectionChangeDisposition.Locked);
+        }
+
+        public Task<OperationProtectionChangeResult> ApplyAsync(ILocalTransactionContext context,
+            IReadOnlyList<BoundProtectionChange> changes, ProtectionOperationBinding? operation, CancellationToken cancellationToken)
+            => throw new AssertFailedException("Production must refuse a substitute token before journal mutation.");
+
+        public Task<OperationProtectionInspectionBatch> InspectAsync(ILocalTransactionContext context,
+            BoundProtectionInspection inspection, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<OperationProtectionAnchorBatch> AnchorReleasedAsync(ILocalTransactionContext context,
+            BoundProtectionAnchor request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<OperationClaim> TryClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
+            OperationFingerprint fingerprint, OperationScope admittedScope, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<OperationClaim> TryClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
+            OperationFingerprint fingerprint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<OperationJournalRecord?> ReadAsync(ILocalTransactionContext context, OperationIdentity identity,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<OperationJournalTimes> WriteCompletedAsync(ILocalTransactionContext context, OperationIdentity identity,
+            OperationFingerprint fingerprint, OperationStoredResult result, OperationRetentionPolicy retention,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
 
     private sealed class RevokingFactory(RuntimeReadOwner owner, RuntimeCaller caller) : ILocalTransactionFactory
     {

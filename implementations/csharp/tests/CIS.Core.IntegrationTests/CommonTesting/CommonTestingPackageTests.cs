@@ -246,6 +246,7 @@ public sealed class CommonTestingPackageTests
             bool operationLifecyclePortPublic = ReferenceEquals(lifecycleReference, lifecycleLookup.Reference)
                 && originalLookup.Reference is null && prepared.Reference is null
                 && !lifecycleOptions.AcceptNewProtections;
+            var (existingProtectionContext, initialProtectionContext) = await ExerciseProtectionPortAsync(lifecycleReference, lifecyclePolicy.Contract);
             Console.WriteLine(JsonSerializer.Serialize(new
             {
                 elapsed = clock.GetElapsedTime(0).TotalSeconds,
@@ -265,6 +266,8 @@ public sealed class CommonTestingPackageTests
                 operationSchemaHash = Convert.ToHexStringLower(SHA256.HashData(embeddedBytes)),
                 operationLifecycleSchemaPublic,
                 operationLifecyclePortPublic,
+                existingProtectionContext,
+                initialProtectionContext,
                 operationMigrationHash = Convert.ToHexStringLower(SHA256.HashData(migrationBytes)),
                 sharedContext,
                 rollbackRefused = refused.Outcome == TransactionOutcome.NotCommitted && !refused.CommitAttempted
@@ -286,6 +289,72 @@ public sealed class CommonTestingPackageTests
                         || name.StartsWith("OpenTelemetry", StringComparison.OrdinalIgnoreCase)
                         || name.Contains("EntityFramework", StringComparison.OrdinalIgnoreCase)))
             }));
+
+            static async Task<(bool Existing, bool Initial)> ExerciseProtectionPortAsync(OperationReference reference, OperationContract policy)
+            {
+                var scripts = new ScriptedOperationProtectionService(scriptCapacity: 5, recordingCapacity: 5);
+                IOperationProtectionService protections = scripts;
+                var staged = new OperationProtectionChangeResult([new(OperationProtectionChangeDisposition.Staged, true)]);
+                scripts.EnqueueAuthorization(OperationProtectionAuthorizationDisposition.Authorized);
+                scripts.EnqueueLock(OperationProtectionChangeDisposition.Locked);
+                scripts.EnqueueApply(staged);
+                scripts.EnqueueAuthorization(OperationProtectionAuthorizationDisposition.Authorized);
+                scripts.EnqueueApply(staged);
+
+                var transactions = new ScriptedLocalTransactionFactory();
+                transactions.Enqueue(new TransactionCompletion(TransactionOutcome.Unknown,
+                    TransactionEndReason.CommitRequested, true, false, false));
+                transactions.Enqueue();
+                var lookup = new OperationLookupRequest("Debit", "requested-scope", "opaque-key");
+                var existing = new OperationProtectionLocator("Reservation", "requested-scope", "existing-lifecycle",
+                    Guid.Parse("dc23e820-3b7c-47c9-83ea-47714cc0ec8e"));
+                OperationProtectionAuthorization authorizedExisting = await protections.AuthorizeChangeAsync(
+                    new([OperationProtectionChange.Attach(existing, policy)], OperationProtectionTarget.Existing(lookup, reference)));
+                bool existingWired;
+                await using (ILocalTransaction owner = await transactions.BeginAsync("Ledger"))
+                {
+                    OperationProtectionLockResult bound = await protections.LockTargetAsync(owner.Context, authorizedExisting.Change!);
+                    OperationProtectionChangeResult result = await protections.ApplyAsync(owner.Context, authorizedExisting.Change!,
+                        lockedTarget: bound.Target);
+                    existingWired = authorizedExisting.Disposition == OperationProtectionAuthorizationDisposition.Authorized
+                        && bound.Disposition == OperationProtectionChangeDisposition.Locked && bound.Target is not null
+                        && ReferenceEquals(staged, result) && result.RequestedGuaranteeSatisfied
+                        && scripts.Calls[0].Kind == ScriptedOperationProtectionCallKind.Authorize
+                        && scripts.Calls[1].Kind == ScriptedOperationProtectionCallKind.LockTarget
+                        && scripts.Calls[2].Kind == ScriptedOperationProtectionCallKind.Apply
+                        && scripts.Calls[0].Context is null && ReferenceEquals(owner.Context, scripts.Calls[1].Context)
+                        && ReferenceEquals(owner.Context, scripts.Calls[2].Context) && scripts.Calls[2].InitialOperation is null
+                        && owner.Completion is null
+                        && (await owner.CommitAsync()).Outcome == TransactionOutcome.Unknown;
+                }
+
+                var initial = new OperationProtectionLocator("Reservation", "requested-scope", "initial-lifecycle",
+                    Guid.Parse("79381053-17c0-47e4-a3e0-a29660a4b598"));
+                var initialLookup = new OperationLookupRequest("Debit", "requested-scope", "fresh-key");
+                OperationProtectionAuthorization authorizedInitial = await protections.AuthorizeChangeAsync(
+                    new([OperationProtectionChange.CreateAndAttach(initial, policy)], OperationProtectionTarget.Initial(initialLookup)));
+                var initialReference = new OperationReference(new("consumer", "development", "tenant", "Debit", "fresh-key"),
+                    Guid.Parse("2656f166-6af3-4ccc-b27a-c79e4ef1b6ec"));
+                var operations = new ScriptedDurableOperationService();
+                operations.EnqueueExecution<int, string>(new(OperationExecutionDisposition.Prepared,
+                    OperationDecision<string>.Succeed("new-original-result"), initialReference));
+                await using ILocalTransaction initialOwner = await transactions.BeginAsync("Ledger");
+                OperationExecution<string> prepared = await operations.ExecuteAsync<int, string>(initialOwner.Context,
+                    new OperationRequest<int>("Debit", "requested-scope", "fresh-key", 10),
+                    (_, _, _) => throw new InvalidOperationException("The substitute must not invoke the handler."));
+                OperationProtectionChangeResult attached = await protections.ApplyAsync(initialOwner.Context, authorizedInitial.Change!,
+                    initialOperation: prepared.Reference);
+                bool initialWired = authorizedInitial.Disposition == OperationProtectionAuthorizationDisposition.Authorized
+                    && ReferenceEquals(staged, attached) && attached.RequestedGuaranteeSatisfied
+                    && ReferenceEquals(initialOwner.Context, operations.Calls.Single().Context)
+                    && scripts.Calls[3].Kind == ScriptedOperationProtectionCallKind.Authorize && scripts.Calls[3].Context is null
+                    && scripts.Calls[4].Kind == ScriptedOperationProtectionCallKind.Apply
+                    && ReferenceEquals(initialOwner.Context, scripts.Calls[4].Context)
+                    && ReferenceEquals(initialReference, scripts.Calls[4].InitialOperation)
+                    && initialOwner.Completion is null && scripts.PendingScripts == 0
+                    && (await initialOwner.CommitAsync()).Outcome == TransactionOutcome.Committed;
+                return (existingWired, initialWired);
+            }
 
             sealed class FakeStore
             {
@@ -320,7 +389,7 @@ public sealed class CommonTestingPackageTests
             "nativeRejectedBeforeCallback", "recordingExhaustedWithoutConsumption", "queueExhausted", "allDisposed",
             "operationContext", "operationPrepared", "operationUnknown", "operationRecovered", "operationQueueBound",
             "operationRecordingBound", "operationFaultPreserved", "operationHandlerNotInvoked", "operationSchemaPublic",
-            "operationLifecycleSchemaPublic", "operationLifecyclePortPublic" })
+            "operationLifecycleSchemaPublic", "operationLifecyclePortPublic", "existingProtectionContext", "initialProtectionContext" })
         {
             Assert.IsTrue(report[field]!.GetValue<bool>(), field);
         }
