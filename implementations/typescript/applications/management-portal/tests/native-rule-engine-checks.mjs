@@ -7,7 +7,8 @@ import { ruleEngineRoute } from "../src/rule-engine-routes.ts";
 export async function verifyRuleEngineWorkflow(options) {
   let stage = "native-seed-reads";
   try {
-    return await runWorkflow(options, next => { stage = next; });
+    options.reportPhase?.("rule-engine-workflow-" + stage);
+    return await runWorkflow(options, next => { stage = next; options.reportPhase?.("rule-engine-workflow-" + next); });
   } catch (error) {
     if (error instanceof Error) { error.ruleEngineStage = stage; }
     throw error;
