@@ -28,9 +28,8 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
         OperationFingerprint fingerprint, CancellationToken cancellationToken = default) =>
         ClaimAsync(context, identity, fingerprint, null, cancellationToken);
 
-    /// <inheritdoc />
-    public Task<OperationClaim> TryClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
-        OperationFingerprint fingerprint, OperationScope admittedScope, CancellationToken cancellationToken = default)
+    Task<OperationClaim> IOperationRetentionJournal.TryClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
+        OperationFingerprint fingerprint, OperationScope admittedScope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(admittedScope);

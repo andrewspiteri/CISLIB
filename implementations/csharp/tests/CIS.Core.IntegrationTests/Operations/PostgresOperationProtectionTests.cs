@@ -432,6 +432,12 @@ public sealed class PostgresOperationProtectionTests
                 PostgresOperationFixture.Request(key: "receipt"), NeverExecute);
             Assert.AreEqual(OperationExecutionDisposition.Incompatible, replay.Disposition);
         }
+        await using (ILocalTransaction owner = await fixture.Factory.BeginAsync("Ledger"))
+        {
+            OperationExecution<DebitReceipt> conflict = await operations.ExecuteAsync<DebitInput, DebitReceipt>(owner.Context,
+                PostgresOperationFixture.Request(amount: 11, key: "receipt"), NeverExecute);
+            Assert.AreEqual(OperationExecutionDisposition.KeyConflict, conflict.Disposition);
+        }
         OperationMaintenanceResult batch = await cleanup.RunAsync(new("Debit", "alpha"));
         Assert.AreEqual(1, batch.Traversal?.Incompatible);
         Assert.AreEqual(0, batch.ConfirmedPayloadsCleared);

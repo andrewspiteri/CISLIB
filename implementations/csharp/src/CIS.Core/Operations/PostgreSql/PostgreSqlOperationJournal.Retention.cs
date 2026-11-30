@@ -130,6 +130,7 @@ public sealed partial class PostgreSqlOperationJournal
             IncarnationId = incarnation
         };
         OperationScope? resource = null;
+        bool bindingValidated = false;
         string? database = reader.IsDBNull(20) ? null : reader.GetString(20);
         bool ownClaim = reader.GetBoolean(29);
         try
@@ -145,6 +146,7 @@ public sealed partial class PostgreSqlOperationJournal
                 resource = new OperationScope(identity.Scope, reader.GetString(21), reader.GetString(22));
             }
 
+            bindingValidated = true;
             ValidateBaseRetention(reader, times);
             int expected = reader.GetInt16(23);
             MembershipData[] members = JsonSerializer.Deserialize<MembershipData[]>(reader.GetString(30)) ?? [];
@@ -196,9 +198,10 @@ public sealed partial class PostgreSqlOperationJournal
         }
         catch (Exception error) when (error is ArgumentException or OverflowException or JsonException)
         {
-            // Keep well-formed fingerprint evidence available for normal comparison precedence even if retention is invalid.
-            OperationJournalRecord decoded = ReadRecord(reader, identity, times, effectiveResultExpired: false);
-            var record = new OperationJournalRecord(identity, decoded.Fingerprint, decoded.Result, times, finalized, isCorrupt: true)
+            // Preserve comparison for valid base records, including expired tombstones.
+            OperationJournalRecord decoded = ReadRecord(reader, identity, times);
+            var record = new OperationJournalRecord(decoded.Identity, decoded.Fingerprint, decoded.Result, times, finalized,
+                isCorrupt: !bindingValidated || decoded.IsCorrupt)
             {
                 Resource = resource,
                 Retention = new(null, null, isValid: false, hasOriginalPayload: decoded.Result is not null)
