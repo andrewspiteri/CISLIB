@@ -23,6 +23,14 @@ use the existing native service. Each guide separates implemented behavior,
 actual focused proof and pending or unreliable platform observations. Publishing,
 creating a release, assigning it and a consumer reporting acceptance are separate actions.
 
+Where the selected service exposes Rule Engine features and the operator holds
+the required grants, the portal shows saved ruleset versions and supports editing,
+deployment, rollback, adoption inspection, execution history and hit counter
+operations. The [Rule Engine contract](../../../../contracts/rule-engine/v1/README.md)
+describes each operation and its authority. The
+[verification record](../../../../docs/changes/CIS-0031/verification.md) links
+the focused portal and native service evidence.
+
 ## Build and run
 
 Use Node **24.16.0**, npm **11.12.1** and the checked-in workspace lock. From

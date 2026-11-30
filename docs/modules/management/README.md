@@ -8,6 +8,12 @@ over the same authority and durable store. CountryData remains the maintained
 tutorial application; this service is a product with its own deployment,
 database and operational ownership.
 
+The desktop portal supports authorized application and instance inspection,
+reported job details, and Configuration version authoring and deployment. The
+embedded Rule Engine uses the same Management and Configuration ownership for
+versioning and assignment. Application instances evaluate captured definitions
+locally, while Management retains reported adoption and execution evidence.
+
 Start with the [portable v1 contract](../../../contracts/management/v1/README.md)
 and its checked-in [OpenAPI](../../../contracts/management/v1/openapi.json) and
 [schema](../../../contracts/management/v1/contract.schema.json). They define the
@@ -38,6 +44,13 @@ compatible response additions.
   Canary, promotion and retained-release rollback without dropping unrelated pins.
 - [Portal adoption](portal-configuration-adoption.md): separate desired,
   reported accepted and historical versions with bounded pages and independent freshness.
+- [Portal Configuration version workflow](portal-configuration-versions.md)
+  covers Save, version comparison, Deploy and rollback from the desktop portal.
+- The [Rule Engine contract](../../../contracts/rule-engine/v1/README.md)
+  describes evaluator behavior, immutable saved versions, explicit assignment,
+  adoption reports, execution history and counters. The
+  [verification record](../../changes/CIS-0031/verification.md) covers scoped
+  C#, TypeScript, native provider and portal observations.
 - [Local portal review data](portal-manual-review-data.md): isolated Country/Billing
   examples, explicit editor/reader permissions, native assigned JSON and truthful
   instance/job observations under a finite manual lease.
@@ -90,6 +103,7 @@ compatible response additions.
   awaited native integrity, scoped conditional reads and actual transport results.
 - [Optional Scheduler/catalog clients](scheduler-client.md): passive typed ports,
   strict bounded wire framing, exact preview context and original-key recovery.
+  RM-10 tracks the corresponding Scheduler service and operator workflows.
 - [Complete API discovery](api-discovery.md): compatible legacy operation arrays,
   complete installed pages and advisory application API eligibility.
 - [Operator actions](operator-actions.md): exact source/binding eligibility,

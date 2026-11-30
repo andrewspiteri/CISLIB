@@ -1,27 +1,53 @@
 # CisLib
 
-CisLib implements Logging, Type Manager, Healthcheck, Heartbeat, Startup, Configuration, portable Metrics, typed RestClient, sequential Workflows, portable security contracts, explicit local transactions, durable operations and transactional messaging in the C# `CIS.Core` package and assembly. The optional `CIS.Metrics.OpenTelemetry` package adds bounded Prometheus collection and native HTTP integration; `CIS.RestClient.Resilience` adds explicitly selected retry policies. `CIS.Security.Entra` and `CIS.Security.Certificates` provide explicit native identity integration and bounded certificate renewal. `CIS.Messaging.RabbitMQ` provides the native broker integration. It targets .NET 10; Core uses the approved Microsoft runtime dependencies and `Microsoft.AspNetCore.App`. Applications own runtime startup, shutdown and resources. The library does not depend on Change Impact Studio.
+CisLib develops shared contracts and interoperable implementations across
+languages. The C# `CIS.Core` package and assembly targets .NET 10. It includes
+Logging, Type Manager, Healthcheck, Heartbeat, Startup, Configuration, Metrics,
+RestClient, Workflows, Security, Transactions, Operations, Messaging,
+Coordination, Jobs, Audit and the embedded Rule Engine. Core uses the approved
+Microsoft runtime dependencies and `Microsoft.AspNetCore.App`. Applications own
+runtime startup, shutdown and resources. Change Impact Studio can support the
+development workflow independently of the library runtime.
+
+Optional packages provide OpenTelemetry and Prometheus collection, REST retry
+policies, Entra identity, certificate integration and RabbitMQ messaging. Select
+these integrations in application composition.
 
 The single maintained runnable tutorial is [CountryData](implementations/csharp/examples/CountryData/README.md), using real CIS REST and normal CISApplication startup. Small dedicated test fixtures retain assembly, protocol, ownership and package boundaries; ordinary Git history retains retired application source.
 
-[Central Management](docs/modules/management/README.md) is a separately deployed
-product application with portable C# and TypeScript clients and explicit process
-reporting. Its database and native identity/delivery dependencies remain outside
-Core. The [TypeScript workspace](implementations/typescript/README.md) contains
-the portable client foundation and Management SDK, plus a separate private
-[desktop Management portal](implementations/typescript/applications/management-portal/README.md).
-The portal owns its Next.js, React, OIDC/session and database dependencies;
-the portable SDKs gain none of them. Desktop inspection includes
-Applications, Instances, Configuration metadata, Capabilities and reported
-Scheduled jobs with quick details and full Job details. Run history and typed Task/Event services
-remain unavailable until their RM-10 contracts are delivered. See the portal
-guide for its explicit build, session-schema migration and run commands.
+## Current implementation
 
-The portal also contains explicitly authorized display metadata and Configuration
-authoring: exact source preview/publication, separate coherent releases, reviewed
-whole-map assignment and bounded adoption observations. Current implementation
-and native proof limits are recorded in the linked module guides and CIS-0030;
-these workflows do not implement the Scheduler or make publication imply adoption.
+- [Central Management](docs/modules/management/README.md) is a separately
+  deployed service with portable C# and TypeScript clients and explicit process
+  reporting. Authorized operators can publish immutable Configuration sources,
+  assemble coherent releases and assign them through a reviewed whole-map change.
+  Enrolled C# hosts report local acceptance separately. The
+  [acceptance record](docs/changes/CIS-0027/acceptance.md) describes the scoped
+  native evidence.
+- The [desktop Management portal](implementations/typescript/applications/management-portal/README.md)
+  supports authorized application and instance inspection, reported job details,
+  and Configuration authoring, version comparison, deployment and rollback. The
+  portal owns its Next.js, React, OIDC/session and database dependencies. RM-10
+  tracks Scheduler task editing, triggers and run history separately.
+- The [Rule Engine](contracts/rule-engine/v1/README.md) evaluates a captured
+  ruleset in an opted-in C# application and records execution evidence through
+  Audit. The portal supports saving immutable versions, assigning a version,
+  observing adoption, reviewing retained executions and managing hit counters.
+  The [verification record](docs/changes/CIS-0031/verification.md) links the
+  scoped evaluator, client, provider, portal and CountryData checks.
+- [Finite Messaging delivery expiry](docs/modules/messaging/delivery-expiry.md)
+  uses one database-recorded cutoff for new publication attempts and source
+  payload cleanup on explicitly selected ordinary event routes. The PostgreSQL
+  v3 migration is opt-in. Existing installations retain v2 defaults, and the
+  maintenance operation can run independently of the broker.
+
+Use the [TypeScript workspace guide](implementations/typescript/README.md) for
+the portable Management clients and portal. The
+[November service CI run](https://github.com/andrewspiteri/CISLIB/actions/runs/46190837697)
+recorded 394 native service cases and seven response-drain regressions. Full
+package and deployment qualification remains separate.
+
+## Build and test
 
 Run commands from `implementations/csharp` so `global.json` selects SDK **10.0.401**. The selected qualification runtime is **10.0.12**; install its ASP.NET Core shared framework as well.
 
@@ -99,6 +125,7 @@ A local development package is not a published release. Scoped checks and curren
 | Operations | [Coordinator and ownership](docs/modules/operations/core.md), [PostgreSQL journal](docs/modules/operations/postgresql.md), [retention and recovery](docs/modules/operations/retention.md), [observations](docs/modules/operations/observability.md), [consumer](docs/modules/operations/example.md), [public testing](docs/modules/operations/testing.md), [portable contract](contracts/operations/README.md) |
 | Messaging | [Core and ownership](docs/modules/messaging/core.md), [publication](docs/modules/messaging/publication.md), [delivery expiry](docs/modules/messaging/delivery-expiry.md), [typed requests and recovery](docs/modules/messaging/requests.md), [PostgreSQL](docs/modules/messaging/postgresql.md), [RabbitMQ](docs/modules/messaging/rabbitmq.md), [receiving](docs/modules/messaging/dispatch.md), [failure handling](docs/modules/messaging/failure-handling.md), [hosting](docs/modules/messaging/hosting.md), [Metrics](docs/modules/messaging/observations.md), [testing](docs/modules/messaging/testing.md), [portable contract](contracts/messaging/README.md) |
 | Coordination and jobs | [Consumer guide and API](docs/modules/coordination/README.md), [PostgreSQL authority and guard](docs/modules/coordination/postgresql.md), [hosting](docs/modules/coordination/hosting.md), [continuous work](docs/modules/coordination/continuous.md), [admitted scheduled runs](docs/modules/coordination/scheduled.md), [durable recovery and process consumers](docs/modules/coordination/consumers.md), [portable contract](contracts/coordination/README.md) |
+| Rule Engine | [Portable v1 contract](contracts/rule-engine/v1/README.md), [CountryData tutorial](implementations/csharp/examples/CountryData/README.md), [verification record](docs/changes/CIS-0031/verification.md) |
 | Shared behavior | [Logging contracts](contracts/logging/README.md), [Healthcheck contracts](contracts/healthcheck/v1/README.md), native fixtures under `conformance/` |
 | Architecture | [Dependencies](docs/architecture/csharp-dependency-policy.md), [compatibility](docs/architecture/compatibility-policy.md), [assembly identity](docs/architecture/csharp-assembly-policy.md) |
 
