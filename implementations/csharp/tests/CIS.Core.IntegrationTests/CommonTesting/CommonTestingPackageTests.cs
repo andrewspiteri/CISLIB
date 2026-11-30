@@ -37,6 +37,10 @@ public sealed class CommonTestingPackageTests
         Assert.IsNotNull(installation, "Core ships the explicit versioned PostgreSQL installation source.");
         using Stream installationSource = installation.Open();
         string installationHash = Convert.ToHexStringLower(SHA256.HashData(installationSource));
+        ZipArchiveEntry? migration = coreZip.GetEntry("contentFiles/any/any/CIS.Operations/PostgreSql/migrate-v2.sql");
+        Assert.IsNotNull(migration, "Core ships the explicit lifecycle migration alongside the ordinary installer.");
+        using Stream migrationSource = migration.Open();
+        string migrationHash = Convert.ToHexStringLower(SHA256.HashData(migrationSource));
         Assert.IsFalse(typeof(ScriptedRestClient).Assembly.GetReferencedAssemblies()
             .Any(name => name.Name is { } id && (id.Contains("TestFramework", StringComparison.OrdinalIgnoreCase)
                 || id.StartsWith("Moq", StringComparison.OrdinalIgnoreCase)
@@ -58,6 +62,7 @@ public sealed class CommonTestingPackageTests
             using System.Security.Cryptography;
             using CIS.CommonTesting;
             using CIS.Operations;
+            using CIS.Operations.Hosting;
             using CIS.Operations.PostgreSql;
             using CIS.RestClient;
             using CIS.Transactions;
@@ -218,6 +223,29 @@ public sealed class CommonTestingPackageTests
             bool operationSchemaPublic = PostgreSqlOperationSchema.Version == 1
                 && PostgreSqlOperationSchema.GetInstallationSql("outside_schema") == embeddedTemplate.Replace(
                     "__CIS_OPERATIONS_SCHEMA__", "\"outside_schema\"", StringComparison.Ordinal);
+            using Stream embeddedMigration = typeof(PostgreSqlOperationSchema).Assembly.GetManifestResourceStream(
+                "CIS.Operations.PostgreSql.migrate-v2.sql")
+                ?? throw new InvalidOperationException("Public Core consumer cannot read the lifecycle migration resource.");
+            using var migrationBuffer = new MemoryStream();
+            embeddedMigration.CopyTo(migrationBuffer);
+            byte[] migrationBytes = migrationBuffer.ToArray();
+            string installedSql = PostgreSqlOperationSchema.GetInstallationSql("outside_schema");
+            string migrationSql = PostgreSqlOperationSchema.GetLifecycleMigrationSql("outside_schema");
+            bool operationLifecycleSchemaPublic = PostgreSqlOperationSchema.LifecycleVersion == 2
+                && new PostgreSqlOperationOptions().SchemaVersion == PostgreSqlOperationSchema.Version
+                && migrationSql == Encoding.UTF8.GetString(migrationBytes).Replace(
+                    "__CIS_OPERATIONS_SCHEMA__", "\"outside_schema\"", StringComparison.Ordinal)
+                && PostgreSqlOperationSchema.GetLifecycleInstallationSql("outside_schema") == installedSql + "\n" + migrationSql;
+            var lifecycleReference = new OperationReference(new("consumer", "development", "tenant", "Debit", "opaque-key"),
+                Guid.Parse("0d5ecb7c-1378-4684-91e9-f4eee260698b"));
+            var lifecyclePolicy = new OperationProtectionPolicy(new("stable-tail", 1),
+                TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2));
+            var lifecycleOptions = new OperationProtectionKindOptions { CreationPolicy = lifecyclePolicy };
+            var lifecycleLookup = new OperationLookup<string>(OperationLookupDisposition.Found,
+                OperationDecision<string>.Succeed("original-operation-id"), readCompletion, lifecycleReference);
+            bool operationLifecyclePortPublic = ReferenceEquals(lifecycleReference, lifecycleLookup.Reference)
+                && originalLookup.Reference is null && prepared.Reference is null
+                && !lifecycleOptions.AcceptNewProtections;
             Console.WriteLine(JsonSerializer.Serialize(new
             {
                 elapsed = clock.GetElapsedTime(0).TotalSeconds,
@@ -235,6 +263,9 @@ public sealed class CommonTestingPackageTests
                 operationHandlerNotInvoked = handlerCalls == 0,
                 operationSchemaPublic,
                 operationSchemaHash = Convert.ToHexStringLower(SHA256.HashData(embeddedBytes)),
+                operationLifecycleSchemaPublic,
+                operationLifecyclePortPublic,
+                operationMigrationHash = Convert.ToHexStringLower(SHA256.HashData(migrationBytes)),
                 sharedContext,
                 rollbackRefused = refused.Outcome == TransactionOutcome.NotCommitted && !refused.CommitAttempted
                     && refused.EndReason == TransactionEndReason.RollbackOnly,
@@ -288,7 +319,8 @@ public sealed class CommonTestingPackageTests
         foreach (string field in new[] { "sharedContext", "rollbackRefused", "unknown", "rollbackNormalized",
             "nativeRejectedBeforeCallback", "recordingExhaustedWithoutConsumption", "queueExhausted", "allDisposed",
             "operationContext", "operationPrepared", "operationUnknown", "operationRecovered", "operationQueueBound",
-            "operationRecordingBound", "operationFaultPreserved", "operationHandlerNotInvoked", "operationSchemaPublic" })
+            "operationRecordingBound", "operationFaultPreserved", "operationHandlerNotInvoked", "operationSchemaPublic",
+            "operationLifecycleSchemaPublic", "operationLifecyclePortPublic" })
         {
             Assert.IsTrue(report[field]!.GetValue<bool>(), field);
         }
@@ -302,6 +334,8 @@ public sealed class CommonTestingPackageTests
         Assert.AreEqual(CandidatePackageFixture.Hash(typeof(HttpRestClient).Assembly.Location), report["coreHash"]!.GetValue<string>());
         Assert.AreEqual(installationHash, report["operationSchemaHash"]!.GetValue<string>(),
             "The outside-friend consumer reads the exact installation bytes shipped with the Core package.");
+        Assert.AreEqual(migrationHash, report["operationMigrationHash"]!.GetValue<string>(),
+            "The outside-friend consumer reads the exact migration bytes shipped with the Core package.");
         package.AssertOriginalAssembliesUnchanged();
     }
 

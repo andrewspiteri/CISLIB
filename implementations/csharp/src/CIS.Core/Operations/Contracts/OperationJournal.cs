@@ -32,6 +32,12 @@ public sealed record OperationRetentionPolicy
     {
         get;
     }
+
+    /// <summary>Gets the selected immutable base policy identifier and version when configured.</summary>
+    public OperationContract? Profile
+    {
+        get; init;
+    }
 }
 
 /// <summary>Immutable encoded terminal business data for a store adapter, without CLR type identity.</summary>
@@ -124,6 +130,56 @@ public sealed class OperationJournalTimes
     }
     /// <summary>Gets whether the full result has logically expired at the database observation time.</summary>
     public bool IsResultExpired => ResultExpiresAtUtc is { } expiry && expiry <= ObservedAtUtc;
+
+    /// <summary>Gets the immutable occupation token on an adapter that supplies lifecycle metadata.</summary>
+    public Guid? IncarnationId
+    {
+        get; init;
+    }
+}
+
+/// <summary>A coherent evaluation of lifecycle metadata at the journal record's database observation time.</summary>
+public sealed class OperationRetentionObservation
+{
+    /// <summary>Copies independent effective horizons and evidence facts. Null horizons are indefinite when valid.</summary>
+    public OperationRetentionObservation(DateTimeOffset? effectiveResultUntilUtc,
+        DateTimeOffset? effectiveDuplicateUntilUtc, bool isValid, bool hasOriginalPayload)
+    {
+        if (isValid && effectiveDuplicateUntilUtc is { } duplicate
+            && (effectiveResultUntilUtc is not { } result || duplicate < result))
+        {
+            throw new ArgumentException("Effective duplicate retention cannot end before effective result retention.");
+        }
+
+        EffectiveResultUntilUtc = effectiveResultUntilUtc?.ToUniversalTime();
+        EffectiveDuplicateUntilUtc = effectiveDuplicateUntilUtc?.ToUniversalTime();
+        IsValid = isValid;
+        HasOriginalPayload = hasOriginalPayload;
+    }
+
+    /// <summary>Gets the effective full-result horizon, including all lifecycle guarantees.</summary>
+    public DateTimeOffset? EffectiveResultUntilUtc
+    {
+        get;
+    }
+
+    /// <summary>Gets the effective whole-row deletion horizon, including all lifecycle guarantees.</summary>
+    public DateTimeOffset? EffectiveDuplicateUntilUtc
+    {
+        get;
+    }
+
+    /// <summary>Gets whether the required retention facts were complete and interpreted safely.</summary>
+    public bool IsValid
+    {
+        get;
+    }
+
+    /// <summary>Gets whether the original payload or final rejection is physically present.</summary>
+    public bool HasOriginalPayload
+    {
+        get;
+    }
 }
 
 /// <summary>A retained authoritative row or protection tombstone, without a claim that a caller's staged row committed.</summary>
@@ -177,6 +233,31 @@ public sealed class OperationJournalRecord
     {
         get;
     }
+
+    /// <summary>Gets the lifecycle-aware observation, when supplied by the selected adapter.</summary>
+    public OperationRetentionObservation? Retention
+    {
+        get; init;
+    }
+
+    /// <summary>Gets the captured operation resource when known. A migrated legacy row may have no binding.</summary>
+    public OperationScope? Resource
+    {
+        get; init;
+    }
+
+    /// <summary>Gets the exact occupied identity where the adapter supplies a valid incarnation.</summary>
+    public OperationReference? Reference => Times.IncarnationId is Guid incarnation && incarnation != Guid.Empty
+        ? new(Identity, incarnation)
+        : null;
+
+    internal bool IsResultExpired => Retention is { } retention
+        ? retention.EffectiveResultUntilUtc is { } expiry && expiry <= Times.ObservedAtUtc
+        : Times.IsResultExpired;
+
+    internal bool MatchesResource(OperationScope scope) => Resource is not { } bound
+        || (bound.Scope == scope.Scope && bound.ResourceType == scope.ResourceType
+            && bound.ResourceIdentifier == scope.ResourceIdentifier);
 }
 
 /// <summary>The finite arbitration states returned only by a journal adapter.</summary>
@@ -239,4 +320,18 @@ public interface IOperationJournal
     Task<OperationJournalTimes> WriteCompletedAsync(ILocalTransactionContext context, OperationIdentity identity,
         OperationFingerprint fingerprint, OperationStoredResult result, OperationRetentionPolicy retention,
         CancellationToken cancellationToken = default);
+}
+
+/// <summary>Optional original-path capability for a journal that supplies lifecycle-aware retention observations.</summary>
+public interface IOperationRetentionJournal : IOperationJournal
+{
+    /// <summary>Gets whether the configured schema supports lifecycle retention.</summary>
+    bool SupportsLifecycleRetention
+    {
+        get;
+    }
+
+    /// <summary>Claims with the already admitted exact server resource, without resolving scope inside native work.</summary>
+    Task<OperationClaim> TryClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
+        OperationFingerprint fingerprint, OperationScope admittedScope, CancellationToken cancellationToken = default);
 }

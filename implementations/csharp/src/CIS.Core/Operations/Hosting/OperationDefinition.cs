@@ -25,6 +25,12 @@ public sealed class OperationDefinitionOptions
     public IReadOnlyList<string> LookupCapabilities { get; set; } = [];
     /// <summary>Gets or sets up to eight maintenance capabilities; empty leaves maintenance disabled.</summary>
     public IReadOnlyList<string> MaintenanceCapabilities { get; set; } = [];
+    /// <summary>Gets or sets actual-resource capability requirements for lifecycle attachment. Empty disables attachment.</summary>
+    public IReadOnlyList<string> RetentionCapabilities { get; set; } = [];
+
+    /// <summary>Gets or sets authority to inspect an operation's entire bounded protection set. Empty disables inspection.</summary>
+    public IReadOnlyList<string> RetentionInspectionCapabilities { get; set; } = [];
+
     /// <summary>Gets or sets retention for new completed rows; both defaults are indefinite.</summary>
     public OperationRetentionPolicy Retention { get; set; } = new();
 }
@@ -51,7 +57,12 @@ public abstract class OperationDefinition
         ExecuteCapabilities = CopyCapabilities(options.ExecuteCapabilities, nameof(options.ExecuteCapabilities), required: true);
         LookupCapabilities = CopyCapabilities(options.LookupCapabilities, nameof(options.LookupCapabilities), required: true);
         MaintenanceCapabilities = CopyCapabilities(options.MaintenanceCapabilities, nameof(options.MaintenanceCapabilities), required: false);
-        Retention = new(options.Retention.ResultRetention, options.Retention.DuplicateProtectionRetention);
+        RetentionCapabilities = CopyCapabilities(options.RetentionCapabilities, nameof(options.RetentionCapabilities), required: false);
+        RetentionInspectionCapabilities = CopyCapabilities(options.RetentionInspectionCapabilities, nameof(options.RetentionInspectionCapabilities), required: false);
+        Retention = new(options.Retention.ResultRetention, options.Retention.DuplicateProtectionRetention)
+        {
+            Profile = options.Retention.Profile
+        };
         ScopeResolver = scopeResolver;
         LogCalls = options.LogCalls;
     }
@@ -116,6 +127,18 @@ public abstract class OperationDefinition
     {
         get;
     }
+    /// <summary>Gets actual-resource retention authority. Empty disables attachment.</summary>
+    public IReadOnlyList<string> RetentionCapabilities
+    {
+        get;
+    }
+
+    /// <summary>Gets authority to inspect the operation's entire bounded protection set.</summary>
+    public IReadOnlyList<string> RetentionInspectionCapabilities
+    {
+        get;
+    }
+
     /// <summary>Gets immutable policy used only for newly completed rows.</summary>
     public OperationRetentionPolicy Retention
     {
@@ -133,6 +156,8 @@ public abstract class OperationDefinition
     {
         get;
     }
+
+    internal abstract bool CanReadRetainedResult(OperationStoredResult result);
 
     private static IReadOnlyList<int> CopyVersions(IEnumerable<int> versions, int current)
     {
@@ -152,7 +177,7 @@ public abstract class OperationDefinition
         return Array.AsReadOnly(copied.ToArray());
     }
 
-    private static IReadOnlyList<string> CopyCapabilities(IEnumerable<string> capabilities, string name, bool required)
+    internal static IReadOnlyList<string> CopyCapabilities(IEnumerable<string> capabilities, string name, bool required)
     {
         ArgumentNullException.ThrowIfNull(capabilities, name);
         var copied = new List<string>();
@@ -198,6 +223,9 @@ public sealed class OperationDefinition<TRequest, TResult> : OperationDefinition
     IOperationResultCodec<TResult> IOperationResultDefinition<TResult>.Codec => Codec;
     internal override Type RequestType => typeof(TRequest);
     internal override Type ResultType => typeof(TResult);
+
+    internal override bool CanReadRetainedResult(OperationStoredResult result)
+        => OperationResultReader.TryDecode(this, Codec, result, out _);
 }
 
 internal interface IOperationResultDefinition<TResult>

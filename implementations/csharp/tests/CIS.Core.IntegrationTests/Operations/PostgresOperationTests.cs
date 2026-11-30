@@ -397,7 +397,7 @@ public sealed class PostgresOperationTests
         await using (ILocalTransaction first = await fixture.Factory.BeginAsync("Ledger"))
         {
             Assert.AreEqual(OperationClaimDisposition.Acquired,
-                (await fixture.Journal.TryClaimAsync(first.Context, identity, fingerprint)).Disposition);
+                (await fixture.Journal.TryClaimAsync(first.Context, identity, fingerprint, default)).Disposition);
             Assert.AreEqual(OperationClaimDisposition.MissingAfterConflict,
                 (await fixture.Journal.TryClaimAsync(first.Context, identity, fingerprint)).Disposition,
                 "An adapter call cannot label its own uncommitted claim as a committed original row.");

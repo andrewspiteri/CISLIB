@@ -19,21 +19,24 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
     private bool schemaCreated;
     private readonly ServiceProvider provider;
     private readonly OwnedPostgresService database;
+    private readonly OperationLifecycleFixtureOptions? lifecycle;
     private IDisposable? serviceLease;
 
     private PostgresOperationFixture(NpgsqlDataSource source, OwnedPostgresService database, IDisposable serviceLease,
         int commandTimeout, OperationRetentionPolicy? retention, bool nativeCommitBoundary, bool maintenanceEnabled,
-        string? existingSchema)
+        string? existingSchema, OperationLifecycleFixtureOptions? lifecycle)
     {
         this.database = database;
         this.serviceLease = serviceLease;
+        this.lifecycle = lifecycle;
         Source = source;
         CommitBoundary = nativeCommitBoundary ? new(source) : null;
         Schema = existingSchema ?? "cis_rm03_" + Guid.NewGuid().ToString("N");
         Journal = new(new()
         {
             Schema = Schema,
-            CommandTimeoutSeconds = commandTimeout
+            CommandTimeoutSeconds = commandTimeout,
+            SchemaVersion = lifecycle is null ? PostgreSqlOperationSchema.Version : PostgreSqlOperationSchema.LifecycleVersion
         });
         var services = new ServiceCollection();
         services.AddCisAdoNetDatabase("Ledger", _ => (DbDataSource?)CommitBoundary ?? Source, new()
@@ -42,7 +45,7 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
             [TransactionIsolation.ReadCommitted, TransactionIsolation.RepeatableRead, TransactionIsolation.Serializable]
         });
         services.AddSingleton<IOperationJournal>(Journal);
-        services.AddSingleton<ICallerContextAccessor>(new OperationFixtureCaller());
+        services.AddSingleton<ICallerContextAccessor>(new OperationFixtureCaller(lifecycle is not null));
         services.AddSingleton<ICapabilityAuthorizer>(Authorizer);
         services.AddCisOperations();
         services.AddCisOperation(new OperationDefinition<DebitInput, DebitReceipt>("Debit", "Ledger", new("debit-input", 1),
@@ -51,8 +54,15 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
                 ExecuteCapabilities = ["debit.submit", "debit.read"],
                 LookupCapabilities = ["debit.read"],
                 MaintenanceCapabilities = maintenanceEnabled ? ["debit.maintain"] : [],
+                RetentionCapabilities = lifecycle is null ? [] : ["debit.retain"],
+                RetentionInspectionCapabilities = lifecycle is null ? [] : ["debit.retention.read"],
                 Retention = retention ?? new()
             }));
+        if (lifecycle is not null)
+        {
+            AddProtectionKind(services, "Reservation", lifecycle.ReservationPolicy, lifecycle.AcceptNewProtections);
+            AddProtectionKind(services, "Review", lifecycle.ReviewPolicy, lifecycle.AcceptNewProtections);
+        }
         services.AddCisPostgreSqlOperationRetentionMaintenance();
         provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
@@ -86,6 +96,8 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
     internal LocalApplicationIdentity Application => provider.GetRequiredService<LocalApplicationIdentity>();
 
     internal string JournalTable => Qualified("operation_journal");
+    internal string ProtectionTable => Qualified("operation_protection");
+    internal string MembershipTable => Qualified("operation_protection_membership");
 
     internal string BusinessTable => Qualified("business_record");
 
@@ -98,23 +110,26 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
 
     internal static async Task<PostgresOperationFixture> CreateAsync(int commandTimeout = 15,
         OperationRetentionPolicy? retention = null, bool nativeCommitBoundary = false, bool maintenanceEnabled = true,
-        OwnedPostgresService? database = null)
+        OwnedPostgresService? database = null, OperationLifecycleFixtureOptions? lifecycle = null)
     {
         database ??= await IntegrationServices.GetPostgresAsync();
-        return await CreateOwnedAsync(database, commandTimeout, retention, nativeCommitBoundary, maintenanceEnabled, null);
+        return await CreateOwnedAsync(database, commandTimeout, retention, nativeCommitBoundary, maintenanceEnabled, null, lifecycle);
     }
 
-    internal static async Task<PostgresOperationFixture> ReopenAsync(PostgresOperationFixture previous)
+    internal static async Task<PostgresOperationFixture> ReopenAsync(PostgresOperationFixture previous,
+        OperationLifecycleFixtureOptions? lifecycle = null)
     {
         ArgumentNullException.ThrowIfNull(previous);
-        PostgresOperationFixture replacement = await CreateOwnedAsync(previous.database, 15, null, false, true, previous.Schema);
+        PostgresOperationFixture replacement = await CreateOwnedAsync(previous.database, 15, null, false, true, previous.Schema,
+            lifecycle ?? previous.lifecycle);
         replacement.schemaCreated = true;
         previous.schemaCreated = false;
         return replacement;
     }
 
     private static async Task<PostgresOperationFixture> CreateOwnedAsync(OwnedPostgresService database, int commandTimeout,
-        OperationRetentionPolicy? retention, bool nativeCommitBoundary, bool maintenanceEnabled, string? existingSchema)
+        OperationRetentionPolicy? retention, bool nativeCommitBoundary, bool maintenanceEnabled, string? existingSchema,
+        OperationLifecycleFixtureOptions? lifecycle)
     {
         IDisposable lease = database.AcquireClientLease();
         NpgsqlDataSource? source = null;
@@ -122,7 +137,7 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
         try
         {
             source = NpgsqlDataSource.Create(database.CreateConnectionString(6));
-            fixture = new(source, database, lease, commandTimeout, retention, nativeCommitBoundary, maintenanceEnabled, existingSchema);
+            fixture = new(source, database, lease, commandTimeout, retention, nativeCommitBoundary, maintenanceEnabled, existingSchema, lifecycle);
             await fixture.InitializeAsync(installSchema: existingSchema is null);
             return fixture;
         }
@@ -149,6 +164,20 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
             }
             throw;
         }
+    }
+
+    private static void AddProtectionKind(IServiceCollection services, string kind, OperationProtectionPolicy policy, bool acceptNew)
+    {
+        services.AddCisOperationProtectionKind(new(kind, "Ledger", _ => new DebitScopeResolver(), new()
+        {
+            AllowedOperationNames = ["Debit"],
+            AttachCapabilities = ["protection.attach"],
+            ReleaseCapabilities = ["protection.release"],
+            InspectCapabilities = ["protection.inspect"],
+            MaintenanceCapabilities = ["protection.anchor"],
+            CreationPolicy = policy,
+            AcceptNewProtections = acceptNew
+        }));
     }
 
     internal async Task<OperationDecision<DebitReceipt>> HandleAsync(ILocalTransactionContext context, DebitInput input,
@@ -226,6 +255,25 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
         Assert.Fail("The independent observer did not confirm the owned blocking relationship.");
     }
 
+    internal static async Task<int> FindBlockedBackendAsync(NpgsqlConnection observer, int blocker)
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var command = new NpgsqlCommand("""
+            SELECT pid FROM pg_stat_activity
+            WHERE datname = current_database() AND @blocker = ANY(pg_blocking_pids(pid))
+            """, observer);
+        command.Parameters.AddWithValue("blocker", blocker);
+        for (int attempt = 0; attempt < 512; attempt++)
+        {
+            if (await command.ExecuteScalarAsync(cancellation.Token) is int found)
+            {
+                return found;
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(10), cancellation.Token);
+        }
+        throw new AssertFailedException("The independent observer did not find a backend waiting on the owned blocker.");
+    }
+
     internal string Qualified(string table) => $"\"{Schema}\".\"{table}\"";
 
     internal static void Add(DbCommand command, string name, object value)
@@ -252,7 +300,9 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
         {
             // A new installation owns partial state; reconstruction borrows the previous owner's schema until it succeeds.
             schemaCreated = true;
-            await using (var install = new NpgsqlCommand(PostgreSqlOperationSchema.GetInstallationSql(Schema), connection))
+            string installation = lifecycle is null ? PostgreSqlOperationSchema.GetInstallationSql(Schema)
+                : PostgreSqlOperationSchema.GetLifecycleInstallationSql(Schema);
+            await using (var install = new NpgsqlCommand(installation, connection))
             {
                 await install.ExecuteNonQueryAsync();
             }
@@ -269,7 +319,8 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
             WHERE owner.nspname = @schema AND relation.relkind = 'r' AND relation.relpersistence = 'p'
             """, connection);
         logged.Parameters.AddWithValue("schema", Schema);
-        Assert.AreEqual(4L, await logged.ExecuteScalarAsync(), "The fixture uses exactly four ordinary logged tables.");
+        Assert.AreEqual(lifecycle is null ? 4L : 6L, await logged.ExecuteScalarAsync(),
+            "The installed journal, protection, and application tables use ordinary durable storage.");
     }
 
     public async ValueTask DisposeAsync()
@@ -315,6 +366,11 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
 
 internal readonly record struct OperationTableCounts(long Journal, long Business, long Outgoing);
 
+internal sealed record OperationLifecycleFixtureOptions(
+    OperationProtectionPolicy ReservationPolicy,
+    OperationProtectionPolicy ReviewPolicy,
+    bool AcceptNewProtections = true);
+
 internal sealed record DebitInput(string Account, int Amount, bool Accepted);
 
 internal sealed record DebitReceipt(Guid Identifier, int Amount);
@@ -338,9 +394,15 @@ internal sealed class DebitScopeResolver : IOperationScopeResolver
         });
 }
 
-internal sealed class OperationFixtureCaller : ICallerContextAccessor
+internal sealed class OperationFixtureCaller(bool establishCaller = false) : ICallerContextAccessor
 {
-    public CallerContext? Current => null;
+    public CallerContext? Current
+    {
+        get;
+    } = establishCaller
+        ? new CallerContext("fixture", "native", new("fixture-issuer", "authorized-operator"), SecurityActorKind.User,
+            null, null, new(DateTimeOffset.UnixEpoch), "fixture-v1")
+        : null;
 }
 
 internal sealed class OperationFixtureAuthorizer : ICapabilityAuthorizer
