@@ -131,6 +131,10 @@ internal sealed class MetricsSettings
     {
         get;
     }
+    internal bool CollectMessagingExpiry
+    {
+        get;
+    }
     internal bool CollectCoordination
     {
         get;
@@ -220,12 +224,12 @@ internal sealed class MetricsSettings
     // Only the final context derives composition before any provider/producer is activated.
     internal MetricsSettings ForComposition(bool hasRestClient, bool hasWorkflows = false, bool hasStateMachines = false,
         int securityProfileCapacity = 0, bool hasTransactions = false, bool hasOperations = false, bool hasMessaging = false,
-        bool hasCoordination = false, bool hasJobs = false, bool hasAudit = false)
+        bool hasCoordination = false, bool hasJobs = false, bool hasAudit = false, bool hasMessagingExpiry = false)
         => new(this, hasRestClient, hasWorkflows, hasStateMachines, securityProfileCapacity, hasTransactions, hasOperations, hasMessaging,
-            hasCoordination, hasJobs, hasAudit);
+            hasCoordination, hasJobs, hasAudit, hasMessagingExpiry);
 
     private MetricsSettings(MetricsSettings configured, bool hasRestClient, bool hasWorkflows, bool hasStateMachines,
-        int securityProfileCapacity, bool hasTransactions, bool hasOperations, bool hasMessaging, bool hasCoordination, bool hasJobs, bool hasAudit)
+        int securityProfileCapacity, bool hasTransactions, bool hasOperations, bool hasMessaging, bool hasCoordination, bool hasJobs, bool hasAudit, bool hasMessagingExpiry)
     {
         Enabled = configured.Enabled;
         CollectCoreModules = configured.CollectCoreModules;
@@ -241,6 +245,7 @@ internal sealed class MetricsSettings
         CollectTransactions = hasTransactions && CollectCoreModules;
         CollectOperations = hasOperations && CollectCoreModules;
         CollectMessaging = hasMessaging && CollectCoreModules;
+        CollectMessagingExpiry = CollectMessaging && hasMessagingExpiry;
         CollectCoordination = hasCoordination && CollectCoreModules;
         CollectJobs = hasJobs && CollectCoreModules;
         CollectAudit = hasAudit && CollectCoreModules;

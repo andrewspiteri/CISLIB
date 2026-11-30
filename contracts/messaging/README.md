@@ -157,6 +157,23 @@ null redrive horizon means indefinite while required protection remains. It
 never reopens successfully completed work transparently. Operations retention
 and privileged maintenance remain independent.
 
+An explicitly bound ordinary application event can select finite source delivery
+expiry. The original database recording time and captured policy determine one
+cutoff for publication admission and source payload retention. Existing history
+and maximum-delivery-age options retain their original semantics. Admission is a
+fresh committed decision strictly before the cutoff, after the body is loaded.
+Wire version 1 remains unchanged. The selected v3 store enforces persisted
+cutoffs even after new policy selection is disabled.
+
+Expiry closes source responsibility independently of native outcome and payload
+availability. Late outcome evidence never reopens the source or renews its
+deadlines. Bounded maintenance acts through an independent owner and releases
+quota only for committed physical payload removal. Metadata can retain header-free
+identity and evidence or expire on its captured deadline. Receiver arbitration,
+handoffs, replies, Audit and Operations use their own retention policies. See
+[delivery expiry](../../docs/modules/messaging/delivery-expiry.md) for opt-in,
+recovery and controlled cutover.
+
 Typed requests register Query or DurableCommand. Reserve finite caller capacity
 and register the waiter before staging/publication can occur. A staged disposable
 ticket retains early responses and never secretly commits its caller's owner.

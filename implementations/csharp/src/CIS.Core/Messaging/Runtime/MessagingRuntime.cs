@@ -171,9 +171,17 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
         {
             try
             {
-                _ = await publisher.PumpAsync(token).ConfigureAwait(false);
-                await ObserveStoreAsync(token).ConfigureAwait(false);
-                UpdateReadiness();
+                MessagePumpResult pumped = await publisher.PumpAsync(token).ConfigureAwait(false);
+                if (pumped.Attempts.Any(attempt => attempt.SettlementFault is not null))
+                {
+                    SetStoreUnavailable();
+                    ReportFailure("messaging.store_unavailable");
+                }
+                else
+                {
+                    await ObserveStoreAsync(token).ConfigureAwait(false);
+                    UpdateReadiness();
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -212,7 +220,10 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
         MessageStoreObservation observed = await MessagingTransaction.UseAsync(owner, database, async current =>
         {
             MessageStoreObservation value = await store.ObserveAsync(current.Context,
-                new(identity.Application, identity.Environment), token).ConfigureAwait(false);
+                new(identity.Application, identity.Environment)
+                {
+                    StoreAlias = snapshot.Settings.StoreAlias
+                }, token).ConfigureAwait(false);
             if ((await current.RollbackAsync().ConfigureAwait(false)).Outcome != TransactionOutcome.NotCommitted)
             {
                 throw new InvalidOperationException("The messaging startup/observation read did not settle definitively.");

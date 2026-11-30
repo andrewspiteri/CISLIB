@@ -25,11 +25,15 @@ installer, not an idempotent migration or automatic repair: existing/partial own
 tables fail. Installation participates in the caller's deployment transaction.
 It contains no SQL transaction control or session-setting mutation.
 
-The current independent database schema version is **2**; the portable envelope
-version remains **1**. Runtime checks reject schema 1 before store work. There is
-no automatic migration or in-place repair. The earlier unreleased installer is
-retained in Git history; deployments deliberately select a new schema or their
-own separately reviewed migration before using this version.
+The ordinary setup above selects database schema **2**. Opt-in
+[delivery expiry](delivery-expiry.md) selects database schema **3** through
+`PostgreSqlMessagingOptions.SchemaVersion`. The portable envelope version remains
+**1**. Install v3 explicitly through `InstallDeliveryExpiryAsync` or migrate v2
+through `MigrateDeliveryExpiryAsync` in the deployment owner's transaction. The
+matching script APIs are `GetDeliveryExpiryInstallationSql` and
+`GetDeliveryExpiryMigrationSql`. Drain incompatible workers before migrating.
+Runtime checks reject a schema version other than the one selected. Store use
+performs no implicit migration or in-place repair.
 
 Registration remains passive:
 

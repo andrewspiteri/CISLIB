@@ -1,4 +1,6 @@
 using CIS.Metrics;
+using CIS.Transactions;
+using Microsoft.Extensions.Logging;
 using ITimer = CIS.Metrics.ITimer;
 
 namespace CIS.Messaging;
@@ -11,12 +13,29 @@ internal sealed class MessagingInstrumentation
     private readonly MetricsAttachment attachment = new();
     private MessagingMetrics? metrics;
     private BacklogSnapshot? backlog;
+    private ExpirySnapshot? expiryBacklog;
+    private ExpirySnapshot? lastMaintenance;
+    private readonly ILogger? logger;
+    private readonly object diagnostics = new();
+    private long? lastDiagnostic;
+    private int diagnosticsRemaining = 32;
 
     internal MessagingInstrumentation(MessagingSnapshot snapshot, TimeProvider? timeProvider = null,
         Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)
     {
         this.snapshot = snapshot;
         clock = timeProvider ?? TimeProvider.System;
+        if (snapshot.Settings.DeliveryExpiryMaintenance is not null && loggerFactory is not null)
+        {
+            try
+            {
+                logger = loggerFactory.CreateLogger<MessagingInstrumentation>();
+            }
+            catch (Exception error) when (MetricsRuntime.IsOrdinary(error))
+            {
+                // An optional logging provider cannot block messaging activation.
+            }
+        }
     }
 
     internal object RegistrationIdentity => snapshot.RegistrationIdentity;
@@ -25,7 +44,13 @@ internal sealed class MessagingInstrumentation
     {
         if (attachment.Attach(runtime))
         {
-            Volatile.Write(ref metrics, new MessagingMetrics(runtime, ObservePending, ObserveAge));
+            var handles = new MessagingMetrics(runtime, ObservePending, ObserveAge);
+            if (snapshot.Settings.DeliveryExpiryMaintenance is not null)
+            {
+                handles.RegisterExpiry(runtime, ObserveExpiryPending, ObserveExpiryOldest, ObserveMaintenanceAge);
+            }
+
+            Volatile.Write(ref metrics, handles);
         }
     }
 
@@ -64,6 +89,123 @@ internal sealed class MessagingInstrumentation
             }
         }
         Volatile.Write(ref backlog, captured);
+        ObserveExpiry(observation?.DeliveryExpiry);
+    }
+
+    internal void ObserveExpiry(MessageExpiryBacklogObservation? observation)
+    {
+        if (snapshot.Settings.DeliveryExpiryMaintenance is not { } maintenance)
+        {
+            return;
+        }
+
+        Attempt(() =>
+        {
+            if (observation is null)
+            {
+                Volatile.Write(ref expiryBacklog, null);
+                return;
+            }
+
+            var captured = new ExpirySnapshot(observation, clock.GetTimestamp());
+            Volatile.Write(ref expiryBacklog, captured);
+            if (observation.LastSuccessfulMaintenanceAtUtc is not null)
+            {
+                Volatile.Write(ref lastMaintenance, captured);
+            }
+
+            if (observation.Payload.OldestAgeSeconds >= maintenance.LagWarningThreshold.TotalSeconds)
+            {
+                ReportExpiryProblem("messaging.expiry.cleanup_lag");
+            }
+        });
+    }
+
+    internal void ExpiryMaintenanceSettled(MessageMaintenanceCounts? counts, TransactionCompletion? completion)
+    {
+        if (completion?.Outcome != TransactionOutcome.Committed || counts?.DeliveryExpiry is not { } committed)
+        {
+            ObserveExpiry(null);
+            Attempt(() => ReportExpiryProblem("messaging.expiry.maintenance_unconfirmed"));
+            return;
+        }
+
+        Attempt(() => Volatile.Read(ref metrics)?.ExpiryTransitions(snapshot.Settings.StoreAlias, committed));
+        ObserveExpiry(counts.DeliveryExpiryBacklog);
+        if (committed.IncompatibleReferences > 0)
+        {
+            Attempt(() => ReportExpiryProblem("messaging.expiry.incompatible_reference"));
+        }
+    }
+
+    private void ReportExpiryProblem(string code)
+    {
+        if (logger is null)
+        {
+            return;
+        }
+
+        lock (diagnostics)
+        {
+            long now = clock.GetTimestamp();
+            if (diagnosticsRemaining == 0 || (lastDiagnostic is { } last && clock.GetElapsedTime(last, now) < TimeSpan.FromSeconds(30)))
+            {
+                return;
+            }
+
+            diagnosticsRemaining--;
+            lastDiagnostic = now;
+        }
+
+        logger.LogWarning(new EventId(18001, "messaging.expiry.maintenance"),
+            "Messaging delivery expiry maintenance needs attention ({Code}).", code);
+    }
+
+    private IReadOnlyList<MetricObservation> ObserveExpiryPending() => ObserveExpiryPhases(queue => queue.DueCount);
+
+    private IReadOnlyList<MetricObservation> ObserveExpiryOldest() => ObserveExpiryPhases(queue => queue.OldestAgeSeconds);
+
+    private IReadOnlyList<MetricObservation> ObserveExpiryPhases(Func<MessageExpiryQueueObservation, double?> value)
+    {
+        ExpirySnapshot? current = Volatile.Read(ref expiryBacklog);
+        if (current is null || snapshot.Settings.DeliveryExpiryMaintenance is not { } maintenance)
+        {
+            return [];
+        }
+        double elapsed = clock.GetElapsedTime(current.Timestamp, clock.GetTimestamp()).TotalSeconds;
+        if (elapsed < 0 || elapsed > Math.Max(5, maintenance.Cadence.TotalSeconds * 3))
+        {
+            return [];
+        }
+
+        var observations = new List<MetricObservation>(3);
+        Add("retirement", current.Value.Retirement);
+        Add("payload", current.Value.Payload);
+        Add("metadata", current.Value.Metadata);
+        return observations;
+
+        void Add(string phase, MessageExpiryQueueObservation queue)
+        {
+            if (value(queue) is { } measured && double.IsFinite(measured) && measured >= 0)
+            {
+                observations.Add(new(measured, new(("store", snapshot.Settings.StoreAlias), ("phase", phase))));
+            }
+        }
+    }
+
+    private IReadOnlyList<MetricObservation> ObserveMaintenanceAge()
+    {
+        ExpirySnapshot? current = Volatile.Read(ref lastMaintenance);
+        if (current?.Value.LastSuccessfulMaintenanceAtUtc is not { } last)
+        {
+            return [];
+        }
+
+        double elapsed = clock.GetElapsedTime(current.Timestamp, clock.GetTimestamp()).TotalSeconds;
+        double age = Math.Max(0, (current.Value.ObservedAtUtc - last).TotalSeconds) + elapsed;
+        return elapsed >= 0 && double.IsFinite(age)
+            ? [new(age, new(("store", snapshot.Settings.StoreAlias)))]
+            : [];
     }
 
     private IReadOnlyList<MetricObservation> ObservePending()
@@ -105,6 +247,8 @@ internal sealed class MessagingInstrumentation
     }
 
     private sealed record BacklogSnapshot(MessageStoreObservation Value, long Timestamp);
+
+    private sealed record ExpirySnapshot(MessageExpiryBacklogObservation Value, long Timestamp);
 }
 
 internal sealed class MessagingMetrics
@@ -114,6 +258,7 @@ internal sealed class MessagingMetrics
     private readonly ITimer rpc;
     private readonly IUpDownCounter active;
     private readonly ICounter dispositions;
+    private ICounter? expiryTransitions;
 
     internal MessagingMetrics(IMetrics metrics, Func<IReadOnlyList<MetricObservation>> pending,
         Func<IReadOnlyList<MetricObservation>> age)
@@ -132,6 +277,34 @@ internal sealed class MessagingMetrics
             allowedDimensionKeys: ["store"]), pending);
         metrics.RegisterObservableGauge(new("cis.messaging.outbox.oldest.age", MetricUnit.Seconds,
             "Last fresh bounded oldest eligible responsibility age.", ["store"]), age);
+    }
+
+    internal void RegisterExpiry(IMetrics metrics, Func<IReadOnlyList<MetricObservation>> pending,
+        Func<IReadOnlyList<MetricObservation>> oldest, Func<IReadOnlyList<MetricObservation>> maintenanceAge)
+    {
+        expiryTransitions = metrics.CreateCounter(new("cis.messaging.expiry.transitions",
+            description: "Observed committed finite source delivery expiry transitions.", allowedDimensionKeys: ["store", "action"]));
+        metrics.RegisterObservableGauge(new("cis.messaging.expiry.pending",
+            description: "Fresh bounded due finite source expiry work.", allowedDimensionKeys: ["store", "phase"]), pending);
+        metrics.RegisterObservableGauge(new("cis.messaging.expiry.oldest.age", MetricUnit.Seconds,
+            "Fresh oldest finite source expiry cutoff by phase.", ["store", "phase"]), oldest);
+        metrics.RegisterObservableGauge(new("cis.messaging.expiry.maintenance.age", MetricUnit.Seconds,
+            "Age since the latest known successful finite source maintenance.", ["store"]), maintenanceAge);
+    }
+
+    internal void ExpiryTransitions(string store, MessageExpiryMaintenanceCounts counts)
+    {
+        Add("responsibility_expired", counts.ResponsibilitiesExpired);
+        Add("payload_cleared", counts.PayloadsCleared);
+        Add("metadata_deleted", counts.MetadataDeleted);
+
+        void Add(string action, int count)
+        {
+            if (count > 0)
+            {
+                expiryTransitions?.Add(count, new(("store", store), ("action", action)));
+            }
+        }
     }
 
     internal void Active(string kind, long amount) => active.Add(amount, new(("kind", kind)));

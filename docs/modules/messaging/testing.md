@@ -27,6 +27,8 @@ The existing named integration fixtures establish different facts:
 | Fixture | Evidence boundary |
 | --- | --- |
 | [PostgreSQL store](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageStoreTests.cs) | Original-context SQL atomicity, uniqueness, fences and retained responsibility. |
+| [Finite source expiry](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageDeliveryExpiryTests.cs) | Schema v3, deadlines sampled under native locks, real commit with simulated acknowledgment loss, independent cleanup and quota. Directly supplied outcomes are scripted broker facts. |
+| [Publication](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/MessagePublicationIntegrationTests.cs) | Real broker acceptance and immutable wire, including finite payload cutoff and a controlled lost-result seam after actual acceptance. |
 | [Native RabbitMQ](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/RabbitMqTransportTests.cs) | TLS/principal authority, actual confirms/manual settlement, queue bounds and owned broker restart. |
 | [Dispatch](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/MessageDispatchIntegrationTests.cs) | Concurrent native deliveries, unkeyed SQL effects, independent subscriptions and actual Operations replay. |
 | [Typed requests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/MessageRequestIntegrationTests.cs) | Actual hosted query/command decisions, current-attempt recovery, explicit receipt confirmation, separate live endpoints and bounded caller/responder process death. |

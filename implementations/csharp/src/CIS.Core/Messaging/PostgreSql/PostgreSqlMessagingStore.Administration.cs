@@ -111,26 +111,35 @@ public sealed partial class PostgreSqlMessagingStore
         }
         return RunAsync<IReadOnlyList<MessageInspectionRecord>>(context, async (connection, transaction, token) =>
         {
+            string expiredState = SupportsDeliveryExpiry
+                ? "WHEN state=4 OR (expiry_policy_id IS NOT NULL AND state<>2 AND expiry_deadline<=observation.at) THEN 'outbox.expired'"
+                : string.Empty;
+            string observation = SupportsDeliveryExpiry ? "CROSS JOIN (SELECT clock_timestamp() AS at) AS observation" : string.Empty;
+            string expiryDetails = SupportsDeliveryExpiry ? ExpiryInspectionProjection : "NULL::text";
+            string expiryScope = SupportsDeliveryExpiry
+                ? "AND (expiry_policy_id IS NULL OR @expiry_store::text IS NULL OR expiry_store_alias=@expiry_store)"
+                : string.Empty;
             await using DbCommand command = Command(connection, transaction, $"""
-                SELECT record_id,message_id,alias,state_name,updated_at,ordinal,generation,safe_code FROM
+                SELECT record_id,message_id,alias,state_name,updated_at,ordinal,generation,safe_code,delivery_expiry FROM
                 (
                     SELECT record_id,message_id,route_alias AS alias,
-                        CASE WHEN reply_expired THEN 'outbox.reply_destination_expired' WHEN state=0 THEN 'outbox.pending'
-                            WHEN state=1 THEN 'outbox.reserved' WHEN state=2 THEN 'outbox.published' ELSE 'outbox.blocked' END AS state_name,
-                        updated_at,ordinal,generation,safe_code
-                    FROM {Outbox} WHERE application=@application AND environment=@environment
-                        AND (@route::text IS NULL OR route_alias=@route)
+                        CASE WHEN reply_expired THEN 'outbox.reply_destination_expired' {expiredState}
+                            WHEN state=0 THEN 'outbox.pending' WHEN state=1 THEN 'outbox.reserved'
+                            WHEN state=2 THEN 'outbox.published' ELSE 'outbox.blocked' END AS state_name,
+                        updated_at,ordinal,generation,safe_code,{expiryDetails} AS delivery_expiry
+                    FROM {Outbox} {observation} WHERE application=@application AND environment=@environment
+                        {expiryScope} AND (@route::text IS NULL OR route_alias=@route)
                         AND (@subscription::text IS NULL OR subscription=@subscription AND original_message_id=@message)
                         AND (@after::uuid IS NULL OR record_id>@after)
                     UNION ALL
                     SELECT record_id,message_id,subscription,
                         CASE state WHEN 0 THEN 'inbox.ready' WHEN 1 THEN 'inbox.handled' WHEN 2 THEN 'inbox.retry_scheduled' ELSE 'inbox.terminal' END,
-                        updated_at,ordinal,generation,safe_code
+                        updated_at,ordinal,generation,safe_code,NULL::text
                     FROM {Processing} WHERE application=@application AND environment=@environment AND @route::text IS NULL
                         AND (@subscription::text IS NULL OR subscription=@subscription AND message_id=@message)
                         AND (@after::uuid IS NULL OR record_id>@after)
                     UNION ALL
-                    SELECT record_id,message_id,subscription,'rejection',created_at,1,0,safe_code
+                    SELECT record_id,message_id,subscription,'rejection',created_at,1,0,safe_code,NULL::text
                     FROM {Rejections} WHERE application=@application AND environment=@environment AND @route::text IS NULL
                         AND (@subscription::text IS NULL OR subscription=@subscription AND message_id=@message)
                         AND (@after::uuid IS NULL OR record_id>@after)
@@ -141,13 +150,20 @@ public sealed partial class PostgreSqlMessagingStore
             Parameter(command, "subscription", DbType.String, request.ProcessingKey?.Subscription);
             Parameter(command, "message", DbType.Guid, request.ProcessingKey?.MessageId);
             Parameter(command, "after", DbType.Guid, request.AfterRecordId);
+            if (SupportsDeliveryExpiry)
+            {
+                AddExpiryStore(command, request.StoreAlias);
+            }
             Parameter(command, "maximum", DbType.Int32, request.MaximumRecords);
             var result = new List<MessageInspectionRecord>();
             await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 result.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2), reader.GetString(3), Time(reader, 4),
-                    reader.GetInt32(5), reader.GetInt32(6), NullableText(reader, 7)));
+                    reader.GetInt32(5), reader.GetInt32(6), NullableText(reader, 7))
+                {
+                    DeliveryExpiry = reader.IsDBNull(8) ? null : ReadJson<MessageDeliveryExpiryInspection>(reader.GetString(8))
+                });
             }
             return result.AsReadOnly();
         }, cancellationToken);
@@ -173,7 +189,17 @@ public sealed partial class PostgreSqlMessagingStore
             int terminal = 0;
             long bytes = 0;
             int remaining = request.MaximumRecords;
-            if (request.Policy.PublishedPayloadRetention is not null)
+            MessageExpiryMaintenanceCounts? expiry = null;
+            if (SupportsDeliveryExpiry)
+            {
+                (MessageExpiryMaintenanceCounts counts, long removedBytes) = await MaintainExpiryAsync(connection, transaction,
+                    request, token).ConfigureAwait(false);
+                expiry = counts;
+                bytes += removedBytes;
+                remaining -= counts.AffectedRecords;
+            }
+
+            if (remaining > 0 && request.Policy.PublishedPayloadRetention is not null)
             {
                 (int count, long size) = await ClearOutboxAsync(connection, transaction, request, remaining, token).ConfigureAwait(false);
                 cleared += count;
@@ -200,19 +226,40 @@ public sealed partial class PostgreSqlMessagingStore
                 terminal += await DeleteRejectionsAsync(connection, transaction, request, remaining, token).ConfigureAwait(false);
             }
             await AccountAsync(connection, transaction, request.Application, request.Environment, -bytes, token).ConfigureAwait(false);
-            return new MessageMaintenanceCounts(cleared, deleted, terminal);
+            MessageExpiryBacklogObservation? expiryBacklog = null;
+            if (expiry is not null)
+            {
+                if (expiry.IncompatibleReferences == 0)
+                {
+                    await MarkExpiryMaintenanceAsync(connection, transaction, request, token).ConfigureAwait(false);
+                }
+
+                expiryBacklog = await ObserveExpiryAsync(connection, transaction,
+                    new(request.Application, request.Environment, request.MaximumRecords)
+                    {
+                        StoreAlias = request.StoreAlias
+                    },
+                    token).ConfigureAwait(false);
+            }
+
+            return new MessageMaintenanceCounts(cleared, deleted, terminal)
+            {
+                DeliveryExpiry = expiry,
+                DeliveryExpiryBacklog = expiryBacklog
+            };
         }, cancellationToken);
     }
 
     private async Task<(int Count, long Bytes)> ClearOutboxAsync(DbConnection connection, DbTransaction transaction,
         MessageMaintenanceRequest request, int maximum, CancellationToken token)
     {
+        string legacy = SupportsDeliveryExpiry ? "AND expiry_policy_id IS NULL" : string.Empty;
         await using DbCommand command = Command(connection, transaction, $"""
             WITH selected AS
             (
                 SELECT record_id,octet_length(envelope) AS bytes FROM {Outbox} AS o
                 WHERE application=@application AND environment=@environment AND (state=2 OR reply_expired) AND envelope IS NOT NULL
-                    AND payload_expires<=clock_timestamp()
+                    {legacy} AND payload_expires<=clock_timestamp()
                     AND NOT EXISTS(SELECT 1 FROM {Processing} AS p WHERE (p.handoff_id=o.record_id OR p.reply_id=o.record_id) AND p.state<>1)
                     AND NOT EXISTS(SELECT 1 FROM {Rejections} AS r WHERE r.handoff_id=o.record_id OR r.reply_id=o.record_id)
                 ORDER BY payload_expires,record_id FOR UPDATE OF o SKIP LOCKED LIMIT @maximum
@@ -304,10 +351,18 @@ public sealed partial class PostgreSqlMessagingStore
         MessageText.Range(request.MaximumRecords, 1, 256, nameof(request.MaximumRecords));
         return RunAsync(context, async (connection, transaction, token) =>
         {
+            string eligibleFinite = SupportsDeliveryExpiry
+                ? """
+                    AND (expiry_policy_id IS NULL OR (expiry_recorded_at IS NULL AND expiry_deadline>observation.at
+                        AND NOT expiry_confirmation_observed AND (@expiry_store::text IS NULL OR expiry_store_alias=@expiry_store)))
+                    """
+                : string.Empty;
             await using DbCommand command = Command(connection, transaction, $"""
-                WITH observation AS (SELECT clock_timestamp() AS at), bounded_records AS
+                WITH observation AS MATERIALIZED (SELECT clock_timestamp() AS at), bounded_records AS
                 (
-                    SELECT created_at,eligible_at FROM {Outbox} WHERE application=@application AND environment=@environment AND state<>2 AND NOT reply_expired
+                    SELECT created_at,eligible_at FROM {Outbox} CROSS JOIN observation
+                    WHERE application=@application AND environment=@environment AND state<>2 AND NOT reply_expired
+                    {eligibleFinite}
                     ORDER BY created_at,record_id LIMIT @witness
                 ) SELECT observation.at,count(bounded_records.created_at)::integer,
                     CASE WHEN count(bounded_records.created_at)=0 THEN 0::double precision
@@ -317,12 +372,27 @@ public sealed partial class PostgreSqlMessagingStore
                 """);
             AddOwner(command, request.Application, request.Environment);
             Parameter(command, "witness", DbType.Int32, request.MaximumRecords + 1);
-            await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-            await reader.ReadAsync(token).ConfigureAwait(false);
-            int count = reader.GetInt32(1);
-            bool complete = count <= request.MaximumRecords;
-            return new MessageStoreObservation(Time(reader, 0), complete ? count : null,
-                reader.IsDBNull(2) ? null : reader.GetDouble(2), complete);
+            if (SupportsDeliveryExpiry)
+            {
+                AddExpiryStore(command, request.StoreAlias);
+            }
+
+            MessageStoreObservation backlog;
+            await using (DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
+            {
+                await reader.ReadAsync(token).ConfigureAwait(false);
+                int count = reader.GetInt32(1);
+                bool complete = count <= request.MaximumRecords;
+                backlog = new(Time(reader, 0), complete ? count : null,
+                    reader.IsDBNull(2) ? null : reader.GetDouble(2), complete);
+            }
+
+            return SupportsDeliveryExpiry
+                ? backlog with
+                {
+                    DeliveryExpiry = await ObserveExpiryAsync(connection, transaction, request, token).ConfigureAwait(false)
+                }
+                : backlog;
         }, cancellationToken);
     }
 

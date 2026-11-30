@@ -95,7 +95,8 @@ public interface IRequestHandler<TRequest, TResponse>
 /// <summary>One configured logical route and stable payload contract.</summary>
 public abstract class MessageRouteDefinition
 {
-    private protected MessageRouteDefinition(string alias, MessageKind kind, MessageContract contract, bool allowNoSubscribers)
+    private protected MessageRouteDefinition(string alias, MessageKind kind, MessageContract contract, bool allowNoSubscribers,
+        bool allowsFiniteDeliveryExpiry)
     {
         Alias = MessageText.Alias(alias, nameof(alias));
         if (kind is not MessageKind.Event and not MessageKind.Command)
@@ -107,9 +108,16 @@ public abstract class MessageRouteDefinition
             throw new ArgumentException("Only an explicit event route can allow no subscribers.", nameof(allowNoSubscribers));
         }
         ArgumentNullException.ThrowIfNull(contract);
+        if (allowsFiniteDeliveryExpiry && (kind != MessageKind.Event || MessageDeliveryExpiryBinding.IsModuleOwnedContract(contract)))
+        {
+            throw new ArgumentException("Only an ordinary application event can be selected for finite source expiry.",
+                nameof(allowsFiniteDeliveryExpiry));
+        }
+
         Kind = kind;
         Contract = contract;
         AllowNoSubscribers = allowNoSubscribers;
+        AllowsFiniteDeliveryExpiry = allowsFiniteDeliveryExpiry;
     }
 
     /// <summary>Gets the registered finite route alias.</summary>
@@ -132,6 +140,13 @@ public abstract class MessageRouteDefinition
     {
         get;
     }
+
+    /// <summary>Gets explicit ordinary-event eligibility for a separate trusted finite policy binding.</summary>
+    public bool AllowsFiniteDeliveryExpiry
+    {
+        get;
+    }
+
     internal abstract Type ValueType
     {
         get;
@@ -143,7 +158,14 @@ public sealed class MessageRouteDefinition<T> : MessageRouteDefinition
 {
     /// <summary>Registers one stable codec and logical routing policy.</summary>
     public MessageRouteDefinition(string alias, MessageKind kind, IMessageCodec<T> codec, bool allowNoSubscribers = false)
-        : base(alias, kind, codec?.Contract ?? throw new ArgumentNullException(nameof(codec)), allowNoSubscribers)
+        : this(alias, kind, codec, allowNoSubscribers, allowsFiniteDeliveryExpiry: false)
+    {
+    }
+
+    /// <summary>Registers a route with explicit ordinary-event eligibility for a trusted expiry binding.</summary>
+    public MessageRouteDefinition(string alias, MessageKind kind, IMessageCodec<T> codec, bool allowNoSubscribers,
+        bool allowsFiniteDeliveryExpiry)
+        : base(alias, kind, codec?.Contract ?? throw new ArgumentNullException(nameof(codec)), allowNoSubscribers, allowsFiniteDeliveryExpiry)
     {
         Codec = codec;
     }
@@ -248,7 +270,10 @@ public abstract class MessageRequestDefinition
         get;
     }
     /// <summary>Gets current capabilities required of the actual responder to reply to this local request category.</summary>
-    public IReadOnlyList<string> ResponseCapabilities { get; }
+    public IReadOnlyList<string> ResponseCapabilities
+    {
+        get;
+    }
     internal abstract Type RequestType
     {
         get;
@@ -486,7 +511,10 @@ public sealed class MessageSubscriptionDefinition<T> : MessageSubscriptionDefini
         get;
     }
     /// <summary>Gets optional explicit current original-producer policy; registration never invokes it.</summary>
-    public MessageRetryValidator<T>? RetryValidator { get; }
+    public MessageRetryValidator<T>? RetryValidator
+    {
+        get;
+    }
     internal override Type ValueType => typeof(T);
     internal override TResult Accept<TResult>(IMessageSubscriptionVisitor<TResult> visitor) => visitor.Visit(this);
 }
@@ -527,7 +555,10 @@ public sealed class MessageRequestSubscriptionDefinition<TRequest, TResponse> : 
         get;
     }
     /// <summary>Gets optional current original-producer policy, checked before execution and replay disclosure.</summary>
-    public MessageRetryValidator<TRequest>? RetryValidator { get; }
+    public MessageRetryValidator<TRequest>? RetryValidator
+    {
+        get;
+    }
     internal override Type ValueType => typeof(TRequest);
     internal override MessageRequestDefinition? RequestMetadata => Request;
     internal override TResult Accept<TResult>(IMessageSubscriptionVisitor<TResult> visitor) => visitor.Visit(this);
