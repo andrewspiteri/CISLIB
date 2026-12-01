@@ -143,8 +143,10 @@ public sealed partial class ManagementPortalHostTests
         HttpClient actor, HttpClient workload, string registrationId, ManagementRegistrationRequest registrationRequest,
         string configurationId, string schemaVersion, string hostApplicationName, Func<string?, long, TSettings, TProof> proof,
         CancellationToken token, Action<TSettings>? validator = null, Action? refreshCredentials = null,
-        Func<bool>? canAdopt = null) where TSettings : ConfigurationObject
+        Func<bool>? canAdopt = null, string? applicationId = null,
+        Func<CancellationToken, Task>? afterApplied = null) where TSettings : ConfigurationObject
     {
+        string ownerApplicationId = applicationId ?? fixture.ApplicationA;
         ConfigurationCatalog catalog = ConfigurationCatalog.Create([typeof(TSettings)], new ConfigurationOptions(hostApplicationName)
         {
             Validators = validator is null ? new Dictionary<Type, Action<IConfigurationObject>>()
@@ -166,7 +168,7 @@ public sealed partial class ManagementPortalHostTests
                 {
                     refreshCredentials?.Invoke();
                 }
-                using HttpResponseMessage mapResponse = await actor.GetAsync("applications/" + fixture.ApplicationA + "/configuration/"
+                using HttpResponseMessage mapResponse = await actor.GetAsync("applications/" + ownerApplicationId + "/configuration/"
                     + configurationId + "/assignments?schemaVersion=" + schemaVersion, token);
                 Assert.AreEqual(HttpStatusCode.OK, mapResponse.StatusCode, await mapResponse.Content.ReadAsStringAsync(token));
                 ManagementConfigurationAssignmentMap map = await ManagementConfigurationCatalogTests.Decode<ManagementConfigurationAssignmentMap>(mapResponse);
@@ -188,7 +190,7 @@ public sealed partial class ManagementPortalHostTests
                 using HttpResponseMessage response = await workload.GetAsync("registrations/" + registrationId + "/configuration/" + configurationId + "?schemaVersion=" + schemaVersion, token);
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync(token));
                 ManagementConfigurationSnapshotRead decoded = ManagementConfigurationWire.DecodeSnapshot(await response.Content.ReadAsByteArrayAsync(token),
-                    new(control.AuthorityId, fixture.ApplicationA, "Development", registrationId, configurationId, schemaVersion, hostApplicationName));
+                    new(control.AuthorityId, ownerApplicationId, "Development", registrationId, configurationId, schemaVersion, hostApplicationName));
                 Assert.IsNotNull(decoded.Snapshot, decoded.FailureCode);
                 ManagementConfigurationSnapshot snapshot = decoded.Snapshot;
                 if (canAdopt?.Invoke() == false)
@@ -208,6 +210,10 @@ public sealed partial class ManagementPortalHostTests
                     (++sequence).ToString(CultureInfo.InvariantCulture), last is null || changed ? "Applied" : "AppliedUnchanged", token, configurationId, schemaVersion);
                 last = snapshot.Desired.Generation;
                 reportedAt = DateTimeOffset.UtcNow;
+                if (afterApplied is not null)
+                {
+                    await afterApplied(token);
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

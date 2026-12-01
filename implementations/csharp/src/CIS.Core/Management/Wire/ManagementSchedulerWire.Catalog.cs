@@ -4,6 +4,16 @@ namespace CIS.Management.Wire;
 
 public static partial class ManagementSchedulerWire
 {
+    private static void TriggerProviderChoice(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
+    {
+        Shape(value, closed, ["applicationId", "definition"]);
+        Id(value, "applicationId");
+
+        JsonElement definition = Field(value, "definition");
+        Capability(definition, closed, limits);
+        Require(Text(Field(definition, "key"), "kind") == "triggerProvider");
+    }
+
     private static void CapabilityKey(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
     {
         Shape(value, closed, ["ownerApplication", "kind", "executionScope", "definitionId", "definitionVersion"]);

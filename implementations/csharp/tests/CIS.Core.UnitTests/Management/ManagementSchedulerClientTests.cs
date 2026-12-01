@@ -27,6 +27,135 @@ public sealed class ManagementSchedulerClientTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
+    public async Task ConsumerDiscoveryUsesBoundedNativeReadsAndRetainsTheActualPublisher(bool providers)
+    {
+        string sample = providers ? "scheduler-provider-choice-page-retains-cross-application-identity"
+            : "scheduler-available-trigger-page-retains-source-application";
+        byte[] body = CaseBytes(sample);
+        int calls = 0;
+        await using RestHttpLocalServer server = await RestHttpLocalServer.StartAsync(async context =>
+        {
+            calls++;
+            Assert.AreEqual("GET", context.Request.Method);
+            Assert.AreEqual("/tenant/control/management/v1/applications/" + AppId + "/scheduler/"
+                + (providers ? "available-trigger-providers" : "available-triggers"), context.Request.Path.Value);
+            Assert.AreEqual("2", context.Request.Query["pageSize"].Single());
+            Assert.AreEqual("publisher-page-2", context.Request.Query["cursor"].Single());
+            Assert.IsFalse(context.Request.Headers.ContainsKey("Idempotency-Key"));
+            Assert.IsFalse(context.Request.Headers.ContainsKey("If-Match"));
+            context.Response.ContentType = "application/json";
+            await context.Response.Body.WriteAsync(body, context.RequestAborted);
+        });
+        ManagementSchedulerClientOptions options = OptionsFor();
+        RestClientOptions native = NativeFor(options);
+        native.AllowedOrigins.Add(new Uri(server.Address).GetLeftPart(UriPartial.Authority));
+        native.Handlers.Add(new LocalTransport(server.Address));
+        await using var rest = new HttpRestClient(native);
+        IManagementSchedulerDiscoveryClient client = new ManagementSchedulerClient(rest, options);
+        var page = new ManagementPageRequest(2, "publisher-page-2");
+        if (providers)
+        {
+            var result = await client.ListAvailableTriggerProvidersAsync(AppId, page);
+            Assert.IsTrue(result.Exchange.Success, result.Exchange.ErrorMessage);
+            Assert.AreEqual("99999999-9999-9999-9999-999999999999", result.Exchange.Value!.Items.Single().ApplicationId);
+        }
+        else
+        {
+            var result = await client.ListAvailableTriggersAsync(AppId, page);
+            Assert.IsTrue(result.Exchange.Success, result.Exchange.ErrorMessage);
+            Assert.AreEqual("99999999-9999-9999-9999-999999999999", result.Exchange.Value!.Items.Single().ApplicationId);
+        }
+        Assert.AreEqual(1, calls);
+    }
+
+    [TestMethod]
+    [DataRow("scheduler-provider-choice-rejects-non-uuid-publisher")]
+    [DataRow("scheduler-provider-choice-rejects-non-provider-kind")]
+    [DataRow("scheduler-provider-choice-rejects-incomplete-event-contract")]
+    public async Task AvailableProviderReadsRejectInvalidActualPublisherOrDefinitionInsideTheNativeResponse(string sample)
+    {
+        byte[] row = CaseBytes(sample);
+        byte[] body = Encoding.UTF8.GetBytes("{\"items\":[" + Encoding.UTF8.GetString(row) + "]}");
+        ManagementSchedulerClientOptions options = OptionsFor();
+        await using var rest = new HttpRestClient(NativeFor(options, new Handler((_, _) =>
+            ValueTask.FromResult<IRestResponse>(new Response(200, new MemoryStream(body))))));
+        var result = await new ManagementSchedulerClient(rest, options).ListAvailableTriggerProvidersAsync(AppId);
+        Assert.AreEqual(RestFailureKind.InvalidResponse, result.Exchange.Context.FailureKind);
+        Assert.IsNull(result.Exchange.Value);
+    }
+
+    [TestMethod]
+    public async Task AvailableTriggerReadsRejectKnownNonProviderKeysWhileKeepingFutureMetadataInert()
+    {
+        JsonObject page = JsonNode.Parse(CaseBytes("scheduler-available-trigger-page-retains-source-application"))!.AsObject();
+        page["items"]![0]!["definition"]!["provider"]!["kind"] = "job";
+        byte[] body = Encoding.UTF8.GetBytes(page.ToJsonString());
+        Assert.IsNotNull(ManagementSchedulerWire.DecodeResponse<ManagementPage<ManagementSchedulerTrigger>>(body),
+            "The existing observation codec continues to retain bounded response metadata without interpreting it as authority.");
+        ManagementSchedulerClientOptions options = OptionsFor();
+        await using var rest = new HttpRestClient(NativeFor(options, new Handler((_, _) =>
+            ValueTask.FromResult<IRestResponse>(new Response(200, new MemoryStream(body))))));
+        var client = new ManagementSchedulerClient(rest, options);
+        var result = await client.ListAvailableTriggersAsync(AppId);
+        Assert.AreEqual(RestFailureKind.InvalidResponse, result.Exchange.Context.FailureKind);
+        Assert.IsNull(result.Exchange.Value);
+
+        page["items"]![0]!["definition"]!["provider"]!["kind"] = "futureProvider";
+        body = Encoding.UTF8.GetBytes(page.ToJsonString());
+        var future = await client.ListAvailableTriggersAsync(AppId);
+        Assert.IsTrue(future.Exchange.Success, future.Exchange.ErrorMessage);
+        Assert.AreEqual("futureProvider", future.Exchange.Value!.Items.Single().Definition.Provider.Kind);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task DiscoveryDeadlineJoinsTheActualNativeResponseOwnerBeforeReturning(bool providers)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var cleaning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte[] body = CaseBytes(providers ? "scheduler-provider-choice-page-retains-cross-application-identity"
+            : "scheduler-available-trigger-page-retains-source-application");
+        var stream = new HeldCleanup(body, cleaning, release);
+        ManagementSchedulerClientOptions options = OptionsFor();
+        options.Timeout = TimeSpan.FromSeconds(1);
+        await using var rest = new HttpRestClient(NativeFor(options, new Handler((_, _) =>
+            ValueTask.FromResult<IRestResponse>(new Response(200, stream)))), clock: clock);
+        IManagementSchedulerDiscoveryClient client = new ManagementSchedulerClient(rest, options, clock: clock);
+        Task<RestFailureKind> call = FailureAsync();
+        try
+        {
+            await cleaning.Task.WaitAsync(Deadline);
+            clock.Advance(TimeSpan.FromSeconds(2));
+            Assert.IsFalse(call.IsCompleted, "A discovery timeout must join actual response disposal.");
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        Assert.AreEqual(RestFailureKind.Timeout, await call.WaitAsync(Deadline));
+
+        async Task<RestFailureKind> FailureAsync()
+        {
+            if (providers)
+            {
+                var result = await client.ListAvailableTriggerProvidersAsync(AppId);
+                Assert.IsNull(result.Exchange.Value);
+                Assert.IsNull(result.OperationKey);
+                return result.Exchange.Context.FailureKind;
+            }
+
+            var triggers = await client.ListAvailableTriggersAsync(AppId);
+            Assert.IsNull(triggers.Exchange.Value);
+            Assert.IsNull(triggers.OperationKey);
+            return triggers.Exchange.Context.FailureKind;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     public async Task OptionalWorkerObservationUsesActualNativeTransportWithoutAdministrativeKeysOrNewAttemptIdentity(bool waiting)
     {
         int calls = 0;
@@ -430,6 +559,8 @@ public sealed class ManagementSchedulerClientTests
         await using ServiceProvider root = services.BuildServiceProvider();
         object client = root.GetRequiredService<IManagementSchedulerClient>();
         Assert.AreSame(client, root.GetRequiredService<IManagementSchedulerWorkerClient>());
+        Assert.AreSame(client, root.GetRequiredService<IManagementSchedulerDiscoveryClient>());
+        Assert.AreSame(client, root.GetRequiredKeyedService<IManagementSchedulerDiscoveryClient>(options.RestClientName));
         Assert.AreSame(client, root.GetRequiredService<IManagementSchedulerReconciliationClient>());
         Assert.AreSame(client, root.GetRequiredService<IManagementTriggerEventPort>());
         Assert.AreSame(client, root.GetRequiredService<IManagementApplicationCatalogClient>());

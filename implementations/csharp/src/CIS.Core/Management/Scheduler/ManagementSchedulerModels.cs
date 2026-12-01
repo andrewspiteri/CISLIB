@@ -6,6 +6,9 @@ namespace CIS.Management;
 /// <summary>One exact configured source, whose owner can differ from a task's application.</summary>
 public sealed record ManagementSchedulerTriggerReference(string ApplicationId, string TriggerId);
 
+/// <summary>A trusted provider available to a consumer, retaining the actual publishing application's identity.</summary>
+public sealed record ManagementSchedulerTriggerProviderChoice(string ApplicationId, ManagementCapabilityDefinition Definition);
+
 /// <summary>Exact published configuration selection; the server resolves the real binding and owner.</summary>
 public sealed record ManagementSchedulerSettingsSelection(string ApplicationId, string ConfigurationId,
     string SchemaVersion, string ReleaseId, string AssignmentGeneration);

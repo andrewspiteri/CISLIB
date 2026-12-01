@@ -16,7 +16,7 @@ internal sealed partial class PostgreSqlManagementBackend
         "getSchedulerRunOperation", "getSchedulerRuns", "getSchedulerRun", "getSchedulerAttempts", "getSchedulerEvent",
         "getSchedulerEventRuns", "getSchedulerReadyRuns", "getSchedulerRunCapsule", "admitSchedulerAttempt",
         "reportSchedulerAttempt", "reconcileSchedulerRun", "previewSchedulerCalendar", "getSchedulerResponsibilities", "reportSchedulerWaiting",
-        "getApplicationCapabilityParticipation"
+        "getApplicationCapabilityParticipation", "listAvailableSchedulerTriggers", "listAvailableSchedulerTriggerProviders"
     });
 
     private async Task<ManagementStoreResult<IReadOnlyList<T>>> ReadSchedulerObjects<T>(string applicationId,

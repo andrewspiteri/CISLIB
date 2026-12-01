@@ -23,7 +23,7 @@ export function validateSchedulerRequestTransport(method: string | undefined, re
   let path: string;
   try { url = new URL(requestTarget, "http://portal.invalid"); path = decodeURIComponent(url.pathname); }
   catch { return; }
-  if (/^\/api\/portal\/applications\/[^/]+\/scheduler\/(?:definitions|definition|tasks|triggers|runs|events)(?:\/[^/]*)*\/?$/u.test(path)
+  if (/^\/api\/portal\/applications\/[^/]+\/scheduler\/(?:definitions|definition|available-triggers|available-trigger-providers|tasks|triggers|runs|events)(?:\/[^/]*)*\/?$/u.test(path)
     || /^\/applications\/[^/]+\/jobs\/details\/?$/u.test(path)) {
     decodeURIComponent(url.search);
   }

@@ -21,9 +21,11 @@ public sealed partial class ManagementPortalHostTests
     private sealed record ConfigurationRolloutSeed(string BaselineReleaseId, string CandidateReleaseId, string FinanceReleaseId,
         string AssignmentKey, string Generation, string MapETag, long ReleaseCount, long PublicationCount);
 
-    private static async Task<string[]> SeedPortalAdoptionObservationsAsync(ManagementHostFixture fixture, HttpClient actor,
-        ManagementConfigurationAssignmentMap map)
+    private static async Task<string[]> SeedPortalAdoptionObservationsAsync(ManagementHostFixture fixture, HttpClient actor)
     {
+        // Composed Scheduler seeds can assign this binding after the original baseline read.
+        ManagementConfigurationAssignmentMap map = await ManagementConfigurationDistributionTests.Map(actor, fixture.ApplicationA);
+
         string historicalRelease = (await ManagementConfigurationDistributionTests.CreateRelease(actor, fixture.ApplicationA, map.ETag, Guid.NewGuid().ToString("D"),
             new(1, new("absent"), new("absent"), "Historical reported defaults release"))).Result!.ReleaseId!;
         HttpClient workload = fixture.Client("workload-a");

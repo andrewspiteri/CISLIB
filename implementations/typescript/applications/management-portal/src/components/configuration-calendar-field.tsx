@@ -13,8 +13,10 @@ import { currentSchedulerPreview, schedulerCalendarPreviewBody } from "../schedu
 import { useProtectedPortal } from "./protected-context";
 import { ConfigurationDurationField } from "./configuration-duration-field";
 import { useProtectedRegistration } from "./protected-registration";
+import { SearchableCombobox } from "./searchable-combobox";
 
 const weekdayLabels = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]] as const;
+const calendarTimeZones = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])].map(zone => ({ key: zone, label: zone }));
 
 /** The fixed delivered calendar component edits only declared source members and previews through the existing native evaluator. */
 export function ConfigurationCalendarField({ applicationId, rootShape, field, description, raw, disabled, change, pendingChanged, onCalendarCandidateChanged }: {
@@ -132,8 +134,12 @@ export function ConfigurationCalendarField({ applicationId, rootShape, field, de
       {!selectedSupported || selected !== "daily" && selected !== "weekly" ? null : <>
         <CalendarLocalTime value={typeof value?.localTime === "string" ? value.localTime : ""} disabled={readOnly("localTime")} label={label("localTime", "Local execution time")}
           apply={token => set("localTime", token)} pendingChanged={pending => markPending(configurationPointer([...field.path, "localTime"]), pending)} />{fieldNote("localTime")}
-        <label>{label("timeZoneId", "Time zone")}<input value={typeof value?.timeZoneId === "string" ? value.timeZoneId : ""} placeholder="Europe/Malta" maxLength={256}
-          disabled={readOnly("timeZoneId")} onChange={event => set("timeZoneId", JSON.stringify(event.target.value))} /></label>{fieldNote("timeZoneId")}
+        <SearchableCombobox label={label("timeZoneId", "Time zone")} options={calendarTimeZones}
+          selectedKey={typeof value?.timeZoneId === "string" ? value.timeZoneId : undefined}
+          pinnedOption={typeof value?.timeZoneId === "string" && value.timeZoneId !== "" ? { key: value.timeZoneId, label: value.timeZoneId } : undefined}
+          scopeKey={JSON.stringify([applicationId, session.context === undefined ? null : portalContextKey(session.context), field.path])}
+          disabled={readOnly("timeZoneId")} denied={session.blocked}
+          onSelectionChange={zone => { set("timeZoneId", JSON.stringify(zone ?? "")); }} />{fieldNote("timeZoneId")}
         <p className="muted">Choose an explicit IANA time zone. The native calendar evaluator validates its availability and daylight-saving rules.</p>
         {selected !== "weekly" ? null : <fieldset><legend>{label("weekdays", "Weekdays")}</legend><div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>{weekdayLabels.map(([day, name]) => <label key={day}>
           <input type="checkbox" style={{ width: "auto", minHeight: 0, marginRight: 8 }} disabled={readOnly("weekdays")} checked={Array.isArray(value?.weekdays) && value.weekdays.includes(day)} onChange={event => {

@@ -65,7 +65,7 @@ export async function verifySchedulerTaskRefreshKeepsDrafts({ page, origin, appl
 }
 
 async function localDraftFingerprint(page) {
-  const values = await page.locator('[aria-label="Scheduled Task settings"] input, [aria-label="Scheduled Task settings"] select, [aria-label="Scheduled Task settings"] textarea, .configuration-version-editor input, .configuration-version-editor textarea').evaluateAll(controls =>
+  const values = await page.locator('[aria-label="Scheduled Task settings"] input, [aria-label="Scheduled Task settings"] select, [aria-label="Scheduled Task settings"] textarea, [data-scheduler-job-inputs] input, [data-scheduler-job-inputs] select, [data-scheduler-job-inputs] textarea, .configuration-version-editor input, .configuration-version-editor textarea').evaluateAll(controls =>
     controls.map(control => ({ id: control.id, type: control.type, value: control.value, checked: control instanceof HTMLInputElement ? control.checked : undefined })));
   return createHash("sha256").update(JSON.stringify(values), "utf8").digest("hex");
 }

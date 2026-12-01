@@ -5293,6 +5293,54 @@
       "x-cis-codec-max-body-bytes": 16384,
       "x-cis-staged-only-in-original-protected-business-operations-context": true,
       "x-cis-delivery-authenticated-independently-of-retained-executor": true
+    },
+    "SchedulerTriggerProviderChoice": {
+      "type": "object",
+      "properties": {
+        "applicationId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "definition": {
+          "$ref": "#/$defs/CapabilityDefinition",
+          "properties": {
+            "key": {
+              "properties": {
+                "kind": {
+                  "const": "triggerProvider"
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "applicationId",
+        "definition"
+      ],
+      "additionalProperties": true,
+      "description": "A trusted trigger provider retaining its actual publishing application UUID, independent of the consumer application."
+    },
+    "SchedulerTriggerProviderChoicePage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 500,
+          "items": {
+            "$ref": "#/$defs/SchedulerTriggerProviderChoice"
+          }
+        },
+        "nextCursor": {
+          "$ref": "#/$defs/SchedulerCursor"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": true,
+      "x-cis-complete-body-max-bytes": 1048576,
+      "x-cis-default-page-size": 100
     }
   },
   "description": "Additive scheduler profile. Commands are closed; responses tolerate compatible additions. x-cis and x-known-values annotations retain native semantic obligations, not additional JSON Schema assertions.",

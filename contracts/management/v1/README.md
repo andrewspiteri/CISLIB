@@ -211,7 +211,8 @@ credentials, stack trace, raw SQL or connection text.
 ## Transport and extension
 
 The additive v1.4 [Scheduler/catalogue contract](scheduler-contract.md) defines
-34 fixed optional operations, its [bounded schema](scheduler.schema.json) and
+fixed optional operations, including consumer-scoped cross-application source and
+provider discovery, its [bounded schema](scheduler.schema.json) and
 independent [literal vectors](../../../conformance/management/v1/scheduler-cases.json).
 Logical application capabilities and reported participation are separate from
 the unchanged HTTP API `Capabilities` protocol. Scheduler selection is passive;

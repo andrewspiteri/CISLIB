@@ -47,6 +47,8 @@ export interface ConfigurationActions { readonly resourceId: string; readonly ac
 export interface ConfigurationCohortChoice { readonly cohortId: string; readonly displayName: string; }
 
 export interface SchedulerTriggerReference { readonly applicationId: string; readonly triggerId: string; }
+/** Trusted provider discovery retains the publishing application, which can differ from the consumer. */
+export interface SchedulerTriggerProviderChoice { readonly applicationId: string; readonly definition: CapabilityDefinition; }
 export interface SchedulerSettingsSelection {
   readonly applicationId: string; readonly configurationId: string; readonly schemaVersion: string;
   readonly releaseId: string; readonly assignmentGeneration: string;

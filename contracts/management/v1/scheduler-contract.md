@@ -64,6 +64,26 @@ only to a job. Unknown bounded kinds/editors/operations can remain standalone
 response metadata with unsupported interpretation; trusted catalog admission
 requires a supported description.
 
+The optional consumer-scoped discovery reads are
+`GET /applications/{consumerAppId}/scheduler/available-triggers` and
+`GET /applications/{consumerAppId}/scheduler/available-trigger-providers`.
+They use the existing finite `pageSize`/opaque `cursor` profile and return
+`SchedulerTriggerPage` and `SchedulerTriggerProviderChoicePage`, respectively.
+A provider choice contains `applicationId` and `definition`: the actual publisher's
+UUID and complete trusted `CapabilityDefinition` with kind `triggerProvider`.
+A configured source retains its actual source application UUID and Trigger UUID.
+The consumer route never replaces those row identities. Owner-scoped Trigger and
+catalog reads retain their existing meaning.
+
+Native discovery authorizes the consumer and each actual same-environment
+publisher before paging. Cursors remain bound to that caller, consumer and query;
+hidden publishers contribute no rows, counts or continuation positions. Seeing a
+provider or source grants no Configuration access, source creation, event
+submission, Task publication, activation or execution. Those exact operations
+recheck their existing native authority, immutable selections and source/consumer
+associations independently. Cross-application subscriptions keep the original
+source Event identity and target Task/Job ownership through admission and history.
+
 Execution support may additionally declare `originalResultContract` alongside
 `operationName`. It is the actual typed Operations result-codec contract, not
 the Job result-summary or execution contract. C# can capture the actual registered

@@ -70,6 +70,8 @@ class SchedulerValidator {
       case "SchedulerExecutionIdentity": this.identity(value); return;
       case "SchedulerActor": this.actor(value); return;
       case "SchedulerTrigger": this.trigger(value); return;
+      case "SchedulerTriggerProviderChoice": this.triggerProviderChoice(value); return;
+      case "SchedulerTriggerProviderChoicePage": this.page(value, row => this.triggerProviderChoice(row)); return;
       case "SchedulerTask": this.task(value); return;
       case "SchedulerTaskSnapshot": this.taskSnapshot(value); return;
       case "SchedulerTriggerCommand": this.triggerCommand(value); return;
@@ -302,6 +304,11 @@ class SchedulerValidator {
     optional(row, "draining", bool); optional(row, "build", item => this.build(item));
     optional(row, "presence", token); optional(row, "definitionState", token); optional(row, "observationState", token);
     optional(row, "reportedDefinitionDigest", digest => need(typeof digest === "string" && /^[0-9a-f]{64}$/u.test(digest)));
+  }
+  private triggerProviderChoice(value: unknown): void {
+    const row = this.shape(value, ["applicationId", "definition"]);
+    id(row.applicationId); this.definition(row.definition);
+    need(((row.definition as Row).key as Row).kind === "triggerProvider");
   }
   private triggerReference(value: unknown): void {
     const row = this.shape(value, ["applicationId", "triggerId"]); id(row.applicationId); id(row.triggerId);

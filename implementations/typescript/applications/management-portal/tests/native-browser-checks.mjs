@@ -581,7 +581,7 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
       try { await screenshot(activePage, "failure-" + stage); failureScreenshotSaved = true; }
       catch { /* The original assertion and all native cleanup remain required. */ }
     }
-    const sourceLine = error instanceof Error ? /(native-scheduler-calendar-checks|native-scheduler-refresh-checks|native-scheduler-editor-checks|native-scheduler-history-checks|native-rule-engine-inspection-checks|native-rule-engine-checks|native-browser-checks|native-config-save-consumer|native-config-deploy-consumer|native-configuration-menu-checks|native-deploy-session-checks|native-session-tabs-checks|native-configuration-refresh-checks|native-instance-status-boundaries-checks|native-configuration-boundaries-checks|native-instance-status-checks|native-configuration-versions-checks|native-configuration-checks|native-r08-checks|native-rollout-checks)\.mjs:(\d+):(\d+)/u.exec(error.stack ?? "") : null;
+    const sourceLine = error instanceof Error ? /(native-scheduler-searchable-checks|native-scheduler-calendar-checks|native-scheduler-refresh-checks|native-scheduler-editor-checks|native-scheduler-history-checks|native-rule-engine-inspection-checks|native-rule-engine-checks|native-browser-checks|native-config-save-consumer|native-config-deploy-consumer|native-configuration-menu-checks|native-deploy-session-checks|native-session-tabs-checks|native-configuration-refresh-checks|native-instance-status-boundaries-checks|native-configuration-boundaries-checks|native-instance-status-checks|native-configuration-versions-checks|native-configuration-checks|native-r08-checks|native-rollout-checks)\.mjs:(\d+):(\d+)/u.exec(error.stack ?? "") : null;
     // Source coordinates and fixed stages identify the failed assertion without persisting DOM, URLs or credentials.
     await writeFile(join(evidence, "browser-failure.json"), JSON.stringify({ stage, ruleEngineStage: error?.ruleEngineStage, completedCases: cases,
       reactInvariantCodes: [...new Set(errors.flatMap(value => [...value.matchAll(/Minified React error #(\d{1,4})/gu)].map(match => Number(match[1]))))].slice(0, 8),
@@ -608,6 +608,20 @@ export async function verifyBrowser({ origin, directory, applicationA, applicati
         status: Number.isInteger(error.schedulerHistoryRead.status) ? error.schedulerHistoryRead.status : null,
         state: ["ready", "unauthenticated", "denied", "not-found", "invalid", "unavailable"].includes(error.schedulerHistoryRead.state)
           ? error.schedulerHistoryRead.state : "unreadable"
+      } }),
+      ...(error?.schedulerRead === undefined ? {} : { schedulerRead: {
+        stage: ["foreignSource", "foreignMap"].includes(error.schedulerRead.stage) ? error.schedulerRead.stage : "unknown",
+        status: Number.isInteger(error.schedulerRead.status) ? error.schedulerRead.status : null
+      } }),
+      ...(error?.schedulerPreview === undefined ? {} : { schedulerPreview: {
+        activationState: ["eligible", "pending", "candidatePending"].includes(error.schedulerPreview.activationState) ? error.schedulerPreview.activationState : "unknown",
+        hasCandidateTrigger: error.schedulerPreview.hasCandidateTrigger === true,
+        hasCandidateJob: error.schedulerPreview.hasCandidateJob === true,
+        issues: (Array.isArray(error.schedulerPreview.issues) ? error.schedulerPreview.issues.slice(0, 8) : []).map(issue => ({
+          path: typeof issue?.path === "string" && issue.path.length <= 128
+            && /^\/(?:[A-Za-z][A-Za-z0-9]{0,31}|[0-9]{1,2})(?:\/(?:[A-Za-z][A-Za-z0-9]{0,31}|[0-9]{1,2})){0,3}$/u.test(issue.path) ? issue.path : null,
+          code: typeof issue?.code === "string" && /^management\.scheduler\.[A-Za-z0-9._-]{1,112}$/u.test(issue.code) ? issue.code : null
+        }))
       } }),
       ...(error?.schedulerSelection === undefined ? {} : { schedulerSelection: {
         ...Object.fromEntries(["triggers", "jobs"].map(name => [name, {

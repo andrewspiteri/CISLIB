@@ -876,13 +876,16 @@ async function runManualSession(origin, processExitObserved, idp) {
 }
 
 async function observeManualContinuity(origin, idp, signal) {
+  // The hidden observer is intentionally readonly and granted Country Services
+  // only; Operator A's wider Scheduler/catalog visibility is a separate scope.
+  const expected = [input.applicationA];
   let stage = "initial-read";
   let httpStatus;
   const entered = Date.now();
   try {
     const context = await newContext(origin);
     await login(context, idp, origin, input.continuityOperator);
-    const initial = await assertApplications(context, expectedApplicationsA);
+    const initial = await assertApplications(context, expected);
     await publishManualStatus("ready", { continuity: { state: "pending", elapsedMs: Date.now() - entered } });
     stage = "elapsed-read";
     if (!await waitForManualContinuityProbe(signal) || signal.aborted) {
@@ -894,6 +897,7 @@ async function observeManualContinuity(origin, idp, signal) {
     assert.equal(httpStatus, 200);
     const body = await response.json();
     assert.equal(body.state, "ready");
+    assert.deepEqual(body.value.items.map(item => item.applicationId).sort(), expected);
     const current = responseContext(body);
     assert.equal(portalContextKey(current), portalContextKey(initial));
     assert.ok(current.expiresAtMs > Date.now());

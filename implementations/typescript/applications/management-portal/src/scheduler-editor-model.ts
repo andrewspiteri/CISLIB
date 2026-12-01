@@ -1,10 +1,11 @@
 import type { CapabilityKey, SchedulerInputMapping, SchedulerSettingsSelection, SchedulerTask, SchedulerTaskDraft,
   SchedulerTrigger, SchedulerTriggerReference } from "@cislib/management-client";
-import { schedulerDraft, schedulerKey, schedulerSettings } from "./scheduler-model.ts";
+import { schedulerDraft, schedulerKey, schedulerSettings, schedulerTriggerChoiceSupported } from "./scheduler-model.ts";
 
 export interface SchedulerEditorDraft {
   readonly name: string; readonly enabled: boolean; readonly baselineETag?: string;
   readonly job?: CapabilityKey; readonly trigger?: SchedulerTriggerReference;
+  readonly triggerType?: { readonly applicationId: string; readonly provider: CapabilityKey };
   readonly jobConfiguration?: SchedulerSettingsSelection; readonly triggerConfiguration?: SchedulerSettingsSelection;
   readonly resourceKind: "constant" | "field"; readonly resourceValue: string;
   readonly mappings: readonly SchedulerInputMapping[]; readonly executionProfileId: string;
@@ -38,12 +39,29 @@ export function selectSchedulerJob(value: SchedulerEditorDraft, job: CapabilityK
     mappings: mappings.find(item => item.key === next)?.mappings ?? [], isolatedJobs: jobs, isolatedMappings: mappings };
 }
 export function selectSchedulerTrigger(value: SchedulerEditorDraft, trigger: SchedulerTrigger): SchedulerEditorDraft {
+  if (!schedulerTriggerChoiceSupported(trigger)) { return value; }
   const selected = { applicationId: trigger.applicationId, triggerId: trigger.triggerId };
   const previous = pair(value.job, value.trigger), next = pair(value.job, selected);
   const mappings = [...value.isolatedMappings.filter(item => item.key !== previous), { key: previous, mappings: value.mappings }];
   const { triggerConfiguration: _retired, ...rest } = value;
-  return { ...rest, trigger: selected, ...(trigger.definition.configuration === undefined ? {} : { triggerConfiguration: schedulerSettings(trigger.definition.configuration) }),
+  return { ...rest, trigger: selected, triggerType: { applicationId: trigger.applicationId, provider: trigger.definition.provider }, ...(trigger.definition.configuration === undefined ? {} : { triggerConfiguration: schedulerSettings(trigger.definition.configuration) }),
     mappings: mappings.find(item => item.key === next)?.mappings ?? [], isolatedMappings: mappings };
+}
+/** A type is a local authoring choice, never an executable source reference. */
+export function selectSchedulerTriggerType(value: SchedulerEditorDraft, applicationId: string, provider: CapabilityKey): SchedulerEditorDraft {
+  if (value.triggerType?.applicationId === applicationId && schedulerKey(value.triggerType.provider) === schedulerKey(provider)) { return value; }
+  return { ...clearSchedulerTrigger(value), triggerType: { applicationId, provider } };
+}
+export function clearSchedulerTriggerType(value: SchedulerEditorDraft): SchedulerEditorDraft {
+  const { triggerType: _type, ...rest } = clearSchedulerTrigger(value);
+  return rest;
+}
+export function clearSchedulerJob(value: SchedulerEditorDraft): SchedulerEditorDraft {
+  const previous = pair(value.job, value.trigger);
+  const { job: _job, jobConfiguration: _settings, ...rest } = value;
+  return { ...rest, mappings: [], isolatedJobs: value.job === undefined ? value.isolatedJobs : [...value.isolatedJobs.filter(item => item.key !== schedulerKey(value.job!)),
+    { key: schedulerKey(value.job), ...(value.jobConfiguration === undefined ? {} : { selection: value.jobConfiguration }) }],
+    isolatedMappings: [...value.isolatedMappings.filter(item => item.key !== previous), { key: previous, mappings: value.mappings }] };
 }
 export function clearSchedulerTrigger(value: SchedulerEditorDraft): SchedulerEditorDraft {
   const previous = pair(value.job, value.trigger);

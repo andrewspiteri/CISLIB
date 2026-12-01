@@ -25,7 +25,9 @@ internal static partial class ManagementEndpoints
         new("changeSchedulerTaskState", 1, "POST", "/applications/{applicationId}/scheduler/tasks/{taskId}/state", [SchedulerAuthority.TaskWrite, SchedulerAuthority.OperationsRead]),
         new("previewSchedulerTask", 1, "POST", "/applications/{applicationId}/scheduler/tasks/preview", [SchedulerAuthority.Preview]),
         new("getApplicationCapabilityDefinitions", 1, "GET", "/applications/{applicationId}/capability-definitions", [SchedulerAuthority.DefinitionsRead]),
-        new("getApplicationCapabilityDefinition", 1, "GET", "/applications/{applicationId}/capability-definition", [SchedulerAuthority.DefinitionsRead])
+        new("getApplicationCapabilityDefinition", 1, "GET", "/applications/{applicationId}/capability-definition", [SchedulerAuthority.DefinitionsRead]),
+        new("listAvailableSchedulerTriggers", 1, "GET", "/applications/{consumerAppId}/scheduler/available-triggers", [SchedulerAuthority.DefinitionsRead, SchedulerAuthority.TriggerRead]),
+        new("listAvailableSchedulerTriggerProviders", 1, "GET", "/applications/{consumerAppId}/scheduler/available-trigger-providers", [SchedulerAuthority.DefinitionsRead])
     ];
 
     private static void MapSchedulerAdministration(RouteGroupBuilder group, ManagementServiceOptions options)
@@ -48,6 +50,8 @@ internal static partial class ManagementEndpoints
         group.MapPost("/applications/{applicationId}/scheduler/tasks/preview", PreviewSchedulerTask);
         group.MapGet("/applications/{applicationId}/capability-definitions", SchedulerDefinitions);
         group.MapGet("/applications/{applicationId}/capability-definition", SchedulerDefinition);
+        group.MapGet("/applications/{consumerAppId}/scheduler/available-triggers", AvailableSchedulerTriggers);
+        group.MapGet("/applications/{consumerAppId}/scheduler/available-trigger-providers", AvailableSchedulerTriggerProviders);
     }
 
     private static Task<IResult> SchedulerTriggers(HttpContext context, string applicationId, IManagementSchedulerBackend backend, ManagementCursor cursors)
