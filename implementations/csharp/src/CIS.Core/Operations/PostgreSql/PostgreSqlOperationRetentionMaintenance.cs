@@ -8,10 +8,12 @@ using CIS.Transactions.AdoNet;
 
 namespace CIS.Operations.PostgreSql;
 
-internal sealed class PostgreSqlOperationRetentionMaintenance(IServiceProvider services, OperationDefinition[] definitions,
+internal sealed partial class PostgreSqlOperationRetentionMaintenance(IServiceProvider services, OperationDefinition[] definitions,
     LocalApplicationIdentity application, ICapabilityAuthorizer authorizer, ICallerContextAccessor callers,
     ILocalTransactionFactory transactions, PostgreSqlOperationJournal journal) : IOperationRetentionMaintenance
 {
+    private readonly PostgreSqlOperationJournal journalAdapter = journal;
+
     public async Task<OperationMaintenanceResult> RunAsync(OperationMaintenanceRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -38,6 +40,8 @@ internal sealed class PostgreSqlOperationRetentionMaintenance(IServiceProvider s
             return new(OperationMaintenanceDisposition.Denied);
         }
 
+        ValidateContinuation(request.Continuation, target, definition, scope);
+
         ILocalTransaction? owner = null;
         OperationMaintenanceResult? result = null;
         ExceptionDispatchInfo? primary = null;
@@ -50,10 +54,22 @@ internal sealed class PostgreSqlOperationRetentionMaintenance(IServiceProvider s
             {
                 throw new InvalidOperationException("The maintenance owner must use the registered authoritative database and ReadCommitted isolation.");
             }
-            (int cleared, int deleted) = await BatchAsync(owner.Context, definition.Name, scope.Scope,
-                request.MaximumRows, cancellationToken).ConfigureAwait(false);
+            BatchResult batch;
+            if (journalAdapter.SupportsLifecycleRetention)
+            {
+                batch = await LifecycleBatchAsync(owner.Context, target, definition.Name, scope, request, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                (int cleared, int deleted) = await BatchAsync(owner.Context, definition.Name, scope.Scope,
+                    request.MaximumRows, cancellationToken).ConfigureAwait(false);
+                batch = new(cleared, deleted);
+            }
+
             TransactionCompletion completion = await owner.CommitAsync(cancellationToken).ConfigureAwait(false);
-            result = new(OperationMaintenanceDisposition.Executed, cleared, deleted, completion);
+            result = new(OperationMaintenanceDisposition.Executed, batch.Cleared, batch.Deleted, completion,
+                batch.Traversal, batch.Continuation);
         }
         catch (Exception error)
         {
@@ -84,14 +100,14 @@ internal sealed class PostgreSqlOperationRetentionMaintenance(IServiceProvider s
     private Task<(int Cleared, int Deleted)> BatchAsync(ILocalTransactionContext context, string operation, string scope,
         int maximum, CancellationToken cancellationToken) => context.UseAdoNetAsync(async (connection, transaction, token) =>
     {
-        await journal.CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
-        await using DbCommand command = journal.Command(connection, transaction, $"""
+        await journalAdapter.CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
+        await using DbCommand command = journalAdapter.Command(connection, transaction, $"""
             WITH observation AS MATERIALIZED (SELECT clock_timestamp() AS observed_at),
             selected AS MATERIALIZED
             (
                 SELECT journal.ctid AS tuple_id,
                     journal.protection_expires_at IS NOT NULL AND journal.protection_expires_at <= observation.observed_at AS delete_row
-                FROM {journal.Settings.Journal} AS journal CROSS JOIN observation
+                FROM {journalAdapter.Settings.Journal} AS journal CROSS JOIN observation
                 WHERE application = @application AND environment = @environment AND scope = @scope
                     AND operation_name = @operation AND finalized
                     AND
@@ -106,13 +122,13 @@ internal sealed class PostgreSqlOperationRetentionMaintenance(IServiceProvider s
             ),
             removed AS
             (
-                DELETE FROM {journal.Settings.Journal} AS journal USING selected
+                DELETE FROM {journalAdapter.Settings.Journal} AS journal USING selected
                 WHERE journal.ctid = selected.tuple_id AND selected.delete_row
                 RETURNING 1
             ),
             cleared AS
             (
-                UPDATE {journal.Settings.Journal} AS journal
+                UPDATE {journalAdapter.Settings.Journal} AS journal
                 SET result_payload = NULL, error_code = NULL, error_message = NULL
                 FROM selected WHERE journal.ctid = selected.tuple_id AND NOT selected.delete_row
                 RETURNING 1

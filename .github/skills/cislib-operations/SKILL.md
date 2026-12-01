@@ -11,6 +11,8 @@ Read [root guidance](../../../AGENTS.md), the
 For the journal and explicit installation use the
 [PostgreSQL guide](../../../docs/modules/operations/postgresql.md).
 For privileged retention or uncertain-commit recovery read [retention](../../../docs/modules/operations/retention.md).
+For application-owned lifecycle protection and v2 cutover read
+[lifecycle-aware retention](../../../docs/modules/operations/lifecycle-retention.md).
 For diagnostics read [observability](../../../docs/modules/operations/observability.md).
 For application substitution and actual package proof read
 [testing](../../../docs/modules/operations/testing.md); the
@@ -54,3 +56,14 @@ For transactional outgoing delivery and a fresh authorized request attempt that
 returns an original result, use [Messaging](../cislib-messaging/SKILL.md) and its
 [request recovery guide](../../../docs/modules/messaging/requests.md). Operations
 retains business identity, journal and result ownership.
+
+Lifecycle-aware PostgreSQL v2 also uses ReadCommitted. Bind an existing
+incarnation before coordination, application and outgoing locks. Declare and
+authorize the full protection change set in advance and lock its headers in
+canonical order at the last participation tier. Base deadlines, memberships and
+captured policy facts survive release. A separately owned, bounded anchor batch
+samples database time only after observing a committed closure. For coherent
+v2 replay, lock the operation row and copy the effective retention observation
+in a fresh statement. Cleanup rechecks the then-current bounded evidence after
+obtaining its operation lock. Preserve unknown completion and incompatible
+retention facts through every path.

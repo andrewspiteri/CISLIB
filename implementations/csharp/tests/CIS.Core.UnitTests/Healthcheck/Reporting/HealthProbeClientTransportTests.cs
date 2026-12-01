@@ -174,6 +174,7 @@ public sealed class HealthProbeClientTransportTests
     [DataRow("healthy", 0)]
     [DataRow("unhealthy", 1)]
     [DataRow("not-ready", 1)]
+    [DataRow("closed-readiness-prerequisite", 0)]
     [DataRow("huge-revision", 0)]
     [DataRow("additive", 0)]
     [DataRow("wrong-view", 2)]
@@ -181,7 +182,7 @@ public sealed class HealthProbeClientTransportTests
     [DataRow("schema-version", 2)]
     [DataRow("negative-count", 2)]
     [DataRow("inconsistent-count", 2)]
-    [DataRow("inconsistent-ready", 2)]
+    [DataRow("ready-before-startup", 2)]
     [DataRow("leading-zero-revision", 2)]
     [DataRow("numeric-revision", 2)]
     [DataRow("wrong-type", 2)]
@@ -384,7 +385,12 @@ public sealed class HealthProbeClientTransportTests
             case "schema-version": envelope["schemaVersion"] = 2; break;
             case "negative-count": snapshot["monitorCounts"]!["active"] = -1; break;
             case "inconsistent-count": snapshot["monitorCounts"]!["criticalFailing"] = 2; break;
-            case "inconsistent-ready": snapshot["ready"] = false; break;
+            case "closed-readiness-prerequisite":
+                snapshot["ready"] = false;
+                break;
+            case "ready-before-startup":
+                snapshot["application"]!["startupCompleted"] = false;
+                break;
             case "leading-zero-revision": snapshot["revision"] = "042"; break;
             case "numeric-revision": snapshot["revision"] = 42; break;
             case "wrong-type": snapshot["ready"] = "true"; break;

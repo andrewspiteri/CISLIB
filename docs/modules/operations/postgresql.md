@@ -76,6 +76,52 @@ deterministic `C` collation preserves ordinal case-sensitive equality. Existing
 operation64 and key128 give a2488-byte maximum data tuple. This full identity
 uniqueness does not rely on a hash, instance, version, trace or credential value.
 
+## Opt in to the lifecycle-aware schema
+
+The existing installation API and default journal settings select schema v1.
+For a new lifecycle-aware database, run
+`PostgreSqlOperationSchema.GetLifecycleInstallationSql(schema)` in the
+application's deployment transaction. To upgrade a journal that already uses
+v1, run `GetLifecycleMigrationSql(schema)` with the same deployment credentials.
+Core ships the v1 installer and the v2 migration under
+`contentFiles/any/any/CIS.Operations/PostgreSql` and embeds the same resources.
+
+For an existing deployment, complete the following cutover before enabling
+protection creation.
+
+1. Check retained result readers, fingerprint comparators and size limits.
+   Prepare upgraded binaries capable of v1 with lifecycle creation disabled.
+2. Stop admission and drain every old Execute, lookup and retention owner,
+   including external adapters. A transaction that already passed the old
+   version check must finish before activation.
+3. Run the explicit versioned migration. It backfills immutable incarnations
+   and zero memberships while preserving the original fingerprint, result and
+   exact deadlines. A migrated row keeps legacy provenance. The migration
+   activates the new version after validation.
+4. Start protection-aware journal access with `SchemaVersion` set to
+   `PostgreSqlOperationSchema.LifecycleVersion`. Verify access on v2 before
+   accepting new protections.
+
+The new schema holds an operation incarnation, membership count and available
+base policy data alongside the original journal evidence. Two ordinary logged
+tables store protection headers and immutable memberships. Retained operation
+rows keep their memberships through normal retention maintenance. Whole-row
+operation deletion removes its memberships and preserves terminal headers.
+Keep privileges for DDL with deployment credentials and grant the application
+only the access required for its selected read, write or maintenance operations.
+
+Schema v2 lookup and replay lock the operation row and then copy the original
+result, required membership facts and effective horizons in a fresh statement.
+Maintenance reevaluates effective eligibility after locking a candidate.
+Disabling creation or cleanup still leaves v2 semantics active for previously
+written guarantees. Old readers are fenced by the installed version once the
+drain and activation are complete. A downgrade requires a separate migration
+contract that proves every existing guarantee. Use a compatible
+protection-aware binary when rolling back application behavior.
+
+See [lifecycle-aware retention](lifecycle-retention.md) for the application
+participation sequence and release anchoring.
+
 ## Native sequencing and completion
 
 PostgreSQL v1 execution and lookup use ReadCommitted. The coordinator and adapter
@@ -125,6 +171,11 @@ These errors first escape `UseAdoNetAsync`, allowing RM-02 to poison the owner.
 Later55P03 and unexpected errors retain their original provider exception.
 Every retry uses a fresh explicit owner; no statement, handler or commit is
 automatically replayed. See [PostgreSQL error codes](https://www.postgresql.org/docs/18/errcodes-appendix.html).
+
+With the v2 journal, Execute applies the same mapping at its subsequent
+conflict-read row lock. Standalone authorized lookup and inspection wait for
+the exact row and report their own native outcomes. SKIP LOCKED remains an
+explicit maintenance behavior.
 
 ## Focused native consumer
 

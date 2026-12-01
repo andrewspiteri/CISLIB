@@ -22,10 +22,12 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         OperationDefinition<TRequest, TResult> definition = Definition(request.OperationName) as OperationDefinition<TRequest, TResult>
             ?? throw new ArgumentException("The request and result types must match the registered operation definition.", nameof(request));
         ValidateContext(context, definition);
+        OperationAdmission.CheckBeforeExecute(context);
         cancellationToken.ThrowIfCancellationRequested();
         OperationScope scope = await ResolveScopeAsync(definition, request.RequestedScope, cancellationToken).ConfigureAwait(false);
-        OperationAdmission.CheckBinding(context, Identity(definition, scope, request.Key),
-            new(application.Application, application.Environment, scope.ResourceType, scope.ResourceIdentifier));
+        OperationIdentity identity = Identity(definition, scope, request.Key);
+        var target = new CapabilityTarget(application.Application, application.Environment, scope.ResourceType, scope.ResourceIdentifier);
+        OperationAdmission.CheckBinding(context, identity, target);
         if (!await AuthorizeAsync(definition.ExecuteCapabilities, scope, cancellationToken).ConfigureAwait(false))
         {
             return new(OperationExecutionDisposition.Denied);
@@ -35,7 +37,6 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         NormalizedOperationInput<TRequest> input = definition.Normalizer.Normalize(request.Input, scope)
             ?? throw new InvalidOperationException("The operation normalizer returned no owned input.");
         OperationFingerprint[] fingerprints = Fingerprints(definition, input.Fingerprints);
-        var identity = Identity(definition, scope, request.Key);
         cancellationToken.ThrowIfCancellationRequested();
         OperationAdmission.Enter(context);
         try
@@ -46,13 +47,23 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
             }
 
             OperationFingerprint current = fingerprints.Single(item => item.Contract == definition.FingerprintContract);
-            OperationClaim claim = await journal.TryClaimAsync(context, identity, current, cancellationToken).ConfigureAwait(false)
+            OperationClaim claim = (journal is IOperationRetentionJournal { SupportsLifecycleRetention: true } lifecycle
+                ? await lifecycle.TryClaimAsync(context, identity, current, scope, cancellationToken).ConfigureAwait(false)
+                : await journal.TryClaimAsync(context, identity, current, cancellationToken).ConfigureAwait(false))
                 ?? throw new InvalidOperationException("The operation journal returned no claim outcome.");
             cancellationToken.ThrowIfCancellationRequested();
             switch (claim.Disposition)
             {
                 case OperationClaimDisposition.Existing:
-                    return Replay(definition, identity, fingerprints, claim.Existing!);
+                    {
+                        OperationJournalRecord row = claim.Existing!;
+                        OperationExecution<TResult> replay = Replay(definition, identity, scope, fingerprints, row);
+                        if (replay.Reference is { } existing)
+                        {
+                            OperationAdmission.RecordExecution(context, existing, definition.DatabaseName, target, row.Fingerprint!, prepared: false);
+                        }
+                        return replay;
+                    }
                 case OperationClaimDisposition.MissingAfterConflict:
                     return new(OperationExecutionDisposition.Contended);
                 case OperationClaimDisposition.Contended:
@@ -93,17 +104,31 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
                 return new(OperationExecutionDisposition.RollbackOnly);
             }
 
-            _ = await journal.WriteCompletedAsync(context, identity, current, stored, definition.Retention, cancellationToken).ConfigureAwait(false)
+            OperationJournalTimes times = await journal.WriteCompletedAsync(context, identity, current, stored,
+                definition.Retention, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The operation journal returned no finalization facts.");
             cancellationToken.ThrowIfCancellationRequested();
-            return context.IsRollbackOnly
-                ? new(OperationExecutionDisposition.RollbackOnly)
-                : new(OperationExecutionDisposition.Prepared, persisted);
+            if (context.IsRollbackOnly)
+            {
+                return new(OperationExecutionDisposition.RollbackOnly);
+            }
+
+            OperationReference? reference = null;
+            if (times.IncarnationId is Guid incarnation)
+            {
+                reference = new(identity, incarnation);
+                OperationAdmission.RecordExecution(context, reference, definition.DatabaseName, target, current, prepared: true);
+            }
+            return new(OperationExecutionDisposition.Prepared, persisted, reference);
         }
         catch
         {
             Poison(context, "operations.attempt_failed");
             throw;
+        }
+        finally
+        {
+            OperationAdmission.Exit(context);
         }
     }
 
@@ -139,12 +164,12 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         }
 
         OperationLookup<TResult>? observed = null;
+        OperationJournalRecord? row = null;
         ExceptionDispatchInfo? primary = null;
         try
         {
             ValidateContext(owner.Context, definition);
             cancellationToken.ThrowIfCancellationRequested();
-            OperationJournalRecord? row;
             try
             {
                 row = await journal.ReadAsync(owner.Context, identity, cancellationToken).ConfigureAwait(false);
@@ -152,11 +177,9 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
             catch (DbException error) when (error.IsTransient && !cancellationToken.IsCancellationRequested)
             {
                 observed = new(OperationLookupDisposition.Unavailable);
-                row = null;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            observed ??= Lookup(definition, resultDefinition.Codec, identity, row);
         }
         catch (Exception error)
         {
@@ -165,12 +188,15 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
 
         ExceptionDispatchInfo? cleanup = await SettleReadAsync(owner).ConfigureAwait(false);
         primary?.Throw();
-        if (observed?.Disposition != OperationLookupDisposition.Found)
+
+        // The journal copied a coherent observation. Release its row lock before decoding detached bytes.
+        observed ??= Lookup(definition, resultDefinition.Codec, identity, scope, row);
+        if (observed.Disposition != OperationLookupDisposition.Found)
         {
             cleanup?.Throw();
         }
 
-        return new(observed!.Disposition, observed.Decision, owner.Completion);
+        return new(observed.Disposition, observed.Decision, owner.Completion, observed.Reference);
     }
 
     private OperationDefinition Definition(string name) => definitions.SingleOrDefault(item => item.Name == name)
@@ -226,9 +252,9 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
     }
 
     private static OperationExecution<TResult> Replay<TRequest, TResult>(OperationDefinition<TRequest, TResult> definition,
-        OperationIdentity identity, OperationFingerprint[] fingerprints, OperationJournalRecord row)
+        OperationIdentity identity, OperationScope scope, OperationFingerprint[] fingerprints, OperationJournalRecord row)
     {
-        if (row.Identity != identity || row.IsCorrupt || !row.IsFinalized || row.Fingerprint is null)
+        if (row.Identity != identity || !row.MatchesResource(scope) || row.IsCorrupt || !row.IsFinalized || row.Fingerprint is null)
         {
             return new(OperationExecutionDisposition.Incompatible);
         }
@@ -244,38 +270,44 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
             return new(OperationExecutionDisposition.KeyConflict);
         }
 
-        if (row.Times.IsResultExpired)
+        if (row.Retention is { IsValid: false })
+        {
+            return new(OperationExecutionDisposition.Incompatible);
+        }
+
+        if (row.IsResultExpired)
         {
             return new(OperationExecutionDisposition.ResultExpired);
         }
 
         return row.Result is { } stored
             && OperationResultReader.TryDecode(definition, definition.Codec, stored, out OperationDecision<TResult>? decision)
-                ? new(OperationExecutionDisposition.Replayed, decision)
+                ? new(OperationExecutionDisposition.Replayed, decision, row.Reference)
                 : new(OperationExecutionDisposition.Incompatible);
     }
 
     private static OperationLookup<TResult> Lookup<TResult>(OperationDefinition definition, IOperationResultCodec<TResult> codec,
-        OperationIdentity identity, OperationJournalRecord? row)
+        OperationIdentity identity, OperationScope scope, OperationJournalRecord? row)
     {
         if (row is null)
         {
             return new(OperationLookupDisposition.NotFound);
         }
 
-        if (row.Identity != identity || row.IsCorrupt || !row.IsFinalized || row.Fingerprint is null)
+        if (row.Identity != identity || !row.MatchesResource(scope) || row.IsCorrupt || !row.IsFinalized
+            || row.Fingerprint is null || row.Retention is { IsValid: false })
         {
             return new(OperationLookupDisposition.Unavailable);
         }
 
-        if (row.Times.IsResultExpired)
+        if (row.IsResultExpired)
         {
             return new(OperationLookupDisposition.ResultExpired);
         }
 
         return row.Result is { } stored
             && OperationResultReader.TryDecode(definition, codec, stored, out OperationDecision<TResult>? decision)
-                ? new(OperationLookupDisposition.Found, decision)
+                ? new(OperationLookupDisposition.Found, decision, null, row.Reference)
                 : new(OperationLookupDisposition.Incompatible);
     }
 

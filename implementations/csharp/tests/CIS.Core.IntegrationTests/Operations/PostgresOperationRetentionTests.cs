@@ -185,7 +185,7 @@ public sealed class PostgresOperationRetentionTests
             await AdvisoryAsync(blocker, advisory, acquire: true);
             held = true;
             batch = maintenance.RunAsync(new("Debit", "alpha"), cancellation.Token);
-            int maintenancePid = await FindBlockedBackendAsync(observer, blocker.ProcessID);
+            int maintenancePid = await PostgresOperationFixture.FindBlockedBackendAsync(observer, blocker.ProcessID);
             execution = service.ExecuteAsync<DebitInput, DebitReceipt>(contender.Context, PostgresOperationFixture.Request(),
                 async (context, input, token) =>
                 {
@@ -480,23 +480,6 @@ public sealed class PostgresOperationRetentionTests
         {
             Assert.AreEqual(true, value);
         }
-    }
-
-    private static async Task<int> FindBlockedBackendAsync(NpgsqlConnection observer, int blocker)
-    {
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        for (int attempt = 0; attempt < 512; attempt++)
-        {
-            await using var command = new NpgsqlCommand("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND @blocker = ANY(pg_blocking_pids(pid))", observer);
-            command.Parameters.AddWithValue("blocker", blocker);
-            object? pid = await command.ExecuteScalarAsync(cancellation.Token);
-            if (pid is int found)
-            {
-                return found;
-            }
-            await Task.Delay(10, cancellation.Token);
-        }
-        throw new AssertFailedException("The server did not observe the owned maintenance blocker.");
     }
 
     private static async Task<long> DeadlocksAsync(NpgsqlConnection observer)

@@ -15,6 +15,7 @@ public sealed class HealthcheckArchitectureTests
         "HealthExecutionStepStatus", "HealthExecutionSuppressionReason", "HealthExecutionFact", "HealthExecutionSnapshot", "IHealthExecutionBinding",
         "HealthApplicationIdentity", "HealthDiagnostic", "HealthStatus", "MonitorState", "HealthPolicyKind", "NumericComparison",
         "HealthExecutionOutcome", "HealthMeasurementValueKind", "HealthReportView", "HealthMeasurement", "IHealthSnapshotSource",
+        "IHealthReadinessSource",
         "IHealthMonitorFactory", "IHealthMonitor", "IConditionMonitor", "IConsecutiveFailureMonitor", "INumericThresholdMonitor",
         "IAvailabilityMonitor", "HealthReportBuffer", "HealthSnapshot", "HealthApplicationSnapshot", "HealthMonitorCounts",
         "HealthMonitorSnapshot", "HealthOutcomeSnapshot", "HealthNumericSnapshot", "HealthCollectionSnapshot",

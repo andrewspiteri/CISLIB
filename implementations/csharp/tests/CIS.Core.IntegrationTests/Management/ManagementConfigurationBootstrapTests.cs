@@ -251,11 +251,16 @@ public sealed class ManagementConfigurationBootstrapTests
         ConfigurationHostSettings root = app.Services.GetRequiredService<ConfigurationHostSettings>();
         ManagementRegistration management = app.Services.GetRequiredService<ManagementRegistration>();
         IManagedWorkAdmission admission = app.Services.GetRequiredService<IManagedWorkAdmission>();
+        long previousEpoch = runtime.CaptureCentralReadiness().RequiredEpoch;
         int port = new Uri(fixture.Origins[0]).Port;
         await fixture.StopReplicasAsync();
         await Task.Delay(40);
         _ = await management.OnElapsedAsync(CancellationToken.None);
         Assert.IsFalse(admission.TryAdmit(), "An actual unavailable control endpoint closes new managed work.");
+        Assert.AreEqual(previousEpoch + 1, runtime.CaptureCentralReadiness().RequiredEpoch);
+        // Keep the replica down until the gap's queued sweep settles. It must not consume
+        // the reconciliation epoch by reading the old release during replica startup.
+        Assert.IsFalse(await runtime.ReconcileCentralAsync().WaitAsync(ConfigurationHostTestSupport.Deadline));
         Assert.AreEqual(42, root.Count);
         Assert.AreEqual(originalRelease, ConfigurationHostTestSupport.Entry(runtime).Acceptance!.LastAccepted!.Desired.ReleaseId);
 

@@ -132,7 +132,7 @@ public sealed partial class ManagementClient : IManagementClient, IManagementApi
     {
         long entered = clock.GetTimestamp();
         cancellationToken.ThrowIfCancellationRequested();
-        bool requiresId = operation is not ("service-info" or "applications" or "service-features");
+        bool requiresId = operation is not ("service-info" or "applications");
         if (requiresId && id is null || id is not null && !ManagementWire.IsUuid(id))
         {
             throw new ArgumentException("Supply a canonical application or registration UUID.", nameof(id));
@@ -175,7 +175,7 @@ public sealed partial class ManagementClient : IManagementClient, IManagementApi
             path += "/" + Uri.EscapeDataString(command!.Key);
         }
         var mapper = new ProblemMapper(settings.WireLimits, operation == "control" ? id : null, controlAttemptId,
-            operation == "api-capabilities" ? id : null);
+            suffix == "api-capabilities" ? id : null);
         var request = new RestRequestOptions
         {
             OperationName = operation,

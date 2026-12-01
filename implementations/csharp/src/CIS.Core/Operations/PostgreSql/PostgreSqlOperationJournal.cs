@@ -5,10 +5,10 @@ using CIS.Transactions.AdoNet;
 
 namespace CIS.Operations.PostgreSql;
 
-/// <summary>Production PostgreSQL v1 journal using only the owner's public BCL ADO.NET capability.</summary>
+/// <summary>Production PostgreSQL operation journal using only the owner's public BCL ADO.NET capability.</summary>
 /// <remarks>The caller installs the versioned schema explicitly and owns its data source and transaction completion.
 /// Commands are sequential and awaited. A claim conflict is followed by a new ReadCommitted statement snapshot.</remarks>
-public sealed class PostgreSqlOperationJournal : IOperationJournal
+public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOperationProtectionJournal
 {
     private readonly PostgreSqlOperationSettings settings;
 
@@ -21,8 +21,31 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
     internal PostgreSqlOperationSettings Settings => settings;
 
     /// <inheritdoc />
-    public async Task<OperationClaim> TryClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
-        OperationFingerprint fingerprint, CancellationToken cancellationToken = default)
+    public bool SupportsLifecycleRetention => settings.SchemaVersion == PostgreSqlOperationSchema.LifecycleVersion;
+
+    /// <inheritdoc />
+    public Task<OperationClaim> TryClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
+        OperationFingerprint fingerprint, CancellationToken cancellationToken = default) =>
+        ClaimAsync(context, identity, fingerprint, null, cancellationToken);
+
+    Task<OperationClaim> IOperationRetentionJournal.TryClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
+        OperationFingerprint fingerprint, OperationScope admittedScope, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(admittedScope);
+        if (!SupportsLifecycleRetention)
+        {
+            throw new NotSupportedException("Select the lifecycle-aware PostgreSQL operation schema before using retained resource binding.");
+        }
+        if (identity.Scope != admittedScope.Scope)
+        {
+            throw new ArgumentException("The admitted resource must use the operation's exact trusted scope.", nameof(admittedScope));
+        }
+        return ClaimAsync(context, identity, fingerprint, admittedScope, cancellationToken);
+    }
+
+    private async Task<OperationClaim> ClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
+        OperationFingerprint fingerprint, OperationScope? admittedScope, CancellationToken cancellationToken)
     {
         Validate(context, identity);
         ArgumentNullException.ThrowIfNull(fingerprint);
@@ -32,36 +55,47 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
             return await context.UseAdoNetAsync(async (connection, transaction, token) =>
             {
                 await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
-                await using DbCommand command = Command(connection, transaction, $"""
-                    INSERT INTO {settings.Journal}
-                        (application, environment, scope, operation_name, idempotency_key,
-                         fingerprint_contract, fingerprint_version, fingerprint)
-                    VALUES (@application, @environment, @scope, @operation, @key, @fingerprint_contract, @fingerprint_version, @fingerprint)
-                    ON CONFLICT (application, environment, scope, operation_name, idempotency_key) DO NOTHING
-                    RETURNING true
-                    """);
-                AddIdentity(command, identity);
-                AddFingerprint(command, fingerprint);
-                object? inserted;
+                string resourceColumns = admittedScope is null ? "" : ", authority_database, resource_type, resource_identifier";
+                string resourceValues = admittedScope is null ? "" : ", @database, @resource_type, @resource_identifier";
+                bool observingWinner = false;
                 try
                 {
-                    inserted = await command.ExecuteScalarAsync(token).ConfigureAwait(false);
+                    await using (DbCommand command = Command(connection, transaction, $"""
+                        INSERT INTO {settings.Journal}
+                            (application, environment, scope, operation_name, idempotency_key,
+                             fingerprint_contract, fingerprint_version, fingerprint{resourceColumns})
+                        VALUES (@application, @environment, @scope, @operation, @key, @fingerprint_contract,
+                                @fingerprint_version, @fingerprint{resourceValues})
+                        ON CONFLICT (application, environment, scope, operation_name, idempotency_key) DO NOTHING
+                        RETURNING true
+                        """))
+                    {
+                        AddIdentity(command, identity);
+                        AddFingerprint(command, fingerprint);
+                        if (admittedScope is not null)
+                        {
+                            AddResource(command, context.DatabaseName, admittedScope.ResourceType, admittedScope.ResourceIdentifier);
+                        }
+                        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is true)
+                        {
+                            return new OperationClaim(OperationClaimDisposition.Acquired);
+                        }
+                    }
+
+                    // A new statement is essential: the conflicting committed winner need not be visible
+                    // in the INSERT statement's snapshot under PostgreSQL ReadCommitted.
+                    observingWinner = true;
+                    OperationJournalRecord? winner = await ReadRowAsync(connection, transaction, identity,
+                        context.DatabaseName, token).ConfigureAwait(false);
+                    return winner is null ? new(OperationClaimDisposition.MissingAfterConflict)
+                        : new(OperationClaimDisposition.Existing, winner);
                 }
-                catch (DbException error) when (error.SqlState is "55P03" or "40001" or "40P01")
+                catch (DbException error) when ((!observingWinner || SupportsLifecycleRetention)
+                    && error.SqlState is "55P03" or "40001" or "40P01")
                 {
                     failedClaimStatement = true;
                     throw;
                 }
-                if (inserted is true)
-                {
-                    return new OperationClaim(OperationClaimDisposition.Acquired);
-                }
-
-                // A new statement is essential: the conflicting committed winner need not be visible
-                // in the INSERT statement's snapshot under PostgreSQL ReadCommitted.
-                OperationJournalRecord? winner = await ReadRowAsync(connection, transaction, identity, token).ConfigureAwait(false);
-                return winner is null ? new(OperationClaimDisposition.MissingAfterConflict)
-                    : new(OperationClaimDisposition.Existing, winner);
             }, cancellationToken).ConfigureAwait(false);
         }
         catch (DbException error) when (failedClaimStatement && context.IsRollbackOnly
@@ -80,7 +114,7 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
             await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
-            return await ReadRowAsync(connection, transaction, identity, token).ConfigureAwait(false);
+            return await ReadRowAsync(connection, transaction, identity, context.DatabaseName, token).ConfigureAwait(false);
         }, cancellationToken);
     }
 
@@ -96,6 +130,12 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
             await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
+            if (SupportsLifecycleRetention)
+            {
+                return await WriteProtectedCompletedAsync(connection, transaction, identity, fingerprint,
+                    result, retention, token).ConfigureAwait(false);
+            }
+
             await using DbCommand command = Command(connection, transaction, $"""
                 WITH recording AS (SELECT clock_timestamp() AS at)
                 UPDATE {settings.Journal} AS journal
@@ -115,12 +155,7 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
                 """);
             AddIdentity(command, identity);
             AddFingerprint(command, fingerprint);
-            Parameter(command, "result_contract", DbType.String, result.Contract.Identifier);
-            Parameter(command, "result_version", DbType.Int32, result.Contract.Version);
-            Parameter(command, "business_decision", DbType.Int16, (short)result.Decision);
-            Parameter(command, "payload", DbType.Binary, result.Value?.ToArray());
-            Parameter(command, "error_code", DbType.String, result.Error?.Code);
-            Parameter(command, "error_message", DbType.String, result.Error?.Message);
+            AddResult(command, result);
             Parameter(command, "result_ticks", DbType.Int64, retention.ResultRetention?.Ticks);
             Parameter(command, "protection_ticks", DbType.Int64, retention.DuplicateProtectionRetention?.Ticks);
             await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
@@ -141,15 +176,24 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
     {
         await using DbCommand command = Command(connection, transaction,
             $"SELECT version FROM {settings.VersionTable} WHERE singleton");
-        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not int version || version != PostgreSqlOperationSchema.Version)
+        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not int version || version != settings.SchemaVersion)
         {
             throw new InvalidOperationException("Install the supported CIS.Operations PostgreSQL schema version before accessing its journal.");
         }
     }
 
     private async Task<OperationJournalRecord?> ReadRowAsync(DbConnection connection, DbTransaction transaction,
-        OperationIdentity identity, CancellationToken token)
+        OperationIdentity identity, string databaseName, CancellationToken token)
     {
+        if (SupportsLifecycleRetention)
+        {
+            Guid? incarnation = await LockCommittedOperationAsync(connection, transaction, identity, null,
+                exclusive: false, token).ConfigureAwait(false);
+            return incarnation is Guid bound
+                ? await ReadProtectedRowAsync(connection, transaction, identity, bound, token, databaseName).ConfigureAwait(false)
+                : null;
+        }
+
         await using DbCommand command = Command(connection, transaction, $"""
             SELECT clock_timestamp(), recorded_at, result_expires_at, protection_expires_at,
                 application, environment, scope, operation_name, idempotency_key,
@@ -169,13 +213,14 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
         return ReadRecord(reader, identity);
     }
 
-    private static OperationJournalRecord ReadRecord(DbDataReader reader, OperationIdentity requested)
+    private static OperationJournalRecord ReadRecord(DbDataReader reader, OperationIdentity requested,
+        OperationJournalTimes? protectedTimes = null, bool? effectiveResultExpired = null)
     {
         DateTimeOffset observed = Timestamp(reader, 0);
         OperationJournalTimes times;
         try
         {
-            times = Times(reader, 0);
+            times = protectedTimes ?? Times(reader, 0);
         }
         catch (ArgumentException)
         {
@@ -205,11 +250,16 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
             var decision = (OperationBusinessDecision)reader.GetInt16(15);
             if (reader.IsDBNull(16) && reader.IsDBNull(17) && reader.IsDBNull(18))
             {
-                return new(actual, fingerprint, null, times, finalized, isCorrupt: !times.IsResultExpired);
+                return new(actual, fingerprint, null, times, finalized, isCorrupt: !(effectiveResultExpired ?? times.IsResultExpired));
             }
             ReadOnlyMemory<byte>? payload = reader.IsDBNull(16) ? (ReadOnlyMemory<byte>?)null
                 : new ReadOnlyMemory<byte>(reader.GetFieldValue<byte[]>(16));
-            OperationError? error = reader.IsDBNull(17) || reader.IsDBNull(18) ? null
+            if (reader.IsDBNull(17) != reader.IsDBNull(18))
+            {
+                throw new ArgumentException("The retained rejection evidence is incomplete.");
+            }
+
+            OperationError? error = reader.IsDBNull(17) ? null
                 : new(reader.GetString(17), reader.GetString(18));
             var result = new OperationStoredResult(contract, decision, payload, error);
             return new(actual, fingerprint, result, times, finalized);
@@ -236,7 +286,7 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
         ArgumentNullException.ThrowIfNull(identity);
         if (context.Isolation != TransactionIsolation.ReadCommitted)
         {
-            throw new NotSupportedException("The PostgreSQL operation journal v1 supports ReadCommitted only.");
+            throw new NotSupportedException("The PostgreSQL operation journal supports ReadCommitted only.");
         }
     }
 
@@ -254,6 +304,23 @@ public sealed class PostgreSqlOperationJournal : IOperationJournal
         Parameter(command, "fingerprint_contract", DbType.String, fingerprint.Contract.Identifier);
         Parameter(command, "fingerprint_version", DbType.Int32, fingerprint.Contract.Version);
         Parameter(command, "fingerprint", DbType.Binary, fingerprint.Digest.ToArray());
+    }
+
+    private static void AddResult(DbCommand command, OperationStoredResult result)
+    {
+        Parameter(command, "result_contract", DbType.String, result.Contract.Identifier);
+        Parameter(command, "result_version", DbType.Int32, result.Contract.Version);
+        Parameter(command, "business_decision", DbType.Int16, (short)result.Decision);
+        Parameter(command, "payload", DbType.Binary, result.Value?.ToArray());
+        Parameter(command, "error_code", DbType.String, result.Error?.Code);
+        Parameter(command, "error_message", DbType.String, result.Error?.Message);
+    }
+
+    private static void AddResource(DbCommand command, string databaseName, string? resourceType, string? resourceIdentifier)
+    {
+        Parameter(command, "database", DbType.String, databaseName);
+        Parameter(command, "resource_type", DbType.String, resourceType);
+        Parameter(command, "resource_identifier", DbType.String, resourceIdentifier);
     }
 
     internal static void Parameter(DbCommand command, string name, DbType type, object? value)

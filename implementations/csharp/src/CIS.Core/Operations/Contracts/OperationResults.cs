@@ -93,18 +93,26 @@ public sealed class OperationExecution<TResult>
 {
     /// <summary>Creates consistent execution facts without inferring commit from Prepared.</summary>
     public OperationExecution(OperationExecutionDisposition disposition, OperationDecision<TResult>? decision = null)
+        : this(disposition, decision, null)
+    {
+    }
+
+    /// <summary>Creates execution facts and an optional exact incarnation reference for Prepared or Replayed.</summary>
+    public OperationExecution(OperationExecutionDisposition disposition, OperationDecision<TResult>? decision,
+        OperationReference? reference)
     {
         if (!Enum.IsDefined(disposition))
         {
             throw new ArgumentOutOfRangeException(nameof(disposition));
         }
         bool carriesDecision = disposition is OperationExecutionDisposition.Prepared or OperationExecutionDisposition.Replayed;
-        if (carriesDecision != (decision is not null))
+        if (carriesDecision != (decision is not null) || (!carriesDecision && reference is not null))
         {
-            throw new ArgumentException("Only Prepared and Replayed carry a completed business decision.", nameof(decision));
+            throw new ArgumentException("Only Prepared and Replayed carry a completed business decision or operation reference.", nameof(decision));
         }
         Disposition = disposition;
         Decision = decision;
+        Reference = reference;
     }
 
     /// <summary>Gets the execution disposition.</summary>
@@ -114,6 +122,11 @@ public sealed class OperationExecution<TResult>
     }
     /// <summary>Gets the independent business decision when present.</summary>
     public OperationDecision<TResult>? Decision
+    {
+        get;
+    }
+    /// <summary>Gets the supported adapter's exact incarnation for the result that was prepared or replayed.</summary>
+    public OperationReference? Reference
     {
         get;
     }
@@ -142,18 +155,27 @@ public sealed class OperationLookup<TResult>
     /// <summary>Creates lookup facts; read-scope cleanup cannot downgrade a known original Found result.</summary>
     public OperationLookup(OperationLookupDisposition disposition, OperationDecision<TResult>? decision = null,
         TransactionCompletion? readScopeCompletion = null)
+        : this(disposition, decision, readScopeCompletion, null)
+    {
+    }
+
+    /// <summary>Creates lookup facts with an optional exact incarnation reference for a found original.</summary>
+    public OperationLookup(OperationLookupDisposition disposition, OperationDecision<TResult>? decision,
+        TransactionCompletion? readScopeCompletion, OperationReference? reference)
     {
         if (!Enum.IsDefined(disposition))
         {
             throw new ArgumentOutOfRangeException(nameof(disposition));
         }
-        if ((disposition == OperationLookupDisposition.Found) != (decision is not null))
+        if ((disposition == OperationLookupDisposition.Found) != (decision is not null)
+            || (disposition != OperationLookupDisposition.Found && reference is not null))
         {
-            throw new ArgumentException("Only Found carries a completed business decision.", nameof(decision));
+            throw new ArgumentException("Only Found carries a completed business decision or operation reference.", nameof(decision));
         }
         Disposition = disposition;
         Decision = decision;
         ReadScopeCompletion = readScopeCompletion;
+        Reference = reference;
     }
 
     /// <summary>Gets the original journal observation.</summary>
@@ -168,6 +190,12 @@ public sealed class OperationLookup<TResult>
     }
     /// <summary>Gets completion of the new read owner, not persistence evidence for the original operation.</summary>
     public TransactionCompletion? ReadScopeCompletion
+    {
+        get;
+    }
+
+    /// <summary>Gets the supported adapter's exact incarnation for the original committed result.</summary>
+    public OperationReference? Reference
     {
         get;
     }

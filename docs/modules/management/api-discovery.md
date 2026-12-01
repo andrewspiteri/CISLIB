@@ -42,7 +42,9 @@ or a reported label cannot grant permission.
 
 `ManagementClient` and its existing keyed/default registrations expose the
 optional discovery port while reusing the same native REST owner, deadlines,
-read-retry selection, bounded codec and cleanup. Existing custom
+read-retry selection, bounded codec and cleanup. The service and application
+reads use the existing `service-info` and `capabilities` REST observation aliases,
+respectively, preserving the shared 32-pair composition limit. Existing custom
 `IManagementClient` implementations need no new members.
 `ScriptedManagementClient` supports finite discovery steps for consumer logic;
 those scripts prove no native authorization, server inventory or cursor signing.

@@ -30,9 +30,12 @@ public sealed class CountryDataPackageConsumerTests
             typeof(CertificateTrustPolicy).Assembly, typeof(EntraSecurityOptions).Assembly);
         string app = Directory.CreateDirectory(Path.Combine(package.Root, "app")).FullName;
         string source = Path.Combine(CandidatePackageFixture.Repository(), "implementations/csharp/examples/CountryData");
-        foreach (string file in Directory.GetFiles(source, "*.cs"))
+        IEnumerable<string> sources = Directory.EnumerateFiles(source, "*.cs")
+            .Append(Path.Combine(source, "Configuration", "CountrySettingsValidation.cs"));
+        foreach (string file in sources)
         {
-            string copied = Path.Combine(app, Path.GetFileName(file));
+            string copied = Path.Combine(app, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copied)!);
             File.Copy(file, copied);
             Assert.AreEqual(CandidatePackageFixture.Hash(file), CandidatePackageFixture.Hash(copied));
         }

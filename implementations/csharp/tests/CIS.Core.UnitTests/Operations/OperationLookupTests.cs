@@ -195,6 +195,43 @@ public sealed class OperationLookupTests
     }
 
     [TestMethod]
+    [DataRow(true, OperationLookupDisposition.Found)]
+    [DataRow(false, OperationLookupDisposition.Unavailable)]
+    public async Task LifecycleObservationControlsAvailabilityAndCodecRunsAfterReadSettlement(bool valid,
+        OperationLookupDisposition expected)
+    {
+        var owner = new RuntimeReadOwner();
+        var factory = new RuntimeReadFactory(owner);
+        using var fixture = new OperationRuntimeFixture(services: services => services.AddSingleton<ILocalTransactionFactory>(factory));
+        Guid incarnation = Guid.NewGuid();
+        fixture.Journal.Read = (_, identity, _) =>
+        {
+            OperationJournalRecord original = RuntimeJournal.Row(identity, Fingerprint(), expired: true);
+            var times = new OperationJournalTimes(original.Times.ObservedAtUtc, original.Times.RecordedAtUtc,
+                original.Times.ResultExpiresAtUtc)
+            {
+                IncarnationId = incarnation
+            };
+            return Task.FromResult<OperationJournalRecord?>(new(identity, original.Fingerprint, original.Result, times, isFinalized: true)
+            {
+                Retention = new(null, null, isValid: valid, hasOriginalPayload: true)
+            });
+        };
+        fixture.Codec.Decoder = (_, bytes) =>
+        {
+            Assert.AreEqual(1, owner.Rollbacks);
+            Assert.AreEqual(1, owner.Disposals);
+            return Encoding.UTF8.GetString(bytes.Span);
+        };
+
+        OperationLookup<string> lookup = await fixture.Service.GetResultAsync<string>(Request());
+
+        Assert.AreEqual(expected, lookup.Disposition);
+        Assert.AreEqual(valid ? incarnation : (Guid?)null, lookup.Reference?.IncarnationId);
+        Assert.AreEqual(valid ? "original" : null, lookup.Decision?.Value);
+    }
+
+    [TestMethod]
     public async Task DeniedLookupDoesNotOpenSourceAndUnknownTypesCannotDiscloseData()
     {
         using var fixture = new OperationRuntimeFixture();

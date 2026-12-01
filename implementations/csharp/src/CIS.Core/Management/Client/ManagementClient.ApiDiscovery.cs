@@ -7,13 +7,13 @@ public sealed partial class ManagementClient
     /// <inheritdoc />
     public Task<ManagementCallResult<ManagementServiceFeaturePage>> ListServiceFeaturesAsync(
         ManagementPageRequest? page = null, ManagementCallOptions? options = null, CancellationToken cancellationToken = default)
-        => CallAsync<ManagementServiceFeaturePage>("GET", "service-features", "service-features", null, null,
+        => CallAsync<ManagementServiceFeaturePage>("GET", "service-info", "service-features", null, null,
             null, ApiDiscoveryPage(page), null, options, cancellationToken);
 
     /// <inheritdoc />
     public Task<ManagementCallResult<ManagementApplicationApiCapabilityPage>> ListApplicationApiCapabilitiesAsync(string applicationId,
         ManagementPageRequest? page = null, ManagementCallOptions? options = null, CancellationToken cancellationToken = default)
-        => CallAsync<ManagementApplicationApiCapabilityPage>("GET", "api-capabilities", "applications", applicationId,
+        => CallAsync<ManagementApplicationApiCapabilityPage>("GET", "capabilities", "applications", applicationId,
             "api-capabilities", null, ApiDiscoveryPage(page), null, options, cancellationToken);
 
     private static ManagementPageRequest ApiDiscoveryPage(ManagementPageRequest? page)

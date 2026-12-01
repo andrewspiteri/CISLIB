@@ -173,6 +173,45 @@ Unsupported fingerprint comparison precedes KeyConflict; comparable mismatch
 precedes matching ResultExpired. Unsupported result versions and failed decoding
 never execute the handler.
 
+## Lifecycle protection
+
+An adapter can implement the optional `IOperationProtectionJournal` capability
+alongside `IOperationJournal`. The same selected journal remains authoritative
+for every operation. Prepared, Replayed and Found can carry a portable
+`OperationReference` containing the full identity and an immutable
+backend-assigned incarnation ID. Other adapters and existing callers retain
+their ordinary behavior.
+
+The application configures a bounded protection kind, stable resource boundary,
+allowed operations, separate capabilities and a versioned result/duplicate
+tail policy. A protection has an application-owned lifecycle ID and generation.
+The identity fences future creation permanently after closure. Each operation
+incarnation has at most 16 immutable memberships, including closed ones. Exact
+retries preserve the original association. Independent protections overlap.
+
+`IOperationProtectionService` resolves and authorizes a complete bounded set
+before lock-bearing work. The original context can stage a first attachment
+after Prepared, bind an existing operation before the application acquires its
+locks, or stage terminal closure with the application's authoritative change.
+Apply locks the bounded set of headers in canonical order after the operation,
+coordination, application and outgoing records. Required refusals mark the
+original context rollback-only. The owner alone establishes transaction
+completion. Fresh authorized inspection observes the same durable identities
+after Unknown without changing the original completion.
+
+Active protection and committed closure awaiting an anchor preserve the full
+original result and duplicate evidence. A separately authorized maintenance
+owner can record a one-time database observation of committed release. Finite
+tails start at that anchor. Effective deadlines honor the latest original or
+lifecycle guarantee and all overlapping protections. Logical expiry happens at
+the effective result deadline. Actual whole-row deletion alone permits key
+reuse with a fresh incarnation. Invalid retention evidence preserves uniqueness
+and prevents destructive cleanup. Existing comparison precedence still applies.
+
+Authorized inspection returns detached retention and representation metadata.
+The ordinary lookup API remains responsible for returning the original result.
+See the [lifecycle retention guide](../../docs/modules/operations/lifecycle-retention.md).
+
 ## Explicit privileged retention maintenance
 
 `IOperationRetentionMaintenance.RunAsync(OperationMaintenanceRequest, token)`
@@ -183,6 +222,12 @@ Disabled and Denied carry no counts or completion. The selected PostgreSQL servi
 uses the exact registered journal settings and its own authoritative ReadCommitted
 owner, with one deterministic batch of1..256 eligible rows and SKIP LOCKED only
 in this maintenance path. No schedule, batching loop or implicit sweep is selected.
+
+With lifecycle-aware storage, cleanup takes a bounded candidate window of at
+most 256 scoped keys and reevaluates current evidence after locking each
+candidate. An opaque continuation advances a sweep past considered keys,
+including protected, locked and incompatible rows. A new sweep can revisit
+them. Anchor recording uses a separate bounded maintenance call and owner.
 
 An Executed result includes CandidatePayloadsCleared, CandidateRowsDeleted and
 actual `TransactionCompletion`. Confirmed count properties exist only for known
