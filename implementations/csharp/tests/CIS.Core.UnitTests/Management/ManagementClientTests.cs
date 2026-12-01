@@ -378,10 +378,12 @@ public sealed class ManagementClientTests
         {
             calls++;
             Assert.AreEqual("32", request.Query.Snapshot().Single(pair => pair.Key == "pageSize").Value);
-            byte[] body = request.Call.OperationName switch
+            byte[] body = new Uri(request.Url).AbsolutePath switch
             {
-                "service-features" => ManagementWire.EncodeResponse(new ManagementServiceFeaturePage("complete-v1", [])),
-                "api-capabilities" => ManagementWire.EncodeResponse(new ManagementApplicationApiCapabilityPage(Registration, "complete-v1", [])),
+                "/tenant/control/management/v1/service-features" when request.Call.OperationName == "service-info"
+                    => ManagementWire.EncodeResponse(new ManagementServiceFeaturePage("complete-v1", [])),
+                $"/tenant/control/management/v1/applications/{Id}/api-capabilities" when request.Call.OperationName == "capabilities"
+                    => ManagementWire.EncodeResponse(new ManagementApplicationApiCapabilityPage(Registration, "complete-v1", [])),
                 _ => throw new AssertFailedException("Unexpected discovery operation.")
             };
             return ValueTask.FromResult<IRestResponse>(new Response(200, new MemoryStream(body)));

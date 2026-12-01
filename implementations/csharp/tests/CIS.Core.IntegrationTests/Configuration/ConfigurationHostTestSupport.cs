@@ -4,6 +4,7 @@ using System.Text.Json;
 using CIS.Configuration;
 using CIS.Startup;
 using CIS.TestSupport;
+using CIS.Tests.IntegrationTests.Management;
 using CIS.TypeManagement;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -13,6 +14,14 @@ internal static class ConfigurationHostTestSupport
 {
     internal const string HostName = "ConfigurationIntegrationHost";
     internal static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
+    internal static readonly Type[] ExpectedConfigurationTypes =
+    [
+        typeof(ConfigurationHostSettings),
+        typeof(ConfigurationHostDirectSettings),
+        typeof(ManagementConfigurationDefaultsTests.DeclaredDefaultsSettings),
+        typeof(ManagementConfigurationDefaultsTests.NestedDeclaredSettings)
+    ];
+
     internal static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal static async Task<ITypeManager> ManagerAsync(TemporaryDirectory directory)
@@ -36,8 +45,10 @@ internal static class ConfigurationHostTestSupport
 
     // Expected persisted identity for these ordinary unsigned, neutral, nongeneric types.
     // No production identity helper or post-query filtering is used by this fixture.
-    internal static string Definition<T>()
-        => typeof(T).FullName + ", CIS.Core.IntegrationTests, Culture=neutral, PublicKeyToken=null";
+    internal static string Definition(Type type)
+        => type.FullName + ", CIS.Core.IntegrationTests, Culture=neutral, PublicKeyToken=null";
+
+    internal static string Definition<T>() => Definition(typeof(T));
 
     internal static ConfigurationEntryRefreshStatus Entry(ConfigurationRuntime runtime)
         => runtime.CaptureStatus().Entries.Single(entry => entry.ConfigurationType == typeof(ConfigurationHostSettings));

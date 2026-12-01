@@ -72,7 +72,7 @@ public sealed class CISApplicationLifecycleTests
             Assert.AreEqual(1, consumer.Calls);
             Assert.AreEqual("CIS.Core.IntegrationTests", ApplicationTestSupport.HostName);
             ITypeManager manager = app.Services.GetRequiredService<ITypeManager>();
-            CollectionAssert.AreEquivalent(new[] { typeof(ConfigurationHostSettings), typeof(ConfigurationHostDirectSettings) },
+            CollectionAssert.AreEquivalent(ConfigurationHostTestSupport.ExpectedConfigurationTypes,
                 manager.GetImplementations<IConfigurationObject>().ToArray());
             using IServiceScope scope = app.Services.CreateScope();
             Assert.AreSame(consumer.Settings, scope.ServiceProvider.GetRequiredService<ConfigurationHostSettings>());
@@ -435,7 +435,7 @@ public sealed class CISApplicationLifecycleTests
         ConfigurationRuntime configuration = app.Services.GetRequiredService<ConfigurationRuntime>();
         Assert.IsTrue(configuration.CaptureStatus().ActivationCompleted);
         Assert.AreEqual(ConfigurationWatchState.NotRequired, configuration.CaptureStatus().WatchState);
-        CollectionAssert.AreEquivalent(new[] { typeof(ConfigurationHostSettings), typeof(ConfigurationHostDirectSettings) },
+        CollectionAssert.AreEquivalent(ConfigurationHostTestSupport.ExpectedConfigurationTypes,
             app.Services.GetRequiredService<ITypeManager>().GetImplementations<IConfigurationObject>().ToArray());
     }
 
