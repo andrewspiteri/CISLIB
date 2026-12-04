@@ -48,6 +48,24 @@ public sealed class PostgresMigrationPlanTests
     }
 
     [TestMethod]
+    [DataRow("SET UNLOGGED")]
+    [DataRow("ALTER COLUMN released DROP DEFAULT")]
+    public async Task RefusesIncompatibleGrantShapeBeforeRecordingAdoption(string alteration)
+    {
+        await using PostgresCoordinationFixture fixture = await PostgresCoordinationFixture.CreateAsync();
+        await using RuntimeLogin runtime = await RuntimeLogin.CreateAsync(fixture);
+        await fixture.ExecuteAsync($"ALTER TABLE {fixture.Grants} {alteration}");
+
+        var plan = new PostgreSqlMigrationPlan("coordination-malformed-adoption", [Definition(fixture)]);
+        PostgreSqlMigrationResult refused = await plan.PrepareAsync(fixture.Source, runtime.Source);
+
+        Assert.AreEqual(PostgreSqlMigrationOutcome.Failed, refused.Outcome);
+        StringAssert.Contains(refused.Detail, "grant shape");
+        Assert.AreEqual(0L, await fixture.ScalarAsync(
+            $"SELECT count(*) FROM pg_class WHERE oid=to_regclass('{fixture.Qualified("cis_migration_history")}')"));
+    }
+
+    [TestMethod]
     public async Task FailurePreservesPriorCommitsAndFreshObservationConfirmsLostAcknowledgement()
     {
         await using PostgresCoordinationFixture fixture = await PostgresCoordinationFixture.CreateAsync();

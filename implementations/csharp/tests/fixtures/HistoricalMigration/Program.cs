@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using CIS.Messaging;
 using CIS.Messaging.PostgreSql;
 using CIS.Transactions;
@@ -32,6 +33,11 @@ static async Task<int> MessagingAsync(string[] args, string connectionString)
         });
     await using ServiceProvider services = registration.BuildServiceProvider();
     ILocalTransactionFactory factory = services.GetRequiredService<ILocalTransactionFactory>();
+    if (mode == "destructive-maintenance")
+    {
+        return await DestructiveMaintenanceAsync(factory, schema, application, environment,
+            long.Parse(args[6], CultureInfo.InvariantCulture));
+    }
     var store = new PostgreSqlMessagingStore(new() { Schema = schema });
     var request = new MessageReservationRequest(application, environment, Guid.NewGuid());
     if (mode == "reserve")
@@ -69,6 +75,26 @@ static async Task<int> MessagingAsync(string[] args, string connectionString)
         return await WatchAsync(factory, store, request, route, args[6], args[7]);
     }
     return mode == "round-trip" ? await RoundTripAsync(factory, store, request, route) : 2;
+}
+
+static async Task<int> DestructiveMaintenanceAsync(ILocalTransactionFactory factory, string schema, string application,
+    string environment, long capacity)
+{
+    TimeSpan horizon = TimeSpan.FromSeconds(1);
+    var policy = new MessageRetentionPolicy(publishedPayloadRetention: horizon, inboxProtectionRetention: horizon,
+        terminalRetention: horizon, supportedRedriveHorizon: horizon, maximumDeliveryAge: horizon);
+    var store = new PostgreSqlMessagingStore(new() { Schema = schema, Retention = policy, MaximumRetainedEnvelopeBytes = capacity });
+    await using ILocalTransaction maintenance = await factory.BeginAsync("Messaging");
+    try
+    {
+        MessageMaintenanceCounts counts = await store.MaintainAsync(maintenance.Context, new(application, environment, policy));
+        return (await maintenance.CommitAsync()).Outcome == TransactionOutcome.Committed
+            && counts.PayloadsCleared == 0 && counts.ProcessingDeleted == 0 && counts.TerminalDeleted == 0 ? 0 : 12;
+    }
+    catch (PostgresException rejected) when (rejected.SqlState == "42501")
+    {
+        return 0;
+    }
 }
 
 static async Task<int> WatchAsync(ILocalTransactionFactory factory, PostgreSqlMessagingStore store, MessageReservationRequest request,

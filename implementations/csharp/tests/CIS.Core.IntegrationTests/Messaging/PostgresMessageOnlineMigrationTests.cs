@@ -15,7 +15,7 @@ namespace CIS.Tests.IntegrationTests.Messaging;
 [TestCategory("RequiresDocker")]
 [TestCategory("PostgreSql")]
 [DoNotParallelize]
-public sealed class PostgresMessageOnlineMigrationTests
+public sealed partial class PostgresMessageOnlineMigrationTests
 {
     private const string Application = PostgresMessageFixture.Application;
     private const string Environment = PostgresMessageFixture.EnvironmentName;
@@ -170,7 +170,7 @@ public sealed class PostgresMessageOnlineMigrationTests
         var older = new PostgreSqlMigrationPlan("messaging-ordinary-contract", [PostgreSqlMessagingSchema.GetMigrationModule(fixture.Schema)]);
         PostgreSqlMigrationResult compatibleSuperset = await older.PrepareAsync(fixture.Source, otherOwner.Source);
         Assert.IsTrue(compatibleSuperset.Succeeded, compatibleSuperset.Detail);
-        Assert.AreEqual(7, compatibleSuperset.Modules.Single().Completed.Count);
+        Assert.AreEqual(8, compatibleSuperset.Modules.Single().Completed.Count);
     }
 
     [TestMethod]

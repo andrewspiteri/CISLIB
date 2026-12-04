@@ -15,6 +15,8 @@ public static partial class PostgreSqlOperationSchema
     private const string LegacyV1 = "operations-v1";
     private const string OfflineV2 = "operations-offline-v2";
     private const string SchemaToken = "__CIS_OPERATIONS_SCHEMA__";
+    private const string ModuleName = "operations";
+    private const string ScopeFenceStep = "operations-lifecycle-scope-fence";
 
     /// <summary>Declares the packaged operation journal and optional lifecycle infrastructure for a selected schema.</summary>
     /// <remarks>Without an activation request, preparation leaves every previously unactivated scope in ordinary mode.</remarks>
@@ -47,7 +49,7 @@ public static partial class PostgreSqlOperationSchema
             steps.AddRange(indexes);
             steps.Add(SqlStep("operations-lifecycle-extensions", extensions, VerifyExtensionsAsync, adoptOffline: true));
             steps.Add(SqlStep("operations-lifecycle-validate", ValidateChecksSql, VerifyChecksAsync, adoptOffline: true));
-            steps.Add(SqlStep("operations-lifecycle-scope-fence", ScopeFenceSql, VerifyFenceAsync));
+            steps.Add(SqlStep(ScopeFenceStep, ScopeFenceSql, VerifyFenceAsync));
         }
 
         if (activation is not null)
@@ -64,10 +66,11 @@ public static partial class PostgreSqlOperationSchema
         }
 
         bool lifecycle = requireFeature || activation is not null;
-        return new("operations", schema, "operation-journal.1", SqlStep("operations-install-v1", installation, VerifyBaseAsync) with
+        return new(ModuleName, schema, "operation-journal.1", SqlStep("operations-install-v1", installation, VerifyBaseAsync) with
         {
             AdoptFrom = [LegacyV1, OfflineV2]
-        }, (context, token) => RecognizeAsync(context, indexes, token), VerifyBaseAsync, steps.AsReadOnly())
+        }, (context, token) => RecognizeAsync(context, indexes, token),
+            lifecycle ? VerifyBaseAsync : (context, token) => VerifyCompatibleAsync(context, indexes, token), steps.AsReadOnly())
         {
             GrantRuntime = (context, role, token) => GrantRuntimeAsync(context, role, lifecycle, token),
             VerifyRuntime = (context, token) => VerifyRuntimeAsync(context, lifecycle, activation?.CompatibleLogin, token),
@@ -83,9 +86,16 @@ public static partial class PostgreSqlOperationSchema
         ValidateScopePart(activation.Scope, 256, 256);
         ArgumentException.ThrowIfNullOrWhiteSpace(activation.CompatibleLogin);
         ArgumentNullException.ThrowIfNull(activation.RetiredLogins);
+        string[] retired = activation.RetiredLogins.ToArray();
+        if (retired.Length > 16 || retired.Any(string.IsNullOrWhiteSpace)
+            || retired.Distinct(StringComparer.Ordinal).Count() != retired.Length
+            || retired.Contains(activation.CompatibleLogin, StringComparer.Ordinal))
+        {
+            throw new ArgumentException("Supply distinct dedicated old logins, separate from the compatible login.", nameof(activation));
+        }
         return activation with
         {
-            RetiredLogins = Array.AsReadOnly(activation.RetiredLogins.ToArray())
+            RetiredLogins = Array.AsReadOnly(retired)
         };
     }
 
@@ -190,6 +200,30 @@ public static partial class PostgreSqlOperationSchema
             throw new PostgreSqlMigrationException("Operations has an incomplete or unsupported legacy lifecycle layout.");
         }
 
+        await VerifyLifecycleLayoutAsync(context, indexes, token).ConfigureAwait(false);
+        return OfflineV2;
+    }
+
+    private static async Task VerifyCompatibleAsync(PostgreSqlMigrationContext context,
+        IReadOnlyList<PostgreSqlMigrationStep> indexes, CancellationToken token)
+    {
+        await VerifyBaseAsync(context, token).ConfigureAwait(false);
+        bool installedGate = await context.HasRecordedStepAsync(ModuleName, ScopeFenceStep, token).ConfigureAwait(false);
+        if (installedGate || await HasScopeTableAsync(context, token).ConfigureAwait(false))
+        {
+            // Verify the gate before calling its activation discovery functions or accepting a rollback.
+            await VerifyFenceAsync(context, token).ConfigureAwait(false);
+            await VerifyLifecycleLayoutAsync(context, indexes, token).ConfigureAwait(false);
+        }
+        else if (await ReadPhysicalVersionAsync(context, token).ConfigureAwait(false) == LifecycleVersion)
+        {
+            await VerifyLifecycleLayoutAsync(context, indexes, token).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task VerifyLifecycleLayoutAsync(PostgreSqlMigrationContext context,
+        IReadOnlyList<PostgreSqlMigrationStep> indexes, CancellationToken token)
+    {
         await VerifyExpansionAsync(context, token).ConfigureAwait(false);
         await VerifyExtensionsAsync(context, token).ConfigureAwait(false);
         await VerifyChecksAsync(context, token).ConfigureAwait(false);
@@ -197,7 +231,6 @@ public static partial class PostgreSqlOperationSchema
         {
             await index.Verify!(context, token).ConfigureAwait(false);
         }
-        return OfflineV2;
     }
 
     private static async Task<int> ReadPhysicalVersionAsync(PostgreSqlMigrationContext context, CancellationToken token)
@@ -242,13 +275,23 @@ public static partial class PostgreSqlOperationSchema
                 SELECT 1 FROM pg_constraint AS key
                 JOIN pg_index AS idx ON idx.indexrelid = key.conindid
                 WHERE key.conrelid = to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_journal')
-                    AND key.contype = 'p' AND NOT key.condeferrable AND idx.indisvalid
+                    AND key.contype = 'p' AND key.convalidated AND key.conenforced AND NOT key.condeferrable
+                    AND idx.indisprimary AND idx.indisunique AND idx.indisvalid AND idx.indisready AND idx.indislive
+                    AND idx.indnkeyatts = 5
                     AND ARRAY(
                         SELECT attr.attname::text FROM unnest(key.conkey) WITH ORDINALITY AS item(number, position)
                         JOIN pg_attribute AS attr ON attr.attrelid = key.conrelid AND attr.attnum = item.number
-                        WHERE attr.attcollation = '"C"'::regcollation
                         ORDER BY item.position
                     ) = ARRAY['application','environment','scope','operation_name','idempotency_key']
+                    AND NOT EXISTS (
+                        SELECT 1 FROM unnest(key.conkey) AS item(number)
+                        JOIN pg_attribute AS attr ON attr.attrelid = key.conrelid AND attr.attnum = item.number
+                        WHERE attr.attcollation <> '"C"'::regcollation
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1 FROM unnest(idx.indcollation) AS item(collation_oid)
+                        WHERE item.collation_oid <> '"C"'::regcollation
+                    )
             )
             AND EXISTS (
                 SELECT 1 FROM pg_constraint
@@ -303,14 +346,28 @@ public static partial class PostgreSqlOperationSchema
                 WHERE oid IN (to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_protection'),
                              to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_protection_membership'))
                     AND relkind = 'r' AND relpersistence = 'p') = 2
-                AND (SELECT count(*) FROM pg_constraint
+                AND (SELECT count(*) FROM (VALUES
+                    (to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_journal'), 'c', ARRAY['incarnation_id']),
+                    (to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_protection'), 'r', ARRAY['protection_id','generation_id'])
+                ) AS required(target, delete_action, columns)
+                WHERE EXISTS (SELECT 1 FROM pg_constraint AS key
+                    WHERE key.conrelid = to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_protection_membership')
+                        AND key.contype = 'f' AND key.convalidated AND key.conenforced AND NOT key.condeferrable
+                        AND key.confrelid = required.target AND key.confdeltype::text = required.delete_action
+                        AND ARRAY(SELECT attr.attname::text FROM unnest(key.conkey) WITH ORDINALITY AS item(number, position)
+                            JOIN pg_attribute AS attr ON attr.attrelid = key.conrelid AND attr.attnum = item.number
+                            ORDER BY item.position) = required.columns
+                        AND ARRAY(SELECT attr.attname::text FROM unnest(key.confkey) WITH ORDINALITY AS item(number, position)
+                            JOIN pg_attribute AS attr ON attr.attrelid = key.confrelid AND attr.attnum = item.number
+                            ORDER BY item.position) = required.columns)) = 2
+                AND EXISTS (SELECT 1 FROM pg_constraint
                     WHERE conrelid = to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_protection_membership')
-                        AND contype = 'f' AND convalidated
-                        AND ((confrelid = to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_journal') AND confdeltype = 'c')
-                            OR (confrelid = to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_protection') AND confdeltype = 'r'))) = 2
+                        AND contype = 'p' AND convalidated AND NOT condeferrable
+                        AND pg_get_constraintdef(oid) = 'PRIMARY KEY (incarnation_id, protection_id)')
                 AND EXISTS (SELECT 1 FROM pg_trigger
                     WHERE tgrelid = to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_protection')
-                        AND tgname = 'operation_protection_terminal_guard' AND tgenabled IN ('O', 'A'))
+                        AND tgname = 'operation_protection_terminal_guard' AND tgenabled IN ('O', 'A')
+                        AND tgtype = 27 AND tgfoid = to_regprocedure('__CIS_OPERATIONS_SCHEMA__.guard_operation_protection()'))
                 AND (SELECT count(*) FROM pg_index
                     WHERE indexrelid IN (to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_protection_member_page'),
                                          to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_protection_pending_page'))
@@ -400,23 +457,39 @@ public static partial class PostgreSqlOperationSchema
                          FROM unnest(ARRAY['SELECT', 'INSERT']) AS grant_option(privilege))
                 """, "Operations lifecycle runtime lacks grants for activation or protection evidence.", token).ConfigureAwait(false);
         }
-        if (compatibleLogin is not null)
+        if (lifecycle || activated)
         {
-            await RequireAsync(context, "SELECT SESSION_USER::text = @login",
-                "Operations activation requires its declared runtime login.", token, ("login", compatibleLogin)).ConfigureAwait(false);
+            await RequireAsync(context, """
+                SELECT has_table_privilege('__CIS_OPERATIONS_SCHEMA__.operation_lifecycle_scope', 'SELECT')
+                    AND NOT has_table_privilege('__CIS_OPERATIONS_SCHEMA__.operation_lifecycle_scope', 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
+                    AND NOT has_any_column_privilege('__CIS_OPERATIONS_SCHEMA__.operation_lifecycle_scope', 'INSERT,UPDATE')
+                """, "Operations runtime requires read-only access to the lifecycle scope registry.", token).ConfigureAwait(false);
         }
+        if (activated || compatibleLogin is not null)
+        {
+            await using DbCommand identity = context.Command("SELECT SESSION_USER::text");
+            if (await identity.ExecuteScalarAsync(token).ConfigureAwait(false) is not string login
+                || (compatibleLogin is not null && !string.Equals(login, compatibleLogin, StringComparison.Ordinal)))
+            {
+                throw new PostgreSqlMigrationException("Operations activation requires its declared runtime login.");
+            }
+            await PostgreSqlMigrationRoleFence.RequireCompatibleAsync(context, login, token).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<bool> HasScopeTableAsync(PostgreSqlMigrationContext context, CancellationToken token)
+    {
+        await using DbCommand inventory = context.Command(InSchema("""
+            SELECT to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_lifecycle_scope') IS NOT NULL
+            """, context.Schema));
+        return await inventory.ExecuteScalarAsync(token).ConfigureAwait(false) is true;
     }
 
     private static async Task<bool> HasActivatedScopeAsync(PostgreSqlMigrationContext context, string? login, CancellationToken token)
     {
-        await using (DbCommand inventory = context.Command(InSchema("""
-            SELECT to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_lifecycle_scope') IS NOT NULL
-            """, context.Schema)))
+        if (!await HasScopeTableAsync(context, token).ConfigureAwait(false))
         {
-            if (await inventory.ExecuteScalarAsync(token).ConfigureAwait(false) is not true)
-            {
-                return false;
-            }
+            return false;
         }
 
         await using DbCommand command = login is null
@@ -457,14 +530,45 @@ public static partial class PostgreSqlOperationSchema
     private static async Task ActivateAsync(PostgreSqlMigrationContext context,
         PostgreSqlOperationLifecycleActivation activation, CancellationToken token)
     {
+        if (!string.Equals(context.RuntimeRole, activation.CompatibleLogin, StringComparison.Ordinal))
+        {
+            throw new PostgreSqlMigrationException("The selected runtime role differs from the Operations activation login.");
+        }
         await using (DbCommand ownership = context.Command(OwnerLockSql(shared: false),
             [("schema", context.Schema), .. OwnerParameters(activation)]))
         {
             await ownership.ExecuteNonQueryAsync(token).ConfigureAwait(false);
         }
-        await PostgreSqlMigrationRoleFence.RequireRetiredAsync(context, activation.CompatibleLogin,
-            activation.RetiredLogins, token).ConfigureAwait(false);
         await VerifyBackfillAsync(context, activation, token).ConfigureAwait(false);
+        bool? existing = await ReadActivationAsync(context, activation, token).ConfigureAwait(false);
+        if (existing is false)
+        {
+            throw new PostgreSqlMigrationException("The operation lifecycle scope is already bound to another runtime login.");
+        }
+        if (existing is true)
+        {
+            if (activation.RetiredLogins.Count == 0)
+            {
+                await PostgreSqlMigrationRoleFence.RequireCompatibleAsync(context, activation.CompatibleLogin, token).ConfigureAwait(false);
+            }
+            else
+            {
+                await PostgreSqlMigrationRoleFence.RequireRetiredOrRemovedAsync(context, activation.CompatibleLogin,
+                    activation.RetiredLogins, token).ConfigureAwait(false);
+            }
+            return;
+        }
+
+        if (activation.RetiredLogins.Count == 0)
+        {
+            await PostgreSqlMigrationRoleFence.RequireCompatibleAsync(context, activation.CompatibleLogin, token).ConfigureAwait(false);
+            await VerifyFreshScopeAsync(context, activation, token).ConfigureAwait(false);
+        }
+        else
+        {
+            await PostgreSqlMigrationRoleFence.RequireRetiredAsync(context, activation.CompatibleLogin,
+                activation.RetiredLogins, token).ConfigureAwait(false);
+        }
 
         await using DbCommand command = context.Command(InSchema("""
             INSERT INTO __CIS_OPERATIONS_SCHEMA__.operation_lifecycle_scope
@@ -476,14 +580,45 @@ public static partial class PostgreSqlOperationSchema
         await VerifyActivationAsync(context, activation, token).ConfigureAwait(false);
     }
 
-    private static Task VerifyActivationAsync(PostgreSqlMigrationContext context,
-        PostgreSqlOperationLifecycleActivation activation, CancellationToken token) =>
-        RequireAsync(context, """
-            SELECT EXISTS (SELECT 1 FROM __CIS_OPERATIONS_SCHEMA__.operation_lifecycle_scope
-                WHERE application = @application AND environment = @environment AND scope = @scope
-                    AND compatible_login = @login)
-            """, "The operation lifecycle scope is inactive or is bound to another runtime login.", token,
-            [.. OwnerParameters(activation), ("login", activation.CompatibleLogin)]);
+    private static async Task VerifyFreshScopeAsync(PostgreSqlMigrationContext context,
+        PostgreSqlOperationLifecycleActivation activation, CancellationToken token)
+    {
+        // Wait within the migration lock budget for in-flight legacy writes to become visible. Old writers
+        // do not take the owner advisory lock, but their admitted journal work holds a table write lock.
+        await using (DbCommand barrier = context.Command(InSchema("""
+            SET LOCAL row_security = off;
+            LOCK TABLE __CIS_OPERATIONS_SCHEMA__.operation_journal IN SHARE MODE
+            """, context.Schema)))
+        {
+            await barrier.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        await RequireAsync(context, """
+            SELECT NOT EXISTS (SELECT 1 FROM __CIS_OPERATIONS_SCHEMA__.operation_journal
+                WHERE application = @application AND environment = @environment AND scope = @scope)
+            AND NOT EXISTS (SELECT 1 FROM __CIS_OPERATIONS_SCHEMA__.operation_protection
+                WHERE application = @application AND environment = @environment AND scope = @scope)
+            """, "This Operations scope has retained evidence. Declare and retire its old logins before activation.", token,
+            OwnerParameters(activation)).ConfigureAwait(false);
+    }
+
+    private static async Task<bool?> ReadActivationAsync(PostgreSqlMigrationContext context,
+        PostgreSqlOperationLifecycleActivation activation, CancellationToken token)
+    {
+        await using DbCommand command = context.Command(InSchema("""
+            SELECT compatible_login = @login FROM __CIS_OPERATIONS_SCHEMA__.operation_lifecycle_scope
+            WHERE application = @application AND environment = @environment AND scope = @scope
+            """, context.Schema), [.. OwnerParameters(activation), ("login", activation.CompatibleLogin)]);
+        return await command.ExecuteScalarAsync(token).ConfigureAwait(false) as bool?;
+    }
+
+    private static async Task VerifyActivationAsync(PostgreSqlMigrationContext context,
+        PostgreSqlOperationLifecycleActivation activation, CancellationToken token)
+    {
+        if (await ReadActivationAsync(context, activation, token).ConfigureAwait(false) is not true)
+        {
+            throw new PostgreSqlMigrationException("The operation lifecycle scope is inactive or is bound to another runtime login.");
+        }
+    }
 
     internal static string OwnerLockSql(bool shared) => $"""
         SELECT pg_catalog.pg_advisory_xact_lock{(shared ? "_shared" : "")}(

@@ -113,11 +113,19 @@ operations, including externally scheduled retention workers.
    the prepared adapter. A compatible operation or maintenance transaction that
    selected ordinary behavior must settle before activation can acquire the lock.
 
+For a verified empty scope with no prior deployment, supply an empty retired
+login list. Preparation checks for existing operations and protection headers
+while holding the scope barrier and a bounded journal lock. Repeat preparation
+of an already activated scope checks the compatible login and existing
+protections. An obsolete login may be removed after activation completes.
+
 Keep rollout and rollback artifacts on the prepared adapter after the first
 protection. Disabling creation in `OperationProtectionKindOptions` retains the
 same authoritative reads, maintenance, release and recovery behavior. Continue
 using the same compatible login. The routine rollback keeps migration history,
-new columns, incarnation identities and protection records. Retry unsuccessful
+new columns, incarnation identities and protection records. Readiness verifies
+the installed gate and protection structures even when the target declares only
+the base journal. Retry unsuccessful
 or uncertain preparation with the same plan. It reconciles previously committed
 work and verifies concurrent indexes before completing.
 

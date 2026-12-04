@@ -88,8 +88,14 @@ structures as adopted. It verifies the required relations, keys, expiry index
 and runtime privileges on every run. The optional `session_metadata` extension
 is selected with `-- --session-metadata`. It can remain across rollback because
 the default runtime accepts it and preserves the original session contract.
-The host verifies only at startup. Management and application schemas have
-their own separate preparation.
+Earlier runtimes also accept later applied entries in the same contract,
+provided the required structures and known checksums still match. The portal
+schema owner also owns migration history and grants runtime access to it
+through SELECT. Later migrations that add owned permanent tables or sequences
+can declare them in an optional `owned_relations text[]` column on their history
+row, in the same transaction that creates them. Unregistered relations fail
+readiness. The host verifies a read-only snapshot at startup. Management and
+application schemas have their own separate preparation.
 
 `server.mts` is the ordinary documented [Next custom-server entry](https://nextjs.org/docs/app/guides/custom-server).
 The extra entry is necessary to join the actual PostgreSQL pool and native OIDC

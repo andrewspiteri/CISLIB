@@ -7,6 +7,9 @@ change_id: CIS-0032
 
 # Online migration correction report
 
+The [PR 25 review follow-up](review-corrections.md) records the subsequent
+corrections and separates their verification from this original revision.
+
 The selected checkout was `codex/rm10-scheduler-triggers` at
 `cedfbfcf0265ebabd7054ec2434a443958123d73`, with unrelated Scheduler work
 in the working tree. That commit is an ancestor of the audited

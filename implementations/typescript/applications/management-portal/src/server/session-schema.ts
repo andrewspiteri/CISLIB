@@ -42,28 +42,37 @@ const extraKeys = {
 
 export interface SessionHistory {
   readonly step: string;
+  readonly contract: string;
   readonly checksum: string;
   readonly provenance: "installed" | "adopted" | "applied";
+}
+
+interface SessionStructure {
+  readonly names: ReadonlySet<string>;
+  readonly history: SessionHistory[];
 }
 
 export function checksum(sql: string): string {
   return createHash("sha256").update(sql.replaceAll("\r\n", "\n")).digest("hex");
 }
 
-export async function inspectSessionStructure(connection: SessionConnection, schema: string): Promise<Set<string>> {
-  const objects = await connection.query<{ relname: string; ordinary: boolean }>(
-    `SELECT c.relname,c.relkind='r' AND c.relpersistence='p' AND NOT c.relrowsecurity AS ordinary
+export async function inspectSessionStructure(connection: SessionConnection, schema: string): Promise<SessionStructure> {
+  const objects = await connection.query<{ relname: string; kind: string; durable: boolean; owned: boolean }>(
+    `SELECT c.relname,c.relkind AS kind,c.relpersistence='p' AND NOT c.relrowsecurity AS durable,
+        c.relowner=n.nspowner AS owned
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname=$1 AND c.relkind IN ('r','p','v','m','S','f') ORDER BY c.relname LIMIT 10`, [schema]);
-  const allowed = new Set([...Object.keys(baseColumns), ...Object.keys(extraColumns)]);
+      WHERE n.nspname=$1 AND c.relkind IN ('r','p','v','m','S','f')`, [schema]);
+  const known = new Set([...Object.keys(baseColumns), ...Object.keys(extraColumns)]);
   const names = new Set(objects.rows.map(row => row.relname));
-  if (objects.rows.some(row => !row.ordinary || !allowed.has(row.relname))) {
+  if (objects.rows.some(row => !row.durable || (known.has(row.relname) ? row.kind !== "r"
+    : !row.owned || (row.kind !== "r" && row.kind !== "S")))) {
     throw new Error("The selected portal schema contains foreign or incompatible relations.");
   }
-  if (names.size === 0) { return names; }
+  if (names.size === 0) { return { names, history: [] }; }
   if (Object.keys(baseColumns).some(name => !names.has(name))) {
     throw new Error("The selected portal schema has incomplete session structures.");
   }
+  const knownNames = [...names].filter(name => known.has(name));
   const version = await connection.query<{ version: number; schema: string }>(
     "SELECT version,current_schema() AS schema FROM portal_schema_version LIMIT 2");
   if (version.rows.length !== 1 || version.rows[0]?.version !== 1 || version.rows[0]?.schema !== schema) {
@@ -76,11 +85,14 @@ export async function inspectSessionStructure(connection: SessionConnection, sch
         pg_get_expr(d.adbin,d.adrelid) AS initial
       FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
         LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
-      WHERE n.nspname=$1 AND c.relname=ANY($2) AND a.attnum>0 AND NOT a.attisdropped`, [schema, [...names]]);
+      WHERE n.nspname=$1 AND c.relname=ANY($2) AND a.attnum>0 AND NOT a.attisdropped`, [schema, knownNames]);
   const keys = await connection.query<{ relation: string; member: string }>(
     `SELECT c.relname AS relation, pg_get_constraintdef(x.oid) AS member
       FROM pg_constraint x JOIN pg_class c ON c.oid=x.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname=$1 AND c.relname=ANY($2) AND x.convalidated`, [schema, [...names]]);
+      WHERE n.nspname=$1 AND c.relname=ANY($2) AND x.convalidated
+        AND (x.conindid=0 OR EXISTS (
+          SELECT 1 FROM pg_index i WHERE i.indexrelid=x.conindid AND i.indisvalid AND i.indisready AND i.indislive))`,
+    [schema, knownNames]);
   const requiredColumns: Record<string, string[]> = { ...baseColumns, ...extraColumns };
   assertMembers(requiredColumns, columns.rows, names);
   assertMembers({ ...baseKeys, ...extraKeys }, keys.rows, names);
@@ -103,7 +115,11 @@ export async function inspectSessionStructure(connection: SessionConnection, sch
             AND pg_get_indexdef(i.indexrelid,1,false)='expires' AND i.indnkeyatts=1 AND i.indpred IS NULL AS valid
        FROM pg_index i WHERE i.indexrelid=to_regclass('sessions_expiry')`);
   if (expiry.rows[0]?.valid !== true) { throw new Error("The portal session expiry index is incompatible."); }
-  return names;
+  if (!names.has("portal_schema_history") && [...names].some(name => !known.has(name))) {
+    throw new Error("The selected portal schema contains foreign or incompatible relations.");
+  }
+  const history = names.has("portal_schema_history") ? await readSessionHistory(connection, schema, names, known) : [];
+  return { names, history };
 }
 
 function assertMembers(expected: Record<string, string[]>, actual: { relation: string; member: string }[], names: Set<string>): void {
@@ -114,20 +130,57 @@ function assertMembers(expected: Record<string, string[]>, actual: { relation: s
   }
 }
 
-export async function readSessionHistory(connection: SessionConnection, names: Set<string>): Promise<SessionHistory[]> {
-  if (!names.has("portal_schema_history")) { return []; }
-  const history = await connection.query<SessionHistory & { contract: string }>(
-    "SELECT step,checksum,provenance,contract FROM portal_schema_history ORDER BY step LIMIT 3");
-  const initial = history.rows[0];
-  const extension = history.rows[1];
-  if (history.rows.length > 2 || history.rows.some(row => row.contract !== sessionContract)
-    || initial?.step !== initialSessionStep || initial.checksum !== initialSessionChecksum ||
+async function readSessionHistory(connection: SessionConnection, schema: string, names: Set<string>,
+  known: Set<string>): Promise<SessionHistory[]> {
+  const trust = await connection.query<{ trusted: boolean }>(
+    `SELECT c.relowner=n.nspowner
+       AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal)
+       AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) acl
+                       WHERE acl.grantee<>c.relowner AND acl.privilege_type<>'SELECT')
+       AND NOT EXISTS (SELECT 1 FROM pg_attribute a CROSS JOIN LATERAL aclexplode(a.attacl) acl
+                       WHERE a.attrelid=c.oid AND acl.grantee<>c.relowner AND acl.privilege_type<>'SELECT') AS trusted
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname=$1 AND c.relname='portal_schema_history'`, [schema]);
+  if (trust.rows[0]?.trusted !== true) {
+    throw new Error("The portal session migration history requires protected schema-owner provenance.");
+  }
+  const history = await connection.query<SessionHistory & { owned_relations: unknown }>(
+    `SELECT step,checksum,provenance,contract,to_jsonb(h)->'owned_relations' AS owned_relations
+      FROM portal_schema_history h ORDER BY step COLLATE "C"`);
+  const initial = history.rows.find(row => row.step === initialSessionStep);
+  const extension = history.rows.find(row => row.step === sessionExtension);
+  if (initial?.checksum !== initialSessionChecksum || initial.owned_relations !== null ||
     (initial.provenance !== "installed" && initial.provenance !== "adopted") ||
-    (extension !== undefined && (extension.step !== sessionExtension || extension.checksum !== extensionChecksum ||
+    (extension !== undefined && (extension.checksum !== extensionChecksum || extension.owned_relations !== null ||
       (extension.provenance !== "applied" && extension.provenance !== "adopted") || !names.has("session_metadata")))) {
     throw new Error("The portal session migration history is inconsistent or incompatible.");
   }
-  return history.rows;
+  const declared = new Set<string>();
+  const completed: SessionHistory[] = [];
+  for (const row of history.rows) {
+    const knownStep = row.step === initialSessionStep || row.step === sessionExtension;
+    const number = /^([0-9]{3,8})-[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u.exec(row.step)?.[1];
+    if (row.contract !== sessionContract || !/^[0-9a-f]{64}$/u.test(row.checksum) ||
+        (!knownStep && (row.step.length > 128 || number === undefined || Number(number) < 3 || row.provenance !== "applied"))) {
+      throw new Error("The portal session migration history is inconsistent or incompatible.");
+    }
+    if (row.owned_relations !== null) {
+      if (!Array.isArray(row.owned_relations)) {
+        throw new Error("The portal session extension declarations are invalid.");
+      }
+      for (const relation of row.owned_relations) {
+        if (typeof relation !== "string" || known.has(relation) || declared.has(relation) || !names.has(relation)) {
+          throw new Error("The portal session extension declarations are invalid.");
+        }
+        declared.add(relation);
+      }
+    }
+    completed.push({ step: row.step, checksum: row.checksum, provenance: row.provenance, contract: row.contract });
+  }
+  if ([...names].some(name => !known.has(name) && !declared.has(name))) {
+    throw new Error("The selected portal schema contains foreign or incompatible relations.");
+  }
+  return completed;
 }
 
 export async function recordSessionMigration(connection: PoolClient, step: string, provenance: SessionHistory["provenance"]): Promise<void> {
@@ -136,16 +189,34 @@ export async function recordSessionMigration(connection: PoolClient, step: strin
     [step, sessionContract, digest, provenance]);
 }
 
-export async function verifySessionRuntime(connection: SessionConnection, schema: string): Promise<SessionHistory[]> {
-  const names = await inspectSessionStructure(connection, schema);
-  const history = await readSessionHistory(connection, names);
-  if (history.length === 0 || (names.has("session_metadata") && history.length !== 2)) {
+export async function verifySessionRuntime(pool: Pool, schema: string): Promise<SessionHistory[]> {
+  const connection = await pool.connect();
+  let discard = false;
+  try {
+    await connection.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const history = await inspectRuntimeAccess(connection, schema);
+    await connection.query("COMMIT");
+    return history;
+  } catch (error) {
+    try { await connection.query("ROLLBACK"); }
+    catch { discard = true; }
+    throw error;
+  } finally {
+    connection.release(discard);
+  }
+}
+
+async function inspectRuntimeAccess(connection: PoolClient, schema: string): Promise<SessionHistory[]> {
+  const { names, history } = await inspectSessionStructure(connection, schema);
+  if (history.length === 0 || (names.has("session_metadata") && !history.some(row => row.step === sessionExtension))) {
     throw new Error("Prepare the portal session schema explicitly before startup.");
   }
   const access = await connection.query<{ allowed: boolean }>(
     `SELECT has_schema_privilege($1,'USAGE') AND NOT has_schema_privilege($1,'CREATE')
           AND has_table_privilege('portal_schema_history','SELECT')
           AND NOT has_table_privilege('portal_schema_history','INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
+          AND NOT has_any_column_privilege('portal_schema_history','INSERT,UPDATE')
+          AND NOT EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspname=$1 AND pg_has_role(session_user,n.nspowner,'MEMBER'))
           AND NOT EXISTS (
               SELECT 1 FROM unnest(ARRAY['users','accounts','sessions','verification_token']) AS t(relation)
               CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS p(privilege)

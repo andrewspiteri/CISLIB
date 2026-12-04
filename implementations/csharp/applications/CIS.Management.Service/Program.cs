@@ -56,7 +56,8 @@ internal static class Program
                 delivery: deploymentAction ? null
                     : ManagementDeliveryOptions.FromConfiguration(configuration.GetSection("Delivery")),
                 backend: ManagementBackendOptions.FromConfiguration(configuration.GetSection("Backend")),
-                configuration: ManagementConfigurationOptions.FromConfiguration(configuration.GetSection("Configuration")));
+                configuration: ManagementConfigurationOptions.FromConfiguration(configuration.GetSection("Configuration")),
+                enforceMessagingExpiry: configuration.GetValue("DatabaseContracts:EnforceMessagingExpiry", false));
         }
         finally
         {

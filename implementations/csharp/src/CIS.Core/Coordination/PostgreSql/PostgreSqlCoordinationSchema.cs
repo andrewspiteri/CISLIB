@@ -6,6 +6,21 @@ namespace CIS.Coordination.PostgreSql;
 /// <summary>Explicit, atomic, one-time installation. Registration and construction perform no migration or I/O.</summary>
 public static class PostgreSqlCoordinationSchema
 {
+    internal const string DurableAllocatorSql = """
+        EXISTS (
+            SELECT 1 FROM pg_class c JOIN pg_sequence s ON s.seqrelid=c.oid
+            WHERE c.oid=to_regclass(@sequence) AND c.relkind='S' AND c.relpersistence='p'
+                AND s.seqtypid='bigint'::regtype AND s.seqstart=1 AND s.seqincrement=1
+                AND s.seqmin=1 AND s.seqmax=9223372036854775807 AND s.seqcache=1 AND NOT s.seqcycle
+                AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass
+                                AND d.objid=c.oid AND d.deptype IN ('a','i')))
+        """;
+
+    internal const string DurableGrantsSql = """
+        EXISTS (
+            SELECT 1 FROM pg_class c WHERE c.oid=to_regclass(@grants) AND c.relkind='r' AND c.relpersistence='p')
+        """;
+
     /// <summary>Gets the only authority schema version interpreted by this adapter.</summary>
     public const int Version = 1;
 
@@ -63,20 +78,22 @@ public static class PostgreSqlCoordinationSchema
         string schema = PostgreSqlMigrationContext.QuoteIdentifier(context.Schema);
         await using DbCommand command = context.Command($"""
             SELECT current_setting('server_version_num')::integer >= 180000 AND current_setting('server_encoding')='UTF8'
-                AND current_setting('block_size')::integer >= 8192
+                AND current_setting('block_size')::integer >= 8192 AND NOT pg_is_in_recovery()
                 AND (SELECT count(*)=1 AND bool_and(singleton AND version=1 AND authority_id=@authority)
                      FROM {schema}.authority_metadata)
                 AND EXISTS (
-                    SELECT 1 FROM pg_sequence s
-                    WHERE s.seqrelid=to_regclass(@sequence) AND s.seqtypid='bigint'::regtype
-                        AND s.seqstart=1 AND s.seqincrement=1 AND s.seqmin=1 AND s.seqmax=9223372036854775807
-                        AND s.seqcache=1 AND NOT s.seqcycle
-                        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass
-                                        AND d.objid=s.seqrelid AND d.deptype IN ('a','i')))
+                    SELECT 1 FROM pg_class c WHERE c.oid=to_regclass(@metadata) AND c.relkind='r' AND c.relpersistence='p')
+                AND {DurableAllocatorSql}
+                AND {DurableGrantsSql}
                 AND EXISTS (
-                    SELECT 1 FROM pg_constraint c
-                    WHERE c.conrelid=to_regclass(@grant) AND c.contype='p'
+                    SELECT 1 FROM pg_constraint c JOIN pg_index i ON i.indexrelid=c.conindid
+                    WHERE c.conrelid=to_regclass(@grants) AND c.contype='p' AND NOT c.condeferrable
+                        AND i.indisvalid AND i.indisready AND i.indislive
                         AND pg_get_constraintdef(c.oid)='PRIMARY KEY (environment, execution_scope, duty_id, resource_id)')
+                AND EXISTS (
+                    SELECT 1 FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+                    WHERE a.attrelid=to_regclass(@grants) AND a.attname='released' AND NOT a.attisdropped
+                        AND pg_get_expr(d.adbin,d.adrelid)='true')
                 AND NOT EXISTS (
                     SELECT 1 FROM (VALUES
                         ('environment','text',true),('execution_scope','text',true),('duty_id','text',true),
@@ -85,10 +102,12 @@ public static class PostgreSqlCoordinationSchema
                         ('expires_at','timestamp with time zone',false),('released','boolean',true)
                     ) AS expected(column_name,data_type,required)
                     WHERE NOT EXISTS (
-                        SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass(@grant)
+                        SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass(@grants)
                             AND NOT a.attisdropped AND a.attname=expected.column_name
-                            AND format_type(a.atttypid,a.atttypmod)=expected.data_type AND a.attnotnull=expected.required))
-            """, ("authority", authorityId), ("sequence", schema + ".grant_generation"), ("grant", schema + ".ownership_grant"));
+                            AND format_type(a.atttypid,a.atttypmod)=expected.data_type AND a.attnotnull=expected.required
+                            AND (expected.data_type<>'text' OR a.attcollation='pg_catalog."C"'::regcollation)))
+            """, ("authority", authorityId), ("metadata", schema + ".authority_metadata"),
+            ("sequence", schema + ".grant_generation"), ("grants", schema + ".ownership_grant"));
         if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not true)
         {
             throw new PostgreSqlMigrationException("Coordination authority, grant shape or generation allocator is incompatible.");

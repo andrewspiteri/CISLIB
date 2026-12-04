@@ -14,19 +14,8 @@ public sealed partial class PostgreSqlCoordinationProvider
             SELECT metadata.version, metadata.authority_id,
                 current_setting('server_encoding') = 'UTF8', current_setting('block_size')::integer >= 8192,
                 current_setting('server_version_num')::integer >= 180000,
-                EXISTS
-                (
-                    SELECT 1 FROM pg_class AS allocator JOIN pg_sequence AS sequence ON sequence.seqrelid = allocator.oid
-                    WHERE allocator.oid = to_regclass(@sequence) AND allocator.relkind = 'S' AND allocator.relpersistence = 'p'
-                        AND sequence.seqtypid = 'bigint'::regtype AND sequence.seqstart = 1 AND sequence.seqincrement = 1
-                        AND sequence.seqmin = 1 AND sequence.seqmax = 9223372036854775807
-                        AND sequence.seqcache = 1 AND NOT sequence.seqcycle
-                        AND NOT EXISTS (SELECT 1 FROM pg_depend AS dependency
-                            WHERE dependency.classid = 'pg_class'::regclass AND dependency.objid = allocator.oid
-                                AND dependency.deptype IN ('a', 'i'))
-                ),
-                EXISTS (SELECT 1 FROM pg_class AS grants WHERE grants.oid = to_regclass(@grants)
-                    AND grants.relkind = 'r' AND grants.relpersistence = 'p'),
+                {PostgreSqlCoordinationSchema.DurableAllocatorSql},
+                {PostgreSqlCoordinationSchema.DurableGrantsSql},
                 NOT pg_is_in_recovery()
             FROM {settings.Metadata} AS metadata WHERE metadata.singleton
             """);

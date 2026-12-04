@@ -3,7 +3,7 @@ import { captureStoreConfig } from "../src/server/config.ts";
 import { createSessionStore } from "../src/server/store.ts";
 import type { PoolClient } from "pg";
 import {
-  checksum, initialSessionChecksum, initialSessionStep, inspectSessionStructure, readSessionHistory,
+  checksum, initialSessionChecksum, initialSessionStep, inspectSessionStructure,
   recordSessionMigration, sessionContract, sessionExtension, sessionExtensionSql, verifySessionRuntime
 } from "../src/server/session-schema.ts";
 
@@ -89,8 +89,7 @@ function databaseIdentitySql(): string {
 }
 
 async function prepare(client: PoolClient, selected: string, runtimeRole: string, requireExtension: boolean): Promise<void> {
-  const names = await inspectSessionStructure(client, selected);
-  const history = await readSessionHistory(client, names);
+  const { names, history } = await inspectSessionStructure(client, selected);
   const fresh = names.size === 0;
   if (fresh) {
     const sql = await readFile(new URL("../sql/001-sessions.sql", import.meta.url), "utf8");
@@ -124,6 +123,5 @@ async function prepare(client: PoolClient, selected: string, runtimeRole: string
   if (requireExtension || hadExtension) {
     await client.query(`GRANT SELECT ON session_metadata TO ${role}`);
   }
-  const verified = await inspectSessionStructure(client, selected);
-  await readSessionHistory(client, verified);
+  await inspectSessionStructure(client, selected);
 }

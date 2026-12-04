@@ -99,6 +99,12 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
         return path;
     }
 
+    internal Task<IConnection> ConnectAuditProbeAsync(CancellationToken cancellationToken)
+    {
+        OwnedRabbitService owned = broker ?? throw new InvalidOperationException("The fixture has no owned RabbitMQ broker.");
+        return owned.CreateConnectionFactory(owned.CaptureInformation().Principals["setup"]).CreateConnectionAsync(cancellationToken);
+    }
+
     internal async Task PublishRuleAuditAsync(EncodedMessage message, bool trusted = true)
     {
         OwnedRabbitService owned = broker ?? throw new InvalidOperationException("The fixture has no owned RabbitMQ broker.");
@@ -114,7 +120,8 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
     internal static async Task<ManagementHostFixture> CreateAsync(int replicas = 2, bool start = true,
         long maximumRetainedEnvelopeBytes = 64L * 1024 * 1024, ManagementBackendOptions? backendOptions = null,
         ManagementConfigurationOptions? configuration = null, string? initialInstanceNameA = null, string? initialInstanceNameB = null,
-        string? ruleAuditManagedApplication = null)
+        string? ruleAuditManagedApplication = null, bool enforceMessagingExpiry = false,
+        Func<ManagementHostFixture, Task>? prepareDatabase = null)
     {
         var fixture = new ManagementHostFixture();
         try
@@ -159,7 +166,7 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
                 new("rm07_" + suffix), basePath: "/platform", operationsSchema: "rm07_op_" + suffix,
                 messagingSchema: "rm07_msg_" + suffix, delivery: delivery,
                 backend: backendOptions ?? new(mode: replicas > 1 ? ManagementDeploymentMode.Shared : ManagementDeploymentMode.Standalone),
-                configuration: configuration);
+                configuration: configuration, enforceMessagingExpiry: enforceMessagingExpiry);
             await fixture.ProvisionRuntimeAsync(role, password);
             var services = new ServiceCollection();
             services.AddCisAdoNetDatabase("management", _ => fixture.Source, new()
@@ -168,7 +175,14 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
             });
             fixture.setup = services.BuildServiceProvider();
             ILocalTransactionFactory transactions = fixture.setup.GetRequiredService<ILocalTransactionFactory>();
-            await fixture.PrepareDatabaseAsync();
+            if (prepareDatabase is null)
+            {
+                await fixture.PrepareDatabaseAsync();
+            }
+            else
+            {
+                await prepareDatabase(fixture);
+            }
             var store = new PostgreSqlManagementStore(transactions, fixture.Options.Persistence);
             ManagementStoreResult<ManagementRegistrationReceipt> a = await store.RegisterAsync(Owner("workload-a", "managed-a"),
                 fixture.RegistrationA, Request(initialInstanceNameA ?? "seed-a"));

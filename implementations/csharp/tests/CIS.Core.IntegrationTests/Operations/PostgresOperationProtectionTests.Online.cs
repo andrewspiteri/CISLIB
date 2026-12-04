@@ -23,6 +23,7 @@ public sealed partial class PostgresOperationProtectionTests
         string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         string alphaOwner = original.Application.Application;
         string environment = original.Application.Environment;
+        bool removedOldAlpha = false;
         using var historical = new HistoricalMigrationFixture();
         await historical.BuildAsync();
         try
@@ -123,6 +124,10 @@ public sealed partial class PostgresOperationProtectionTests
             });
             await historical.RunAsync(alphaCredentials, "operations", "denied", original.Schema, alphaOwner, environment,
                 "tenant-alpha", "historical-reentry");
+            await original.ExecuteAsync($"DROP OWNED BY {oldAlpha}; DROP ROLE {oldAlpha};");
+            removedOldAlpha = true;
+            PostgreSqlMigrationResult repeated = await activePlan.PrepareAsync(original.Source, runtime.Source);
+            Assert.IsTrue(repeated.Succeeded, repeated.Detail);
             await using (NpgsqlConnection observer = await original.Source.OpenConnectionAsync())
             await using (var pending = new NpgsqlCommand($"""
                 SELECT count(*) FROM {original.JournalTable} WHERE scope = 'tenant-beta' AND incarnation_id IS NULL
@@ -165,6 +170,18 @@ public sealed partial class PostgresOperationProtectionTests
             var rollbackPlan = new PostgreSqlMigrationPlan("operations-compatible-rollback",
                 [PostgreSqlOperationSchema.GetMigrationModule(original.Schema)]);
             Assert.IsTrue((await rollbackPlan.PrepareAsync(original.Source, runtime.Source)).Succeeded);
+            await original.ExecuteAsync($"ALTER TABLE {original.JournalTable} DISABLE ROW LEVEL SECURITY");
+            try
+            {
+                PostgreSqlMigrationResult drift = await rollbackPlan.ValidateAsync(runtime.Source);
+                Assert.IsFalse(drift.Succeeded);
+                StringAssert.Contains(drift.Detail ?? "", "packaged scoped lifecycle fence");
+            }
+            finally
+            {
+                await original.ExecuteAsync($"ALTER TABLE {original.JournalTable} ENABLE ROW LEVEL SECURITY");
+            }
+            Assert.IsTrue((await rollbackPlan.ValidateAsync(runtime.Source)).Succeeded);
             await using PostgresOperationFixture rollback = original.OpenClient(compatible, password,
                 new(ShortBase, ShortBase), Policies(acceptNew: false), prepared: true);
             await using AsyncServiceScope rollbackScope = rollback.CreateScope();
@@ -190,10 +207,91 @@ public sealed partial class PostgresOperationProtectionTests
         }
         finally
         {
+            if (!removedOldAlpha)
+            {
+                await original.ExecuteAsync($"DROP OWNED BY {oldAlpha}; DROP ROLE {oldAlpha};");
+            }
             await original.ExecuteAsync($"""
-                DROP OWNED BY {oldAlpha}, {oldBeta}, {compatible};
-                DROP ROLE {oldAlpha}, {oldBeta}, {compatible};
+                DROP OWNED BY {oldBeta}, {compatible};
+                DROP ROLE {oldBeta}, {compatible};
                 """);
+        }
+    }
+
+    [TestMethod]
+    public async Task PreparationRejectsAnExtraNoncollatableJournalPrimaryKeyColumnBeforeAdoption()
+    {
+        await using PostgresOperationFixture original = await PostgresOperationFixture.CreateAsync();
+        string login = "cis_bad_key_" + Guid.NewGuid().ToString("N");
+        string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        await original.ExecuteAsync($"CREATE ROLE {login} LOGIN PASSWORD '{password}'");
+        try
+        {
+            await original.ExecuteAsync($"""
+                ALTER TABLE {original.JournalTable} DROP CONSTRAINT operation_journal_pkey,
+                    ADD PRIMARY KEY (application, environment, scope, operation_name, idempotency_key, claim_xid)
+                """);
+            await using PostgresOperationFixture runtime = original.OpenClient(login, password, prepared: true);
+            var plan = new PostgreSqlMigrationPlan("operations-malformed-baseline",
+                [PostgreSqlOperationSchema.GetMigrationModule(original.Schema)]);
+            PostgreSqlMigrationResult result = await plan.PrepareAsync(original.Source, runtime.Source);
+            Assert.AreEqual(PostgreSqlMigrationOutcome.Failed, result.Outcome);
+            StringAssert.Contains(result.Detail ?? "", "exact ordinal idempotency key");
+
+            await using NpgsqlConnection observer = await original.Source.OpenConnectionAsync();
+            await using var history = new NpgsqlCommand($"SELECT to_regclass('{original.Qualified("cis_migration_history")}') IS NULL", observer);
+            Assert.AreEqual(true, await history.ExecuteScalarAsync());
+        }
+        finally
+        {
+            await original.ExecuteAsync($"DROP OWNED BY {login}; DROP ROLE {login};");
+        }
+    }
+
+    [TestMethod]
+    public async Task FreshOperationsInstallationActivatesWithoutInventedRetiredLogin()
+    {
+        await using PostgresOperationFixture original = await PostgresOperationFixture.CreateAsync();
+        string schema = "cis_fresh_operations_" + Guid.NewGuid().ToString("N");
+        string login = "cis_fresh_" + Guid.NewGuid().ToString("N");
+        string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        await original.ExecuteAsync($"CREATE ROLE {login} LOGIN PASSWORD '{password}'");
+        try
+        {
+            await using PostgresOperationFixture runtime = original.OpenClient(login, password, prepared: true);
+            var activation = new PostgreSqlOperationLifecycleActivation(original.Application.Application,
+                original.Application.Environment, "tenant-fresh", login, []);
+            var plan = new PostgreSqlMigrationPlan("operations-fresh",
+                [PostgreSqlOperationSchema.GetMigrationModule(schema, activation: activation)]);
+            PostgreSqlMigrationResult result = await plan.PrepareAsync(original.Source, runtime.Source);
+            Assert.IsTrue(result.Succeeded, result.Detail);
+            PostgreSqlMigrationHistory install = result.Modules.Single().Completed.Single(step => step.Id == "operations-install-v1");
+            Assert.AreEqual("installed", install.Provenance);
+            Assert.IsTrue((await plan.ValidateAsync(runtime.Source)).Succeeded);
+            Assert.IsTrue((await plan.PrepareAsync(original.Source, runtime.Source)).Succeeded);
+
+            await using (NpgsqlConnection fixtureConnection = await original.Source.OpenConnectionAsync())
+            await using (var seed = new NpgsqlCommand($"""
+                INSERT INTO "{schema}".operation_journal
+                    (application, environment, scope, operation_name, idempotency_key, fingerprint_contract,
+                        fingerprint_version, fingerprint)
+                VALUES (@application, @environment, 'tenant-existing', 'Debit', 'legacy', 'fixture', 1, @fingerprint)
+                """, fixtureConnection))
+            {
+                seed.Parameters.AddWithValue("application", activation.Application);
+                seed.Parameters.AddWithValue("environment", activation.Environment);
+                seed.Parameters.AddWithValue("fingerprint", new byte[32]);
+                await seed.ExecuteNonQueryAsync();
+            }
+            var existing = new PostgreSqlMigrationPlan("operations-existing-scope",
+                [PostgreSqlOperationSchema.GetMigrationModule(schema, activation: activation with { Scope = "tenant-existing" })]);
+            PostgreSqlMigrationResult refused = await existing.PrepareAsync(original.Source, runtime.Source);
+            Assert.IsFalse(refused.Succeeded);
+            StringAssert.Contains(refused.Detail ?? "", "has retained evidence");
+        }
+        finally
+        {
+            await original.ExecuteAsync($"DROP SCHEMA IF EXISTS \"{schema}\" CASCADE; DROP OWNED BY {login}; DROP ROLE {login};");
         }
     }
 

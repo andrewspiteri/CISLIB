@@ -169,8 +169,12 @@ batch commits. SQL lock, statement and batch limits are independently
 configurable under `Migrations`; the default deadline is 600 seconds. On failure
 or an uncertain result, leave the old service in place and rerun the same release
 after correcting the reported prerequisite. Prior commits and the associated
-accounting stay in place. Management's dependency selection requires ordinary
-Operations and Messaging contracts and leaves their optional semantics inactive.
+accounting stay in place. Management's Operations adapter uses the prepared
+journal. Set `DatabaseContracts:EnforceMessagingExpiry` to `true` for stores
+whose retained expiry semantics must remain enforced, including offline
+Messaging v3 or an activated Management owner. The same setting drives
+preparation, publisher behavior, bounded maintenance and startup validation.
+Management continues creating ordinary Audit envelopes.
 
 Topology provisioning has its own two-minute cooperative deadline. It does not
 load the database connection, cursor key or server private key. Existing broker

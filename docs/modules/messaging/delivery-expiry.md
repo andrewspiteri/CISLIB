@@ -172,9 +172,10 @@ login as the runtime source. Activation checks the retired credentials and their
 sessions, then adds a durable owner gate. For a fresh owner without a storage
 budget yet, declare an empty retired-login list. If the owner shares a login with
 an unrelated service, move the unrelated service to its own role before retiring
-the shared login; PostgreSQL `NOLOGIN` applies to the whole role. The outbox
-policy uses the compatible
-login's database identity and the expiry-aware adapter's transaction marker. Unrelated
+the shared login. PostgreSQL `NOLOGIN` applies to the whole role. The outbox,
+processing, rejection and storage-budget policies use the compatible login's
+database identity and the expiry-aware adapter's transaction marker. This keeps
+processing retention and its handoff check inside the same visibility boundary. Unrelated
 ordinary owners retain access through their own unprivileged logins. A legacy
 publisher cannot reach the activated owner through a different alias or simply
 by reconnecting with the compatible login. Give deployment privileges to the
@@ -190,6 +191,9 @@ gate, the compatible release can select finite bindings on new ordinary events.
 Keep `EnforceDeliveryExpiry`, an expiry-aware publisher and independent bounded
 maintenance when removing production bindings. After finite rows exist, roll back
 only to a build that enforces their admission, settlement, observation and cleanup.
+For a schema prepared before the retention gate was introduced, rerun the
+feature preparation to install that step before promoting the corrected runtime.
+This preparation is independent of producer bindings.
 Keep the gate, indexes and committed records. Retrying the same preparation can
 recover a same-definition invalid index left by interruption. A conflicting
 physical definition blocks preparation and needs investigation.

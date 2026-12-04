@@ -43,6 +43,9 @@ public static partial class PostgreSqlMessagingSchema
     private const string OfflineExpiryBaseline = "messaging-v3-offline";
     private const string ExpandScript = "online-expiry-expand.sql";
     private const string OwnerGateScript = "online-expiry-owner-gate.sql";
+    private const string RetentionGateScript = "online-expiry-retention-gate.sql";
+    private const string OwnerGateStep = "online-expiry-owner-gate";
+    private const string RetentionGateStep = "online-expiry-retention-gate";
     private const string ValidateChecks = """
         ALTER TABLE __CIS_MESSAGING_SCHEMA__.outbox
             VALIDATE CONSTRAINT outbox_state_v3,
@@ -79,10 +82,15 @@ public static partial class PostgreSqlMessagingSchema
                     "((expiry_policy_id IS NOT NULL) AND ((expiry_recorded_at IS NULL) OR (envelope IS NOT NULL)))"),
                 ExpiryIndex("outbox_delivery_expiry_metadata", "expiry_metadata_deadline",
                     "((expiry_policy_id IS NOT NULL) AND (expiry_metadata_deadline IS NOT NULL))"),
-                new("online-expiry-owner-gate", ReadResource(OwnerGateScript),
+                new(OwnerGateStep, ReadResource(OwnerGateScript),
                     (context, token) => ExecuteMigrationAsync(context, ReadSql(OwnerGateScript, context.Schema), token))
                 {
                     Verify = VerifyOwnerGateAsync
+                },
+                new(RetentionGateStep, ReadResource(RetentionGateScript),
+                    (context, token) => ExecuteMigrationAsync(context, ReadSql(RetentionGateScript, context.Schema), token))
+                {
+                    Verify = VerifyRetentionGateAsync
                 }
             ]
             : [];
@@ -145,32 +153,10 @@ public static partial class PostgreSqlMessagingSchema
         throw new PostgreSqlMigrationException("Messaging has an unsupported or malformed version marker.");
     }
 
-    private static async Task VerifyBaseAsync(PostgreSqlMigrationContext context, CancellationToken token)
-    {
-        await VerifyColumnsAsync(context, BaseColumns, "Messaging base tables do not match the installed contract.", token).ConfigureAwait(false);
-        int version = await ReadLegacyVersionAsync(context, token).ConfigureAwait(false);
-        await RequireAsync(context, """
-            SELECT (SELECT count(*) FROM pg_constraint WHERE contype='p' AND convalidated
-                       AND conrelid IN (to_regclass(@marker),to_regclass(@outbox),to_regclass(@processing),to_regclass(@rejections),to_regclass(@budget)))=5
-                AND (SELECT count(*) FROM pg_constraint WHERE contype='f' AND convalidated
-                       AND conrelid IN (to_regclass(@outbox),to_regclass(@processing),to_regclass(@rejections))
-                       AND confrelid IN (to_regclass(@outbox),to_regclass(@processing),to_regclass(@rejections)))=6
-                AND (SELECT count(*) FROM pg_index AS information JOIN pg_class AS named ON named.oid=information.indexrelid
-                       WHERE indrelid=to_regclass(@outbox) AND indisvalid AND indisready
-                           AND named.relname IN ('outbox_handoff_identity','outbox_admission','outbox_backlog','outbox_rejection_reply'))=4
-            """, "Messaging base keys or indexes are missing or invalid.", token,
-            ("marker", Relation(context.Schema, "schema_version")), ("outbox", Relation(context.Schema, "outbox")),
-            ("processing", Relation(context.Schema, "processing")), ("rejections", Relation(context.Schema, "rejections")),
-            ("budget", Relation(context.Schema, "storage_budget"))).ConfigureAwait(false);
-        if (version == DeliveryExpiryVersion)
-        {
-            await VerifyExpiryAsync(context, validated: true, token).ConfigureAwait(false);
-        }
-    }
-
     private static async Task VerifyExpiryAsync(PostgreSqlMigrationContext context, bool validated, CancellationToken token)
     {
         await VerifyColumnsAsync(context, ExpiryColumns, "Messaging expiry columns do not match the supported layout.", token).ConfigureAwait(false);
+        await VerifyDefaultsAsync(context, ExpiryDefaults, token).ConfigureAwait(false);
         await RequireAsync(context, """
             SELECT (SELECT count(*) FROM pg_constraint WHERE conrelid=to_regclass(@outbox) AND contype='c'
                        AND conname IN ('outbox_state_v3','outbox_payload_v3','outbox_expiry_policy_v3','outbox_expiry_evidence_v3')
@@ -187,33 +173,60 @@ public static partial class PostgreSqlMessagingSchema
             ("rejections", Relation(context.Schema, "rejections")), ("schema", context.Schema), ("validated", validated)).ConfigureAwait(false);
     }
 
+    private static async Task VerifyRecordedOwnerBoundaryAsync(PostgreSqlMigrationContext context, CancellationToken token)
+    {
+        string gate = Relation(context.Schema, "delivery_expiry_activation");
+        await using DbCommand installed = context.Command("SELECT to_regclass(@name) IS NOT NULL", ("name", gate));
+        bool present = await installed.ExecuteScalarAsync(token).ConfigureAwait(false) is true
+            || await context.HasRecordedStepAsync("messaging", OwnerGateStep, token).ConfigureAwait(false)
+            || await context.HasRecordedStepAsync("messaging", RetentionGateStep, token).ConfigureAwait(false);
+        if (present)
+        {
+            await VerifyExpiryAsync(context, validated: true, token).ConfigureAwait(false);
+            await VerifyOwnerGateAsync(context, token).ConfigureAwait(false);
+            await VerifyRetentionGateAsync(context, token).ConfigureAwait(false);
+        }
+    }
+
     private static async Task VerifyOwnerGateAsync(PostgreSqlMigrationContext context, CancellationToken token)
     {
         await VerifyColumnsAsync(context, "('delivery_expiry_activation','application','text',true),"
             + "('delivery_expiry_activation','environment','text',true),('delivery_expiry_activation','runtime_role','oid',true)",
             "Messaging owner activation has an incompatible shape.", token).ConfigureAwait(false);
         await RequireAsync(context, """
-            SELECT (SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass(@outbox))
-                AND (SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass(@activation))
+            SELECT (SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass(@activation))
+                AND NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=to_regclass(@activation))
+                AND EXISTS (SELECT 1 FROM pg_proc WHERE oid=to_regprocedure(@guard) AND prosecdef)
+            """, "Messaging owner activation has missing or incompatible role protections.", token,
+            ("activation", Relation(context.Schema, "delivery_expiry_activation")),
+            ("guard", Relation(context.Schema, "permits_expiry_owner") + "(text,text,boolean)")).ConfigureAwait(false);
+        await VerifyOwnerPolicyAsync(context, "outbox", "(expiry_policy_id IS NOT NULL)", token).ConfigureAwait(false);
+    }
+
+    private static async Task VerifyRetentionGateAsync(PostgreSqlMigrationContext context, CancellationToken token)
+    {
+        await VerifyOwnerPolicyAsync(context, "processing", "false", token).ConfigureAwait(false);
+        await VerifyOwnerPolicyAsync(context, "rejections", "false", token).ConfigureAwait(false);
+        await VerifyOwnerPolicyAsync(context, "storage_budget", "false", token).ConfigureAwait(false);
+    }
+
+    private static Task VerifyOwnerPolicyAsync(PostgreSqlMigrationContext context, string relation, string finite, CancellationToken token)
+        => RequireAsync(context, """
+            SELECT (SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass(@relation))
                 AND EXISTS (SELECT 1 FROM pg_policy AS policy
-                    JOIN pg_depend AS dependency ON dependency.classid='pg_policy'::regclass AND dependency.objid=policy.oid
-                    JOIN pg_proc AS routine ON dependency.refclassid='pg_proc'::regclass AND dependency.refobjid=routine.oid
-                    JOIN pg_namespace AS scope ON scope.oid=routine.pronamespace
-                    WHERE policy.polrelid=to_regclass(@outbox) AND policy.polname='delivery_expiry_owner_access'
+                    WHERE policy.polrelid=to_regclass(@relation) AND policy.polname='delivery_expiry_owner_access'
                         AND NOT policy.polpermissive AND policy.polcmd='*' AND policy.polroles=ARRAY[0::oid]
-                        AND policy.polwithcheck IS NULL AND scope.nspname=@schema AND routine.proname='permits_expiry_owner' AND routine.prosecdef)
-                AND EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=to_regclass(@outbox)
+                        AND policy.polwithcheck IS NULL AND pg_get_expr(policy.polqual,policy.polrelid)=
+                            quote_ident(@schema) || '.permits_expiry_owner(application, environment, ' || @finite || ')')
+                AND EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=to_regclass(@relation)
                     AND polname='delivery_expiry_base_access' AND polpermissive AND polcmd='*' AND polroles=ARRAY[0::oid]
                     AND pg_get_expr(polqual,polrelid)='true' AND polwithcheck IS NULL)
-                AND NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=to_regclass(@activation))
-            """, "Messaging owner activation policies are missing or incompatible.", token,
-            ("outbox", Relation(context.Schema, "outbox")), ("activation", Relation(context.Schema, "delivery_expiry_activation")),
-            ("schema", context.Schema)).ConfigureAwait(false);
-    }
+            """, $"Messaging owner policy on {relation} is missing, disabled, or incompatible.", token,
+            ("relation", Relation(context.Schema, relation)), ("schema", context.Schema), ("finite", finite));
 
     private static Task GrantRuntimeAsync(PostgreSqlMigrationContext context, string runtimeRole, CancellationToken token)
     {
-        string role = PostgreSqlMigrationContext.QuoteIdentifier(runtimeRole);
+        string role = "\"" + runtimeRole.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
         string schema = PostgreSqlMigrationContext.QuoteIdentifier(context.Schema);
         return ExecuteMigrationAsync(context, $"""
             GRANT USAGE ON SCHEMA {schema} TO {role};
@@ -327,7 +340,7 @@ public static partial class PostgreSqlMessagingSchema
             SELECT NOT EXISTS (
                 SELECT 1 FROM (VALUES {columns}) AS required(table_name,column_name,column_type,required_value)
                 LEFT JOIN pg_class AS relation ON relation.relnamespace=to_regnamespace(quote_ident(@schema))
-                    AND relation.relname=required.table_name AND relation.relkind='r'
+                    AND relation.relname=required.table_name AND relation.relkind='r' AND relation.relpersistence='p'
                 LEFT JOIN pg_attribute AS attribute ON attribute.attrelid=relation.oid AND attribute.attname=required.column_name
                     AND attribute.attnum>0 AND NOT attribute.attisdropped
                 WHERE format_type(attribute.atttypid,attribute.atttypmod) IS DISTINCT FROM required.column_type

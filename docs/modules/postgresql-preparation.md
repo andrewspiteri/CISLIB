@@ -52,7 +52,13 @@ pooling with driver multiplexing disabled.
 
 Management uses `--migrate`, `--migration-status` and `--validate-schema`.
 The local Compose rollout uses `deployment/deploy.local.sh` to run a fresh
-preparation container before submitting the new service. The independent
+preparation container before submitting the new service. Management uses the
+prepared Operations adapter for v1 and v2. Select
+`DatabaseContracts:EnforceMessagingExpiry=true` when its Messaging dependency
+requires retained expiry enforcement, including a recognized offline v3 store.
+Use the same setting during preparation and startup. Management uses that
+setting for publication and bounded maintenance while keeping its producer
+bindings ordinary. The independent
 portal uses `npm run migrate --workspace @cislib/management-portal` and
 `npm run migrate --workspace @cislib/management-portal -- --status`.
 Its local deployment command is `npm run deploy:local --workspace @cislib/management-portal`.
@@ -97,6 +103,14 @@ registration that creates new protections or finite expiry obligations as
 appropriate. The [Operations](operations/postgresql.md) and
 [Messaging](messaging/delivery-expiry.md) guides describe the retained paths.
 Keep the compatible schema, history, activation records and committed data.
+
+The successful GitHub Services job retains
+`cislib-management-rollback-linux-x64` for seven days on same-repository pull
+requests and manual runs. Download the archive and checksum from that run.
+`BUILD-PROVENANCE.txt` identifies both the source head and the tested checkout.
+The job compares packaged Core, Management and provider assemblies with the
+ones it tested before uploading the artifact. The application requires .NET and
+ASP.NET Core 10.0.12.
 
 Rerun the same deployment preparation after a bounded failure or an unresolved
 result. It checks recorded work and actual state before resuming. Each

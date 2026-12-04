@@ -8,8 +8,16 @@ public static class PostgreSqlMigrationRoleFence
     /// <summary>Requires a separate ordinary runtime login and fully retired, unprivileged old logins.</summary>
     /// <remarks>The deployment revokes the old logins' schema access and LOGIN privilege, drains their
     /// connection pools and establishes exclusive custody of the compatible login before calling this method.</remarks>
-    public static async Task RequireRetiredAsync(PostgreSqlMigrationContext context, string compatibleRole,
-        IReadOnlyList<string> retiredRoles, CancellationToken cancellationToken)
+    public static Task RequireRetiredAsync(PostgreSqlMigrationContext context, string compatibleRole,
+        IReadOnlyList<string> retiredRoles, CancellationToken cancellationToken) =>
+        RequireRetiredAsync(context, compatibleRole, retiredRoles, allowRemoved: false, cancellationToken);
+
+    internal static Task RequireRetiredOrRemovedAsync(PostgreSqlMigrationContext context, string compatibleRole,
+        IReadOnlyList<string> retiredRoles, CancellationToken cancellationToken) =>
+        RequireRetiredAsync(context, compatibleRole, retiredRoles, allowRemoved: true, cancellationToken);
+
+    private static async Task RequireRetiredAsync(PostgreSqlMigrationContext context, string compatibleRole,
+        IReadOnlyList<string> retiredRoles, bool allowRemoved, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(compatibleRole);
@@ -25,13 +33,14 @@ public static class PostgreSqlMigrationRoleFence
         foreach (string retiredRole in retiredRoles)
         {
             await using DbCommand command = context.Command($"""
-                SELECT {DedicatedRoleCondition}
-                    AND NOT login.rolcanlogin AND NOT has_schema_privilege(login.oid, scope.oid, 'USAGE')
-                    AND NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND usesysid = login.oid)
-                    AND NOT EXISTS (SELECT 1 FROM pg_prepared_xacts WHERE database = current_database() AND owner = login.rolname)
-                FROM pg_roles AS login CROSS JOIN pg_namespace AS scope
-                WHERE login.rolname = @role AND scope.nspname = @schema
-                """, ("role", retiredRole), ("schema", context.Schema));
+                SELECT COALESCE((SELECT {DedicatedRoleCondition}
+                        AND NOT login.rolcanlogin AND NOT has_schema_privilege(login.oid, scope.oid, 'USAGE')
+                        AND NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND usesysid = login.oid)
+                        AND NOT EXISTS (SELECT 1 FROM pg_prepared_xacts WHERE database = current_database() AND owner = login.rolname)
+                    FROM pg_roles AS login CROSS JOIN pg_namespace AS scope
+                    WHERE login.rolname = @role AND scope.nspname = @schema),
+                    @allow_removed AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = @role))
+                """, ("role", retiredRole), ("schema", context.Schema), ("allow_removed", allowRemoved));
             if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not true)
             {
                 throw new PostgreSqlMigrationException("An old PostgreSQL login still has access or unsettled work. Revoke its schema access and LOGIN, then drain sessions and prepared transactions before activation.");

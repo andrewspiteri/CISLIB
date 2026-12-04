@@ -68,6 +68,32 @@ public sealed class ManagementPortalMigrationTests
             ProcessResult verified = await ManagementPortalHostTests.RunNodeAsync(portal, [migration, "--status"], readOnly);
             Assert.AreEqual(repeated.StandardOutput, verified.StandardOutput);
 
+            const string laterSql = """
+                ALTER TABLE portal_schema_history ADD COLUMN owned_relations text[];
+                ALTER TABLE sessions ADD COLUMN note text;
+                CREATE TABLE session_labels (session_id uuid PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE);
+                """;
+            string digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(laterSql)));
+            await ExecuteAsync($"""
+                BEGIN;
+                SET LOCAL ROLE {owner};
+                SET LOCAL search_path TO {schema},pg_catalog;
+                {laterSql}
+                INSERT INTO portal_schema_history(step,contract,checksum,provenance,owned_relations)
+                VALUES ('003-session-labels','portal.sessions.v1','{digest}','applied',ARRAY['session_labels']);
+                COMMIT;
+                """);
+            ProcessResult later = await ManagementPortalHostTests.RunNodeAsync(portal, [migration, "--status"], readOnly);
+            using (JsonDocument report = JsonDocument.Parse(later.StandardOutput))
+            {
+                JsonElement history = report.RootElement.GetProperty("history");
+                Assert.AreEqual(3, history.GetArrayLength());
+                Assert.AreEqual("003-session-labels", history[2].GetProperty("step").GetString());
+                Assert.AreEqual(digest, history[2].GetProperty("checksum").GetString());
+            }
+            ProcessResult repeatLater = await ManagementPortalHostTests.RunNodeAsync(portal, [migration], credentials);
+            Assert.AreEqual(later.StandardOutput, repeatLater.StandardOutput);
+
             var clientSettings = new NpgsqlConnectionStringBuilder(admin.ConnectionString)
             {
                 Username = runtime,
@@ -83,9 +109,23 @@ public sealed class ManagementPortalMigrationTests
                 Assert.AreEqual(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
             }
 
+            string node = System.Environment.GetEnvironmentVariable("CIS_TEST_NODE_EXECUTABLE") ?? "node";
+            await ExecuteAsync($"GRANT UPDATE (contract) ON {schema}.portal_schema_history TO {runtime}");
+            ProcessResult untrusted = await ProcessRunner.RunAsync(node, [migration, "--status"],
+                portal, TimeSpan.FromSeconds(20), readOnly);
+            Assert.AreNotEqual(0, untrusted.ExitCode);
+            StringAssert.Contains(untrusted.StandardError, "protected schema-owner provenance");
+            await ExecuteAsync($"REVOKE UPDATE (contract) ON {schema}.portal_schema_history FROM {runtime}");
+
+            await ExecuteAsync($"UPDATE {schema}.portal_schema_history SET contract='portal.sessions.v2' WHERE step='003-session-labels'");
+            ProcessResult incompatible = await ProcessRunner.RunAsync(node, [migration, "--status"],
+                portal, TimeSpan.FromSeconds(20), readOnly);
+            Assert.AreNotEqual(0, incompatible.ExitCode);
+            StringAssert.Contains(incompatible.StandardError, "migration history is inconsistent or incompatible");
+            await ExecuteAsync($"UPDATE {schema}.portal_schema_history SET contract='portal.sessions.v1' WHERE step='003-session-labels'");
+
             await ExecuteAsync($"CREATE TABLE {schema}.foreign_table(id integer)");
-            ProcessResult blocked = await ProcessRunner.RunAsync(
-                System.Environment.GetEnvironmentVariable("CIS_TEST_NODE_EXECUTABLE") ?? "node",
+            ProcessResult blocked = await ProcessRunner.RunAsync(node,
                 [Path.Combine("scripts", "deploy-local.mts")], portal, TimeSpan.FromSeconds(20), credentials);
             Assert.AreNotEqual(0, blocked.ExitCode);
             StringAssert.Contains(blocked.StandardError, "foreign or incompatible relations");
