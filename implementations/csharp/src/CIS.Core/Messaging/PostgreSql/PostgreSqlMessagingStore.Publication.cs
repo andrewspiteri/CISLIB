@@ -166,9 +166,9 @@ public sealed partial class PostgreSqlMessagingStore
         }
 
         TimeSpan duration = MessageText.Duration(request.Duration ?? TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(1), TimeSpan.FromMinutes(15), nameof(request.Duration));
-        return RunAsync<IReadOnlyList<MessageReservation>>(context, async (connection, transaction, token) =>
+        return RunAsync<IReadOnlyList<MessageReservation>>(context, async (connection, transaction, expiryInstalled, token) =>
         {
-            string finiteSelection = !SupportsDeliveryExpiry ? "" : includeFinite
+            string finiteSelection = !expiryInstalled ? "" : includeFinite
                 ? """
                     AND (expiry_policy_id IS NULL OR (expiry_recorded_at IS NULL AND NOT expiry_confirmation_observed
                         AND clock_timestamp()<expiry_deadline AND (@expiry_store::text IS NULL OR expiry_store_alias=@expiry_store)))
@@ -248,9 +248,9 @@ public sealed partial class PostgreSqlMessagingStore
         CancellationToken cancellationToken = default)
     {
         ValidateReservation(reservation);
-        return RunAsync(context, async (connection, transaction, token) =>
+        return RunAsync(context, async (connection, transaction, expiryInstalled, token) =>
         {
-            string legacyOnly = SupportsDeliveryExpiry ? "AND expiry_policy_id IS NULL" : "";
+            string legacyOnly = expiryInstalled ? "AND expiry_policy_id IS NULL" : "";
             EncodedMessage? message = await ReadEncodedAsync(connection, transaction, $"""
                 SELECT encoded_length,envelope FROM {Outbox}
                 WHERE record_id=@id AND application=@application AND environment=@environment
@@ -282,9 +282,9 @@ public sealed partial class PostgreSqlMessagingStore
         short state = update.Result.Disposition == MessagePublicationDisposition.Confirmed ? (short)MessageOutboxState.Published
             : update.Result.Failure is MessagePublicationFailure.Unroutable or MessagePublicationFailure.Configuration or MessagePublicationFailure.ReplyDestinationExpired
                 ? (short)MessageOutboxState.Blocked : (short)MessageOutboxState.Pending;
-        return RunAsync(context, async (connection, transaction, token) =>
+        return RunAsync(context, async (connection, transaction, expiryInstalled, token) =>
         {
-            string legacyOnly = SupportsDeliveryExpiry ? "AND expiry_policy_id IS NULL" : "";
+            string legacyOnly = expiryInstalled ? "AND expiry_policy_id IS NULL" : "";
             await using DbCommand command = Command(connection, transaction, $"""
                 UPDATE {Outbox} SET state=@state, reply_expired=@expired, reservation_owner=NULL, reserved_until=NULL,
                     published_at=CASE WHEN @state=2 THEN clock_timestamp() ELSE published_at END,

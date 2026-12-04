@@ -1,7 +1,7 @@
 namespace CIS.Operations.PostgreSql;
 
 /// <summary>Explicit versioned installation and migration SQL. Registration and journal construction perform no I/O.</summary>
-public static class PostgreSqlOperationSchema
+public static partial class PostgreSqlOperationSchema
 {
     /// <summary>Gets the ordinary schema version used when lifecycle retention is not selected.</summary>
     public const int Version = 1;
@@ -27,10 +27,15 @@ public static class PostgreSqlOperationSchema
     private static string ReadSql(string resource, string schema)
     {
         string selected = PostgreSqlOperationSettings.SchemaName(schema);
+        return ReadResource(resource).Replace("__CIS_OPERATIONS_SCHEMA__", $"\"{selected}\"", StringComparison.Ordinal);
+    }
+
+    private static string ReadResource(string resource)
+    {
         using Stream source = typeof(PostgreSqlOperationSchema).Assembly.GetManifestResourceStream(
             $"CIS.Operations.PostgreSql.{resource}")
             ?? throw new InvalidOperationException("The Core package is missing its versioned operation schema SQL.");
         using var reader = new StreamReader(source);
-        return reader.ReadToEnd().Replace("__CIS_OPERATIONS_SCHEMA__", $"\"{selected}\"", StringComparison.Ordinal);
+        return reader.ReadToEnd();
     }
 }

@@ -25,7 +25,6 @@ internal sealed partial class PostgreSqlOperationRetentionMaintenance
         string operation, OperationScope scope, OperationMaintenanceRequest request, CancellationToken cancellationToken)
         => context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await journalAdapter.CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
             List<Candidate> page = await LockPageAsync(connection, transaction, target, operation, scope.Scope,
                 request.MaximumRows, request.Continuation?.LastConsideredKey, token).ConfigureAwait(false);
 

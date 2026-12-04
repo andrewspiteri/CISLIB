@@ -3,8 +3,7 @@ using CIS.Management.Service.Persistence;
 using CIS.Messaging.PostgreSql;
 using CIS.Operations.PostgreSql;
 using CIS.Startup;
-using CIS.Transactions;
-using CIS.Transactions.AdoNet;
+using CIS.Persistence.PostgreSql;
 using CIS.Management.Service.Backends;
 
 namespace CIS.Management.Service;
@@ -21,7 +20,12 @@ internal sealed class ManagementDatabase(IServiceScopeFactory scopes, Management
     {
         await using (AsyncServiceScope scope = scopes.CreateAsyncScope())
         {
-            await ValidateAsync(scope.ServiceProvider.GetRequiredService<ILocalTransactionFactory>(), options, cancellationToken);
+            PostgreSqlMigrationResult schema = await scope.ServiceProvider.GetRequiredService<PostgreSqlMigrationPlan>()
+                .ValidateAsync(scope.ServiceProvider.GetRequiredService<Npgsql.NpgsqlDataSource>(), cancellationToken);
+            if (!schema.Succeeded)
+            {
+                throw new ManagementSchemaException($"Management persistence is not ready ({schema.Step}): {schema.Detail}");
+            }
             IManagementBackend backend = scope.ServiceProvider.GetRequiredService<IManagementBackend>();
             backend.Capabilities.Validate(options.Backend.Mode);
             _ = await backend.ProbeAsync(cancellationToken);
@@ -86,69 +90,12 @@ internal sealed class ManagementDatabase(IServiceScopeFactory scopes, Management
         }
     }
 
-    internal static async Task InstallAsync(ILocalTransactionFactory transactions, ManagementServiceOptions options,
-        CancellationToken cancellationToken)
+    internal static PostgreSqlMigrationPlan CreatePlan(ManagementServiceOptions options, PostgreSqlMigrationOptions? limits = null)
     {
-        await using ILocalTransaction owner = await transactions.BeginAsync("management", cancellationToken);
-        await ManagementSchema.InstallAsync(owner.Context, options.Persistence.Schema, options.Persistence, cancellationToken, options.Backend);
-        await InstallDependencyAsync(owner.Context, options.OperationsSchema, PostgreSqlOperationSchema.Version,
-            PostgreSqlOperationSchema.GetInstallationSql(options.OperationsSchema), cancellationToken);
-        await InstallDependencyAsync(owner.Context, options.MessagingSchema, PostgreSqlMessagingSchema.Version,
-            PostgreSqlMessagingSchema.GetInstallationSql(options.MessagingSchema), cancellationToken);
-        _ = await new PostgreSqlManagementAuthority(transactions, options).ReadAsync(owner.Context, false, cancellationToken);
-        TransactionCompletion completion = await owner.CommitAsync(cancellationToken);
-        if (completion.Outcome != TransactionOutcome.Committed || completion.CleanupErrors.Count != 0)
-        {
-            throw new ManagementSchemaException("Explicit management migration did not establish clean committed completion.");
-        }
-    }
-
-    private static Task InstallDependencyAsync(ILocalTransactionContext context, string schema, int expectedVersion,
-        string installationSql, CancellationToken cancellationToken)
-        => context.UseAdoNetAsync(async (connection, transaction, token) =>
-        {
-            string relation = ManagementSql.Table(schema, "schema_version");
-            await using var exists = ManagementSql.Command(connection, transaction, "SELECT to_regclass(@relation) IS NOT NULL", ("relation", relation));
-            if (await exists.ExecuteScalarAsync(token) is true)
-            {
-                await using var version = ManagementSql.Command(connection, transaction, $"SELECT version FROM {relation} WHERE singleton");
-                if (await version.ExecuteScalarAsync(token) is not int actual || actual != expectedVersion)
-                {
-                    throw new ManagementSchemaException("The existing operation/delivery schema requires its own explicit supported migration.");
-                }
-            }
-            else
-            {
-                await using var install = ManagementSql.Command(connection, transaction, installationSql);
-                install.CommandTimeout = 60;
-                await install.ExecuteNonQueryAsync(token);
-            }
-        }, cancellationToken);
-
-    internal static async Task ValidateAsync(ILocalTransactionFactory transactions, ManagementServiceOptions options,
-        CancellationToken cancellationToken)
-    {
-        await using ILocalTransaction owner = await transactions.BeginAsync("management", cancellationToken);
-        await ManagementSchema.ValidateAsync(owner.Context, options.Persistence.Schema, cancellationToken);
-        await owner.Context.UseAdoNetAsync(async (connection, transaction, token) =>
-        {
-            foreach ((string schema, int expected) in new[] { (options.OperationsSchema, PostgreSqlOperationSchema.Version),
-                (options.MessagingSchema, PostgreSqlMessagingSchema.Version) })
-            {
-                await using var command = connection.CreateCommand();
-                command.Transaction = transaction;
-                command.CommandTimeout = 15;
-                command.CommandText = $"SELECT version FROM \"{schema}\".schema_version WHERE singleton";
-                if (await command.ExecuteScalarAsync(token) is not int version || version != expected)
-                {
-                    throw new ManagementSchemaException("Install the supported management dependency schemas explicitly before startup.");
-                }
-            }
-        }, cancellationToken);
-        TransactionCompletion completion = await owner.RollbackAsync();
-        if (completion.CleanupErrors.Count != 0 || !completion.RollbackConfirmed)
-        {
-            throw new ManagementSchemaException("Management schema readiness did not finish its actual read cleanup.");
-        }
+        PostgreSqlMigrationModule operations = PostgreSqlOperationSchema.GetMigrationModule(options.OperationsSchema);
+        PostgreSqlMigrationModule messaging = PostgreSqlMessagingSchema.GetMigrationModule(options.MessagingSchema);
+        PostgreSqlMigrationModule management = ManagementSchema.GetMigrationModule(options.Persistence.Schema, options.Backend,
+            operations.Name, messaging.Name);
+        return new(ManagementServiceApplication.BuildRevision, [management, operations, messaging], limits);
     }
 }

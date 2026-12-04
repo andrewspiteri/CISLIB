@@ -40,6 +40,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The service lane builds the pinned, unmodified pre-migration consumer.
+          fetch-depth: ${{ matrix.lane == 'services' && '0' || '1' }}
 
       - name: Select owned tool paths
         run: |

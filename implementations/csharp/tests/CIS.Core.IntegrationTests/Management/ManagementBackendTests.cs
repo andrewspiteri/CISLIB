@@ -287,6 +287,11 @@ public sealed class ManagementBackendTests
         ManagementMetadataResult original = await Decode<ManagementMetadataResult>(applied);
         await fixture.StopReplicasAsync();
         await Sql(fixture, $"""
+            DROP TABLE {Table(fixture, "cis_migration_history")};
+            DROP FUNCTION {Table(fixture, "management_preserve_legacy_release_link")}() CASCADE;
+            DROP FUNCTION {Table(fixture, "management_capture_pending_release_cleanup")}() CASCADE;
+            DROP FUNCTION {Table(fixture, "management_settle_release_cleanup_credit")}() CASCADE;
+            DROP FUNCTION {Table(fixture, "management_assign_counter_visibility")}() CASCADE;
             {ManagementDatabaseFixture.DropRuleEngineTables(name => Table(fixture, name))}
             DROP TABLE {Table(fixture, "configuration_adoption")};
             DROP TABLE {Table(fixture, "configuration_session")};
@@ -304,13 +309,7 @@ public sealed class ManagementBackendTests
             UPDATE {Table(fixture, "management_schema_version")} SET version=1;
             ALTER TABLE {Table(fixture, "management_schema_version")} ADD CONSTRAINT management_schema_version_version_check CHECK(version=1)
             """);
-        var services = new ServiceCollection();
-        services.AddCisAdoNetDatabase("management", _ => fixture.Source, new()
-        {
-            SupportedIsolationLevels = [TransactionIsolation.ReadCommitted]
-        });
-        await using ServiceProvider root = services.BuildServiceProvider();
-        await ManagementDatabase.InstallAsync(root.GetRequiredService<ILocalTransactionFactory>(), fixture.Options, CancellationToken.None);
+        await fixture.PrepareDatabaseAsync();
         await fixture.StartReplicaAsync();
         HttpClient reconstructed = fixture.Client("operator-a", replica: fixture.Origins.Count - 1);
         using HttpResponseMessage found = await reconstructed.GetAsync("applications/" + fixture.ApplicationA + "/metadata-operations/before-upgrade");

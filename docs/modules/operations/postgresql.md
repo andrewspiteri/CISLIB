@@ -76,7 +76,57 @@ deterministic `C` collation preserves ordinal case-sensitive equality. Existing
 operation64 and key128 give a2488-byte maximum data tuple. This full identity
 uniqueness does not rely on a hash, instance, version, trace or credential value.
 
-## Opt in to the lifecycle-aware schema
+## Prepare a release with the migration plan
+
+Register `PostgreSqlOperationSchema.GetMigrationModule(schema)` in the release's
+`PostgreSqlMigrationPlan`. Select `requireFeature: true` to prepare lifecycle
+infrastructure while compatible instances serve ordinary traffic. Configure
+their `PostgreSqlOperationJournal` with `UsePreparedSchema = true`. Preparation
+runs with deployment credentials, verifies the runtime login's grants and writes
+its history. `ValidateAsync(runtime)` checks startup readiness. `InspectAsync`
+reports completed and pending migrations without applying changes.
+
+On an installed v1 journal the online path keeps v1's marker and reads original
+records in ordinary mode until their owner activates lifecycle behavior. New
+inserts get a stable incarnation from the database. Existing incarnations are
+populated in resumable batches of the selected application, environment and
+resolved scope. Other scopes can retain null incarnations. The plan also adopts
+verified v2 installations and leaves their existing protection semantics in use.
+
+To activate a scope, use `PostgreSqlOperationLifecycleActivation` with its exact
+server application, environment, resolver output, compatible login and retired
+logins. Include every process able to execute, read, recover or maintain its
+operations, including externally scheduled retention workers.
+
+1. Use dedicated PostgreSQL logins and keep their secrets scoped to the deployments
+   they serve. If old deployments for different owners share one login, move
+   unaffected owners to their own logins first. Roll compatible instances onto a
+   separate dedicated runtime login with schema usage and the module grants.
+2. Stop old admissions, revoke the retired logins' schema usage, and disable
+   their PostgreSQL `LOGIN`. Settle their existing transactions and close their
+   connection pools. An idle connection or unresolved prepared transaction still
+   blocks activation. The migration plan verifies these facts, including the
+   absence of login membership and bypass privileges.
+3. Prepare the owner-activation target. It finishes the bounded incarnation work
+   for that scope and activates under a transaction-scoped owner lock. The journal's
+   row policy requires the compatible login and a transaction marker supplied by
+   the prepared adapter. A compatible operation or maintenance transaction that
+   selected ordinary behavior must settle before activation can acquire the lock.
+
+Keep rollout and rollback artifacts on the prepared adapter after the first
+protection. Disabling creation in `OperationProtectionKindOptions` retains the
+same authoritative reads, maintenance, release and recovery behavior. Continue
+using the same compatible login. The routine rollback keeps migration history,
+new columns, incarnation identities and protection records. Retry unsuccessful
+or uncertain preparation with the same plan. It reconciles previously committed
+work and verifies concurrent indexes before completing.
+
+Runtime roles require data privileges only. Keep role administration, schema
+ownership, trigger and policy management, and `TRUNCATE` with deployment
+administration. A process using the compatible login is part of the trusted data
+owner. Allocate it only to supported artifacts.
+
+## Explicit offline lifecycle installer
 
 The existing installation API and default journal settings select schema v1.
 For a new lifecycle-aware database, run

@@ -2,7 +2,7 @@
 name: ${CIS_MANAGEMENT_COMPOSE_PROJECT:?Select a fresh local management project name}
 
 x-management-image: &management-image
-  image: cislib-management:rm07-local
+  image: ${CIS_MANAGEMENT_RELEASE_IMAGE:?Select the exact local Management release image tag}
   platform: linux/amd64
   build:
     context: ../../../../..
@@ -62,8 +62,9 @@ services:
 
   migrate:
     <<: *management-image
-    profiles: [deployment]
-    env_file: ["${CIS_MANAGEMENT_MIGRATION_ENV_FILE:-./private/migration.env}"]
+    env_file:
+      - "${CIS_MANAGEMENT_RUNTIME_DB_ENV_FILE:-./private/runtime-db.env}"
+      - "${CIS_MANAGEMENT_MIGRATION_ENV_FILE:-./private/migration.env}"
     environment:
       CORE_SERVICE_NAME: CIS.Management.Service
       CORE_ENVIRONMENT: Development
@@ -91,13 +92,17 @@ services:
 
   management:
     <<: *management-image
-    env_file: ["${CIS_MANAGEMENT_RUNTIME_ENV_FILE:-./private/runtime.env}"]
+    env_file:
+      - "${CIS_MANAGEMENT_RUNTIME_DB_ENV_FILE:-./private/runtime-db.env}"
+      - "${CIS_MANAGEMENT_RUNTIME_ENV_FILE:-./private/runtime.env}"
     environment:
       CORE_SERVICE_NAME: CIS.Management.Service
       CORE_ENVIRONMENT: Development
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports: ["127.0.0.1:7443:7443"]
     volumes:
       - type: bind

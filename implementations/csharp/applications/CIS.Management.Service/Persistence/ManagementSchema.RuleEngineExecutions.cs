@@ -7,8 +7,14 @@ public static partial class ManagementSchema
     private static async Task InstallRuleEngineExecutionsAsync(DbConnection connection, DbTransaction transaction,
         string schema, CancellationToken cancellationToken)
     {
+        await using DbCommand command = ManagementSql.Command(connection, transaction, RuleEngineExecutionsSql(schema));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string RuleEngineExecutionsSql(string schema)
+    {
         string Table(string name) => ManagementSql.Table(schema, name);
-        await using DbCommand command = ManagementSql.Command(connection, transaction, $"""
+        return $"""
             CREATE TABLE {Table("rule_engine_execution")} (
                 ruleset_key uuid NOT NULL,
                 execution_id uuid NOT NULL,
@@ -49,7 +55,6 @@ public static partial class ManagementSchema
                 safe_code text NOT NULL,
                 received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
                 PRIMARY KEY(audit_id,payload_digest));
-            """);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            """;
     }
 }

@@ -4,13 +4,39 @@ namespace CIS.Management.Service.Persistence;
 
 public static partial class ManagementSchema
 {
+    private const string CounterVisibilityCheck = "rule_engine_identity_counter_visible_from_revision_check";
+
     private static async Task InstallRuleEngineCountersAsync(DbConnection connection, DbTransaction transaction,
         string schema, CancellationToken cancellationToken)
     {
+        await using DbCommand command = ManagementSql.Command(connection, transaction, RuleEngineCountersSql(schema));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string RuleEngineCountersSql(string schema)
+    {
         string Table(string name) => ManagementSql.Table(schema, name);
-        await using DbCommand command = ManagementSql.Command(connection, transaction, $"""
+        return $"""
             ALTER TABLE {Table("rule_engine_identity")} ADD COLUMN counter_visible_from_revision bigint NOT NULL DEFAULT 1
                 CHECK(counter_visible_from_revision>0);
+            {RuleEngineCounterTablesSql(schema)}
+            """;
+    }
+
+    private static string RuleEngineCountersOnlineSql(string schema)
+    {
+        string identity = ManagementSql.Table(schema, "rule_engine_identity");
+        return $"""
+            ALTER TABLE {identity} ADD COLUMN counter_visible_from_revision bigint NOT NULL DEFAULT 1;
+            ALTER TABLE {identity} ADD CONSTRAINT {CounterVisibilityCheck} CHECK(counter_visible_from_revision>0) NOT VALID;
+            {RuleEngineCounterTablesSql(schema)}
+            """;
+    }
+
+    private static string RuleEngineCounterTablesSql(string schema)
+    {
+        string Table(string name) => ManagementSql.Table(schema, name);
+        return $"""
             CREATE TABLE {Table("rule_engine_counter_scope")} (
                 ruleset_key uuid PRIMARY KEY REFERENCES {Table("rule_engine_ruleset")}(ruleset_key),
                 reset_epoch bigint NOT NULL DEFAULT 0 CHECK(reset_epoch>=0),
@@ -41,7 +67,6 @@ public static partial class ManagementSchema
                 reset_at timestamptz NOT NULL,
                 PRIMARY KEY(operation_scope,operation_key),
                 CHECK ((selection='all')=(outcomes IS NULL)));
-            """);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            """;
     }
 }

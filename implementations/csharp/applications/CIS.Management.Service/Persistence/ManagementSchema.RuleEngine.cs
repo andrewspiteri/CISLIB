@@ -9,9 +9,14 @@ public static partial class ManagementSchema
     private static async Task InstallRuleEngineAsync(DbConnection connection, DbTransaction transaction,
         string schema, CancellationToken cancellationToken)
     {
-        string Table(string name) => ManagementSql.Table(schema, name);
+        await using DbCommand command = ManagementSql.Command(connection, transaction, RuleEngineSql(schema));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 
-        await using DbCommand command = ManagementSql.Command(connection, transaction, $"""
+    private static string RuleEngineSql(string schema)
+    {
+        string Table(string name) => ManagementSql.Table(schema, name);
+        return $"""
             CREATE TABLE {Table("rule_engine_ruleset")} (
                 ruleset_key uuid PRIMARY KEY,
                 application_id uuid NOT NULL REFERENCES {Table("management_application")}(application_id),
@@ -43,16 +48,20 @@ public static partial class ManagementSchema
                 ruleset_key uuid NOT NULL REFERENCES {Table("rule_engine_ruleset")}(ruleset_key),
                 rule_id text COLLATE "C" NOT NULL,
                 PRIMARY KEY (ruleset_key,rule_id));
-            """);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+            """;
     }
 
     private static async Task InstallRuleEngineDeploymentAsync(DbConnection connection, DbTransaction transaction,
         string schema, CancellationToken cancellationToken)
     {
-        string Table(string name) => ManagementSql.Table(schema, name);
+        await using DbCommand command = ManagementSql.Command(connection, transaction, RuleEngineDeploymentSql(schema));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 
-        await using DbCommand command = ManagementSql.Command(connection, transaction, $"""
+    private static string RuleEngineDeploymentSql(string schema)
+    {
+        string Table(string name) => ManagementSql.Table(schema, name);
+        return $"""
             ALTER TABLE {Table("rule_engine_ruleset")} ADD COLUMN configuration_binding_id uuid NULL
                 REFERENCES {Table("configuration_binding")}(binding_id);
             CREATE TABLE {Table("rule_engine_deployed_version")} (
@@ -67,8 +76,7 @@ public static partial class ManagementSchema
                 version_id uuid NOT NULL,
                 UNIQUE (ruleset_key,version_id),
                 FOREIGN KEY (ruleset_key,version_id) REFERENCES {Table("rule_engine_deployed_version")}(ruleset_key,version_id));
-            """);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+            """;
     }
 
     private static async Task InstallRuleEngineReleaseHistoryAsync(DbConnection connection, DbTransaction transaction,
@@ -95,15 +103,19 @@ public static partial class ManagementSchema
     private static async Task InstallRuleEngineVersionMetadataAsync(DbConnection connection, DbTransaction transaction,
         string schema, CancellationToken cancellationToken)
     {
-        string Table(string name) => ManagementSql.Table(schema, name);
+        await using DbCommand command = ManagementSql.Command(connection, transaction, RuleEngineVersionMetadataSql(schema));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 
-        await using DbCommand command = ManagementSql.Command(connection, transaction, $"""
+    private static string RuleEngineVersionMetadataSql(string schema)
+    {
+        string Table(string name) => ManagementSql.Table(schema, name);
+        return $"""
             ALTER TABLE {Table("rule_engine_version")} ADD COLUMN version_note text NULL
                 CHECK (octet_length(version_note) BETWEEN 1 AND 1024);
             ALTER TABLE {Table("rule_engine_ruleset")} ADD COLUMN deployment_requested_at timestamptz NULL,
                 ADD COLUMN deployment_requested_generation bigint NULL CHECK (deployment_requested_generation > 0),
                 ADD CHECK ((deployment_requested_at IS NULL) = (deployment_requested_generation IS NULL));
-            """);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+            """;
     }
 }
