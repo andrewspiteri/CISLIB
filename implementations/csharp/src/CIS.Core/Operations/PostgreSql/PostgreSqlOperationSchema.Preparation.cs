@@ -300,6 +300,27 @@ public static partial class PostgreSqlOperationSchema
             )
             """, "Operations is missing required logged tables, columns or the exact ordinal idempotency key.", token)
             .ConfigureAwait(false);
+        await RequireAsync(context, """
+            SELECT NOT EXISTS (
+                SELECT 1 FROM (VALUES ('claim_xid', 'pg_current_xact_id()'), ('finalized', 'false')) AS expected(column_name, value)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM pg_attribute AS attr
+                    JOIN pg_attrdef AS defaults ON defaults.adrelid = attr.attrelid AND defaults.adnum = attr.attnum
+                    WHERE attr.attrelid = to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_journal')
+                        AND attr.attname = expected.column_name AND NOT attr.attisdropped
+                        AND pg_get_expr(defaults.adbin, defaults.adrelid) = expected.value
+                )
+            )
+            """, "Operations is missing the required claim defaults for claim_xid or finalized.", token).ConfigureAwait(false);
+
+        await using DbCommand rowSecurity = context.Command(InSchema("""
+            SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_journal')
+            """, context.Schema));
+        if (await rowSecurity.ExecuteScalarAsync(token).ConfigureAwait(false) is true
+            && !await context.HasRecordedStepAsync(ModuleName, ScopeFenceStep, token).ConfigureAwait(false))
+        {
+            throw new PostgreSqlMigrationException("The Operations journal has row-level security without a recorded lifecycle fence.");
+        }
         _ = await ReadPhysicalVersionAsync(context, token).ConfigureAwait(false);
     }
 

@@ -249,6 +249,37 @@ public sealed partial class PostgresOperationProtectionTests
     }
 
     [TestMethod]
+    [DataRow("ALTER COLUMN claim_xid DROP DEFAULT", "required claim defaults")]
+    [DataRow("ALTER COLUMN finalized DROP DEFAULT", "required claim defaults")]
+    [DataRow("ALTER COLUMN finalized SET DEFAULT true", "required claim defaults")]
+    [DataRow("ENABLE ROW LEVEL SECURITY", "row-level security without a recorded lifecycle fence")]
+    public async Task PreparationRejectsAnUnusableOrdinaryJournalBeforeAdoption(string alteration, string diagnosis)
+    {
+        await using PostgresOperationFixture original = await PostgresOperationFixture.CreateAsync();
+        string login = "cis_bad_journal_" + Guid.NewGuid().ToString("N");
+        string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        await original.ExecuteAsync($"CREATE ROLE {login} LOGIN PASSWORD '{password}'");
+        try
+        {
+            await original.ExecuteAsync($"ALTER TABLE {original.JournalTable} {alteration}");
+            await using PostgresOperationFixture runtime = original.OpenClient(login, password, prepared: true);
+            var plan = new PostgreSqlMigrationPlan("operations-unusable-journal",
+                [PostgreSqlOperationSchema.GetMigrationModule(original.Schema)]);
+            PostgreSqlMigrationResult refused = await plan.PrepareAsync(original.Source, runtime.Source);
+            Assert.AreEqual(PostgreSqlMigrationOutcome.Failed, refused.Outcome);
+            StringAssert.Contains(refused.Detail, diagnosis);
+
+            await using NpgsqlConnection observer = await original.Source.OpenConnectionAsync();
+            await using var history = new NpgsqlCommand($"SELECT to_regclass('{original.Qualified("cis_migration_history")}') IS NULL", observer);
+            Assert.AreEqual(true, await history.ExecuteScalarAsync());
+        }
+        finally
+        {
+            await original.ExecuteAsync($"DROP OWNED BY {login}; DROP ROLE {login};");
+        }
+    }
+
+    [TestMethod]
     [DataRow("DROP DEFAULT")]
     [DataRow("SET DEFAULT 1")]
     [DataRow("DROP NOT NULL")]

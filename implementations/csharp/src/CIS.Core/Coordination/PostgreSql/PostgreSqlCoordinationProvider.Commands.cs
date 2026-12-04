@@ -15,11 +15,12 @@ public sealed partial class PostgreSqlCoordinationProvider
                 current_setting('server_encoding') = 'UTF8', current_setting('block_size')::integer >= 8192,
                 current_setting('server_version_num')::integer >= 180000,
                 {PostgreSqlCoordinationSchema.DurableAllocatorSql},
-                {PostgreSqlCoordinationSchema.DurableGrantsSql},
+                {PostgreSqlCoordinationSchema.DurableTablesSql},
                 NOT pg_is_in_recovery()
             FROM {settings.Metadata} AS metadata WHERE metadata.singleton
             """);
         Parameter(command, "sequence", DbType.String, settings.Sequence);
+        Parameter(command, "metadata", DbType.String, settings.Metadata);
         Parameter(command, "grants", DbType.String, settings.Grants);
         await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         if (!await reader.ReadAsync(token).ConfigureAwait(false)

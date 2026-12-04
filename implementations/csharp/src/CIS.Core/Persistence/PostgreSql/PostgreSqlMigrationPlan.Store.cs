@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using CIS.Transactions;
 
@@ -174,21 +175,64 @@ public sealed partial class PostgreSqlMigrationPlan
 
     private static string LockName(string schema) => $"cislib.migrations:{schema}";
 
+    private async Task RequireWritablePrimaryAsync(DbConnection connection, CancellationToken token)
+    {
+        await using DbCommand command = Context(connection).Command("""
+            SELECT NOT pg_catalog.pg_is_in_recovery()
+                AND pg_catalog.current_setting('default_transaction_read_only') = 'off'
+            """);
+        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not true)
+        {
+            throw new PostgreSqlMigrationException("PostgreSQL preparation and runtime require a writable primary.");
+        }
+    }
+
+    private async Task VerifyDatabasePairAsync(DbConnection deployment, DbConnection observer, DatabaseIdentity database,
+        DatabaseIdentity runtime, CancellationToken token)
+    {
+        const string mismatch = "Preparation and runtime must use the same PostgreSQL database with distinct credentials.";
+        if (database.Name != runtime.Name || database.Oid != runtime.Oid || database.Role == runtime.Role || database.Login == runtime.Login)
+        {
+            throw new PostgreSqlMigrationException(mismatch);
+        }
+        await RequireWritablePrimaryAsync(deployment, token).ConfigureAwait(false);
+        await RequireWritablePrimaryAsync(observer, token).ConfigureAwait(false);
+
+        // The two-integer advisory key space is database-local and separate from the schema locks.
+        // ReleaseAsync clears the deployment lock. The observer probe releases any lock at the end of its standalone statement.
+        byte[] nonce = RandomNumberGenerator.GetBytes(sizeof(long));
+        int first = BitConverter.ToInt32(nonce, 0);
+        int second = BitConverter.ToInt32(nonce, sizeof(int));
+        await using DbCommand hold = Context(deployment).Command("SELECT pg_catalog.pg_try_advisory_lock(@first,@second)",
+            ("first", first), ("second", second));
+        if (await hold.ExecuteScalarAsync(token).ConfigureAwait(false) is not true)
+        {
+            throw new PostgreSqlMigrationException("Could not establish the PostgreSQL database identity.");
+        }
+
+        await using DbCommand probe = Context(observer).Command("SELECT pg_catalog.pg_try_advisory_xact_lock(@first,@second)",
+            ("first", first), ("second", second));
+        if (await probe.ExecuteScalarAsync(token).ConfigureAwait(false) is not false)
+        {
+            throw new PostgreSqlMigrationException(mismatch);
+        }
+    }
+
     private async Task<DatabaseIdentity> IdentityAsync(DbConnection connection, CancellationToken token)
     {
         await using DbCommand command = Context(connection).Command("""
-            SELECT d.datname, d.oid::bigint, coalesce(inet_server_addr()::text,''), coalesce(inet_server_port(),0), current_user, session_user
-            FROM pg_database d WHERE d.datname=current_database()
+            SELECT d.datname, d.oid::bigint, current_user, session_user
+            FROM pg_catalog.pg_database d WHERE d.datname=pg_catalog.current_database()
             """);
         await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         if (!await reader.ReadAsync(token).ConfigureAwait(false))
         {
             throw new PostgreSqlMigrationException("The selected PostgreSQL database identity could not be verified.");
         }
-        return new(reader.GetString(0), reader.GetInt64(1), reader.GetString(2), reader.GetInt32(3), reader.GetString(4), reader.GetString(5));
+        return new(reader.GetString(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3));
     }
 
-    private sealed record DatabaseIdentity(string Name, long Oid, string Address, int Port, string Role, string Login);
+    private sealed record DatabaseIdentity(string Name, long Oid, string Role, string Login);
 
     private static string HistoryTable(string schema) => PostgreSqlMigrationContext.QuoteIdentifier(schema) + ".cis_migration_history";
 

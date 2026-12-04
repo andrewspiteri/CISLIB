@@ -176,6 +176,59 @@ public sealed partial class PostgresMessageOnlineMigrationTests
         Assert.IsTrue((bool)(await absent.ExecuteScalarAsync())!);
     }
 
+    [TestMethod]
+    [DataRow("access-body")]
+    [DataRow("binding-body")]
+    [DataRow("search-path")]
+    [DataRow("routine-owner")]
+    [DataRow("force-ledger-security")]
+    public async Task EarlierCompatibleReadinessRejectsDriftInActiveMessagingOwnerRoutines(string drift)
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync();
+        await using MigrationLogin compatible = await MigrationLogin.CreateAsync(fixture);
+        var activation = new PostgreSqlMessagingExpiryActivation(OtherApplication, Environment, compatible.Name, []);
+        var selected = new PostgreSqlMigrationPlan("messaging-owner-activation",
+            [PostgreSqlMessagingSchema.GetMigrationModule(fixture.Schema, activation: activation)]);
+        PostgreSqlMigrationResult activated = await selected.PrepareAsync(fixture.Source, compatible.Source);
+        Assert.IsTrue(activated.Succeeded, activated.Detail);
+        var enforcing = new PostgreSqlMessagingStore(new()
+        {
+            Schema = fixture.Schema,
+            EnforceDeliveryExpiry = true
+        });
+        await StageAsync(compatible, enforcing, OtherApplication);
+
+        var earlier = new PostgreSqlMigrationPlan("messaging-earlier-compatible", [PostgreSqlMessagingSchema.GetMigrationModule(fixture.Schema)]);
+        PostgreSqlMigrationResult healthy = await earlier.ValidateAsync(compatible.Source);
+        Assert.IsTrue(healthy.Succeeded, healthy.Detail);
+
+        string access = fixture.Table("permits_expiry_owner");
+        await fixture.SqlAsync(drift switch
+        {
+            "access-body" => $"""
+                CREATE OR REPLACE FUNCTION {access}(owner_application text, owner_environment text, finite boolean)
+                RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO pg_catalog, pg_temp AS 'SELECT false';
+                """,
+            "binding-body" => $"""
+                CREATE OR REPLACE FUNCTION {fixture.Table("expiry_owner_matches_role")}(owner_application text,
+                    owner_environment text, expected_role text)
+                RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO pg_catalog, pg_temp AS 'SELECT false';
+                """,
+            "search-path" => $"ALTER FUNCTION {access}(text,text,boolean) SET search_path TO pg_catalog",
+            "routine-owner" => $"ALTER FUNCTION {access}(text,text,boolean) OWNER TO {compatible.Name}",
+            "force-ledger-security" => $"ALTER TABLE {fixture.Table("delivery_expiry_activation")} FORCE ROW LEVEL SECURITY",
+            _ => throw new ArgumentOutOfRangeException(nameof(drift))
+        });
+
+        PostgreSqlMigrationResult malformed = await earlier.ValidateAsync(compatible.Source);
+        if (drift == "routine-owner")
+        {
+            await fixture.SqlAsync($"ALTER FUNCTION {access}(text,text,boolean) OWNER TO CURRENT_USER");
+        }
+        Assert.IsFalse(malformed.Succeeded);
+        StringAssert.Contains(malformed.Detail!, "owner activation routines or ledger security");
+    }
+
     private static async Task PreparePhysicalExpiryAsync(PostgresMessageFixture fixture, MigrationLogin runtime)
     {
         var layout = new PostgreSqlMigrationPlan("messaging-physical-expiry",

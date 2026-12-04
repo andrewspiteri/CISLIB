@@ -38,91 +38,36 @@ public sealed partial class PostgreSqlMigrationPlan
         ArgumentNullException.ThrowIfNull(deployment);
         ArgumentNullException.ThrowIfNull(runtime);
         RejectAmbientTransaction();
-        var state = new RunState(target);
-        DatabaseIdentity? expectedRuntime = null;
+        var state = new RunState(target) { Step = "database/identity" };
         try
         {
-            await using DbConnection session = await OpenAsync(deployment, cancellationToken).ConfigureAwait(false);
-            DatabaseIdentity database = await IdentityAsync(session, cancellationToken).ConfigureAwait(false);
-            state.Database = database.Name;
             await using DbConnection observer = await OpenAsync(runtime, cancellationToken).ConfigureAwait(false);
-            DatabaseIdentity runtimeIdentity = await IdentityAsync(observer, cancellationToken).ConfigureAwait(false);
-            if (database with
-            {
-                Role = runtimeIdentity.Role,
-                Login = runtimeIdentity.Login
-            } != runtimeIdentity || database.Role == runtimeIdentity.Role || database.Login == runtimeIdentity.Login)
-            {
-                throw new PostgreSqlMigrationException("Preparation and runtime must use the same database with distinct credentials.");
-            }
-            expectedRuntime = runtimeIdentity;
-
             try
             {
-                foreach (string schema in modules.Select(module => module.Schema).Distinct().Order(StringComparer.Ordinal))
-                {
-                    state.Step = $"{schema}/lock";
-                    await AcquireAsync(session, schema, cancellationToken).ConfigureAwait(false);
-                }
-
-                // Preflight every selected module before any mutation, including existing checksums and adoption.
-                var legacy = new Dictionary<string, string?>(StringComparer.Ordinal);
-                foreach (PostgreSqlMigrationModule module in modules)
-                {
-                    state.Step = $"{module.Name}/preflight";
-                    PostgreSqlMigrationContext context = Context(session, module.Schema);
-                    List<PostgreSqlMigrationHistory> history = await ReadHistoryAsync(context, module, cancellationToken).ConfigureAwait(false);
-                    state.Set(module, history);
-                    if (history.Count == 0)
-                    {
-                        legacy.Add(module.Name, await module.Recognize(context, cancellationToken).ConfigureAwait(false));
-                    }
-                    await VerifyRecordedAsync(context, module, history, cancellationToken).ConfigureAwait(false);
-                }
-                foreach (PostgreSqlMigrationModule module in modules)
-                {
-                    state.Step = $"{module.Name}/{module.Installation.Id}";
-                    await PrepareModuleAsync(session, state, module, legacy.GetValueOrDefault(module.Name),
-                        runtimeIdentity.Role, cancellationToken).ConfigureAwait(false);
-                }
-                if (modules.Any(module => module.Activate is not null))
-                {
-                    await VerifyTargetAsync(observer, state, validateRuntime: true, cancellationToken, verifyActivation: false).ConfigureAwait(false);
-                    foreach (PostgreSqlMigrationModule module in modules)
-                    {
-                        if (module.Activate is { } activate)
-                        {
-                            state.Step = $"{module.Name}/activation";
-                            await TransactAsync(session, module.Schema, false, activate, cancellationToken, runtimeIdentity.Role)
-                                .ConfigureAwait(false);
-                        }
-                    }
-                }
-                await VerifyTargetAsync(observer, state, validateRuntime: true, cancellationToken).ConfigureAwait(false);
+                await PrepareDatabaseAsync(deployment, observer, state, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 return state.Result(PostgreSqlMigrationOutcome.Succeeded);
             }
-            finally
+            catch (UnknownCompletionException)
             {
-                await ReleaseAsync(session).ConfigureAwait(false);
-            }
-        }
-        catch (UnknownCompletionException)
-        {
-            // The first session and its lock have settled. Never replay a possibly committed transaction.
-            using var freshBudget = new CancellationTokenSource(options.StatementTimeout);
-            PostgreSqlMigrationResult observed = await ObserveAsync(runtime, validateRuntime: true, freshBudget.Token, expectedRuntime)
-                .ConfigureAwait(false);
-            if (observed.Succeeded && !cancellationToken.IsCancellationRequested)
-            {
-                return observed with
+                // Deployment has settled. Take fresh reads through the runtime session that proved database identity.
+                // A new connection from the data source could now reach a different database.
+                using var freshBudget = new CancellationTokenSource(options.StatementTimeout);
+                var freshState = new RunState(target) { Database = state.Database };
+                PostgreSqlMigrationResult observed = await ObserveConnectionAsync(observer, freshState, validateRuntime: true,
+                    freshBudget.Token).ConfigureAwait(false);
+                if (observed.Succeeded && !cancellationToken.IsCancellationRequested)
                 {
-                    Detail = "Commit acknowledgement was lost. Fresh verification confirmed the target."
-                };
+                    return observed with
+                    {
+                        Detail = "Commit acknowledgement was lost. Fresh verification confirmed the target."
+                    };
+                }
+
+                return state.Result(PostgreSqlMigrationOutcome.Unresolved,
+                    "Commit acknowledgement was lost. Rerun the same preparation to reconcile durable state.",
+                    observed.Modules.Count == 0 ? null : MergeObserved(state, observed));
             }
-            return state.Result(PostgreSqlMigrationOutcome.Unresolved,
-                "Commit acknowledgement was lost. Rerun the same preparation to reconcile durable state.",
-                observed.Modules.Count == 0 ? null : MergeObserved(state, observed));
         }
         catch (Exception error) when (TransactionText.IsOrdinary(error))
         {
@@ -138,8 +83,7 @@ public sealed partial class PostgreSqlMigrationPlan
     public Task<PostgreSqlMigrationResult> InspectAsync(DbDataSource source, CancellationToken cancellationToken = default)
         => ObserveAsync(source, validateRuntime: false, cancellationToken);
 
-    private async Task<PostgreSqlMigrationResult> ObserveAsync(DbDataSource source, bool validateRuntime, CancellationToken token,
-        DatabaseIdentity? expected = null)
+    private async Task<PostgreSqlMigrationResult> ObserveAsync(DbDataSource source, bool validateRuntime, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(source);
         RejectAmbientTransaction();
@@ -148,10 +92,19 @@ public sealed partial class PostgreSqlMigrationPlan
         {
             await using DbConnection connection = await OpenAsync(source, token).ConfigureAwait(false);
             state.Database = connection.Database;
-            if (expected is not null && await IdentityAsync(connection, token).ConfigureAwait(false) != expected)
-            {
-                throw new PostgreSqlMigrationException("Fresh observation reached a different database or runtime login.");
-            }
+            return await ObserveConnectionAsync(connection, state, validateRuntime, token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (TransactionText.IsOrdinary(error))
+        {
+            return Failure(state, error, token);
+        }
+    }
+
+    private async Task<PostgreSqlMigrationResult> ObserveConnectionAsync(DbConnection connection, RunState state,
+        bool validateRuntime, CancellationToken token)
+    {
+        try
+        {
             await VerifyTargetAsync(connection, state, validateRuntime, token).ConfigureAwait(false);
             return state.Result(PostgreSqlMigrationOutcome.Succeeded);
         }
@@ -161,9 +114,71 @@ public sealed partial class PostgreSqlMigrationPlan
         }
     }
 
+    private async Task PrepareDatabaseAsync(DbDataSource deployment, DbConnection observer, RunState state, CancellationToken token)
+    {
+        await using DbConnection session = await OpenAsync(deployment, token).ConfigureAwait(false);
+        DatabaseIdentity database = await IdentityAsync(session, token).ConfigureAwait(false);
+        state.Database = database.Name;
+        DatabaseIdentity runtime = await IdentityAsync(observer, token).ConfigureAwait(false);
+        try
+        {
+            await VerifyDatabasePairAsync(session, observer, database, runtime, token).ConfigureAwait(false);
+            foreach (string schema in modules.Select(module => module.Schema).Distinct().Order(StringComparer.Ordinal))
+            {
+                state.Step = $"{schema}/lock";
+                await AcquireAsync(session, schema, token).ConfigureAwait(false);
+            }
+
+            // Preflight every selected module before any mutation, including existing checksums and adoption.
+            var legacy = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (PostgreSqlMigrationModule module in modules)
+            {
+                state.Step = $"{module.Name}/preflight";
+                PostgreSqlMigrationContext context = Context(session, module.Schema);
+                List<PostgreSqlMigrationHistory> history = await ReadHistoryAsync(context, module, token).ConfigureAwait(false);
+                state.Set(module, history);
+                if (history.Count == 0)
+                {
+                    legacy.Add(module.Name, await module.Recognize(context, token).ConfigureAwait(false));
+                }
+                await VerifyRecordedAsync(context, module, history, token).ConfigureAwait(false);
+            }
+            foreach (PostgreSqlMigrationModule module in modules)
+            {
+                state.Step = $"{module.Name}/{module.Installation.Id}";
+                await PrepareModuleAsync(session, state, module, legacy.GetValueOrDefault(module.Name),
+                    runtime.Role, token).ConfigureAwait(false);
+            }
+            if (modules.Any(module => module.Activate is not null))
+            {
+                await VerifyTargetAsync(observer, state, validateRuntime: true, token, verifyActivation: false).ConfigureAwait(false);
+                foreach (PostgreSqlMigrationModule module in modules)
+                {
+                    if (module.Activate is { } activate)
+                    {
+                        state.Step = $"{module.Name}/activation";
+                        await TransactAsync(session, module.Schema, false, activate, token, runtime.Role)
+                            .ConfigureAwait(false);
+                    }
+                }
+            }
+            await VerifyTargetAsync(observer, state, validateRuntime: true, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            await ReleaseAsync(session).ConfigureAwait(false);
+        }
+    }
+
     private async Task VerifyTargetAsync(DbConnection connection, RunState state, bool validateRuntime, CancellationToken token,
         bool verifyActivation = true)
     {
+        if (validateRuntime)
+        {
+            state.Step = "database/runtime";
+            await RequireWritablePrimaryAsync(connection, token).ConfigureAwait(false);
+        }
+
         foreach (PostgreSqlMigrationModule module in modules)
         {
             state.Step = $"{module.Name}/verification";

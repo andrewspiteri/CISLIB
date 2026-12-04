@@ -204,16 +204,26 @@ export async function verifySessionRuntime(pool: Pool, schema: string): Promise<
 export async function verifySessionRuntimeOnConnection(connection: PoolClient, schema: string): Promise<SessionHistory[]> {
   try {
     await connection.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const endpoint = await connection.query<{ primary: boolean }>("SELECT NOT pg_catalog.pg_is_in_recovery() AS primary");
-    if (endpoint.rows[0]?.primary !== true) {
-      throw new Error("Portal runtime requires the authoritative PostgreSQL primary.");
-    }
+    await verifySessionRuntimeEndpoint(connection);
     const history = await inspectRuntimeAccess(connection, schema);
     await connection.query("COMMIT");
     return history;
   } catch (error) {
     await connection.query("ROLLBACK").catch(() => undefined);
     throw error;
+  }
+}
+
+export async function verifySessionRuntimeEndpoint(connection: PoolClient): Promise<void> {
+  const result = await connection.query<{ primary: boolean; writable_by_default: boolean }>(
+    `SELECT NOT pg_catalog.pg_is_in_recovery() AS primary,
+            pg_catalog.current_setting('default_transaction_read_only') = 'off' AS writable_by_default`);
+  const endpoint = result.rows[0];
+  if (endpoint?.primary !== true) {
+    throw new Error("Portal runtime requires the authoritative PostgreSQL primary.");
+  }
+  if (!endpoint.writable_by_default) {
+    throw new Error("Portal runtime requires read-write PostgreSQL transactions by default.");
   }
 }
 

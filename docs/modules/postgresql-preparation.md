@@ -46,11 +46,13 @@ database to the existing Operations, Messaging and Coordination registrations.
 Select `UsePreparedSchema = true`
 for the Operations journal and `UsePreparedContract = true` for the Messaging
 store. For diagnosis, call `InspectAsync(deploymentSource, cancellationToken)`
-and examine the pending IDs, provenance, failed step and result. Point both
-data sources to the same authoritative PostgreSQL primary. Use session-affine
-connections with pool reset on return. A deployment connection must retain
-its own session across commands and commits, so use direct or session-mode
-pooling with driver multiplexing disabled.
+and examine the pending IDs, provenance, failed step and result. Both logins
+must default to writable transactions on the same PostgreSQL primary.
+Preparation proves that its two leased sessions share a database with a
+database-local advisory lock. They may connect through different listeners.
+Use direct or session-mode pooling with driver multiplexing disabled and
+pool reset on return. Both connections retain their sessions through
+preparation and runtime verification.
 
 Management uses `--migrate`, `--migration-status` and `--validate-schema`.
 The local Compose rollout uses `deployment/deploy.local.sh` to run a fresh

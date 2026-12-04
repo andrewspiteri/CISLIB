@@ -66,6 +66,8 @@ public sealed class PostgresMigrationPlanTests
     [DataRow("ALTER COLUMN released DROP DEFAULT")]
     [DataRow("ADD COLUMN extra_required text NOT NULL")]
     [DataRow("ADD COLUMN extra_required text NOT NULL DEFAULT NULL")]
+    [DataRow("ALTER COLUMN owner_application SET DEFAULT 'unexpected'")]
+    [DataRow("ENABLE ROW LEVEL SECURITY")]
     public async Task RefusesIncompatibleGrantShapeBeforeRecordingAdoption(string alteration)
     {
         await using PostgresCoordinationFixture fixture = await PostgresCoordinationFixture.CreateAsync();

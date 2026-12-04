@@ -5,7 +5,8 @@ import { createSessionStore } from "../src/server/store.ts";
 import type { PoolClient } from "pg";
 import {
   checksum, initialSessionChecksum, initialSessionStep, inspectSessionStructure,
-  recordSessionMigration, sessionContract, sessionExtension, sessionExtensionSql, verifySessionRuntimeOnConnection
+  recordSessionMigration, sessionContract, sessionExtension, sessionExtensionSql, verifySessionRuntimeEndpoint,
+  verifySessionRuntimeOnConnection
 } from "../src/server/session-schema.ts";
 
 type DatabaseIdentity = { database: string; oid: string; role: string; login: string; primary: boolean };
@@ -147,6 +148,7 @@ async function verifyDatabasePair(owner: PoolClient, runtime: PoolClient, deploy
   try {
     const probe = await runtime.query<{ acquired: boolean }>(acquire, key);
     if (probe.rows[0]?.acquired !== false) { throw new Error(mismatch); }
+    await verifySessionRuntimeEndpoint(runtime);
   } finally {
     await runtime.query("ROLLBACK");
   }

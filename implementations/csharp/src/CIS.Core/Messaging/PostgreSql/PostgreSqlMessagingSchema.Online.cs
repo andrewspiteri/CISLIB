@@ -237,13 +237,37 @@ public static partial class PostgreSqlMessagingSchema
         await VerifyColumnsAsync(context, "('delivery_expiry_activation','application','text',true),"
             + "('delivery_expiry_activation','environment','text',true),('delivery_expiry_activation','runtime_role','oid',true)",
             "Messaging owner activation has an incompatible shape.", token).ConfigureAwait(false);
+        string packaged = ReadSql(OwnerGateScript, context.Schema).Replace("\r\n", "\n", StringComparison.Ordinal);
         await RequireAsync(context, """
-            SELECT (SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass(@activation))
-                AND NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=to_regclass(@activation))
-                AND EXISTS (SELECT 1 FROM pg_proc WHERE oid=to_regprocedure(@guard) AND prosecdef)
-            """, "Messaging owner activation has missing or incompatible role protections.", token,
+            WITH ledger AS
+            (
+                SELECT relation.relowner FROM pg_class AS relation
+                WHERE relation.oid=to_regclass(@activation) AND relation.relrowsecurity AND NOT relation.relforcerowsecurity
+                    AND NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=relation.oid)
+            ), expected(signature, body, arguments) AS
+            (
+                VALUES (@guard,@guard_body,ARRAY['owner_application','owner_environment','finite']),
+                    (@binding,@binding_body,ARRAY['owner_application','owner_environment','expected_role'])
+            )
+            SELECT EXISTS (SELECT 1 FROM ledger)
+                AND NOT EXISTS (SELECT 1 FROM expected CROSS JOIN ledger WHERE NOT EXISTS (
+                    SELECT 1 FROM pg_proc AS routine JOIN pg_language AS language ON language.oid=routine.prolang
+                    WHERE routine.oid=to_regprocedure(expected.signature) AND routine.proowner=ledger.relowner
+                        AND language.lanname='sql' AND routine.prokind='f' AND routine.provolatile='s' AND routine.proparallel='u'
+                        AND routine.prosecdef AND NOT routine.proisstrict AND NOT routine.proleakproof
+                        AND routine.prorettype='boolean'::regtype AND NOT routine.proretset
+                        AND routine.proargnames=expected.arguments AND routine.pronargdefaults=0 AND routine.provariadic=0
+                        AND routine.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+                        AND replace(routine.prosrc,E'\r\n',E'\n')=expected.body
+                        AND has_function_privilege(routine.oid,'EXECUTE')
+                        AND has_table_privilege(routine.proowner,to_regclass(@marker),'SELECT')))
+            """, "Messaging owner activation routines or ledger security do not match the packaged contract.", token,
             ("activation", Relation(context.Schema, "delivery_expiry_activation")),
-            ("guard", Relation(context.Schema, "permits_expiry_owner") + "(text,text,boolean)")).ConfigureAwait(false);
+            ("marker", Relation(context.Schema, "schema_version")),
+            ("guard", Relation(context.Schema, "permits_expiry_owner") + "(text,text,boolean)"),
+            ("guard_body", packaged.Split("$owner_access$", StringSplitOptions.None)[1]),
+            ("binding", Relation(context.Schema, "expiry_owner_matches_role") + "(text,text,text)"),
+            ("binding_body", packaged.Split("$owner_role$", StringSplitOptions.None)[1])).ConfigureAwait(false);
         await VerifyOwnerPolicyAsync(context, "outbox", "(expiry_policy_id IS NOT NULL)", token).ConfigureAwait(false);
     }
 

@@ -125,3 +125,16 @@ with different PostgreSQL listener addresses and distinct logins on the same
 primary. A streaming standby caught up to a newly committed session and exposed
 the expected history to the runtime role. The same role passed Portal status on
 the primary and received the authoritative-primary diagnostic on the standby.
+
+## Final review of `d8c7e629`
+
+| Merge finding | Correction and regression |
+| --- | --- |
+| The shared runner accepted database identity from the listener and catalog values | Preparation proves both leased sessions share a database using a bounded advisory-lock probe before acquiring schema ownership or changing data. After uncertain commit settlement, fresh queries use the runtime session that participated in that proof. The native regression rejects separate PostgreSQL clusters with the same database name and OID before writing history. |
+| Readiness could admit read-only PostgreSQL connections | The shared runner checks writable defaults and recovery state. Portal makes the same checks inside read-only verification and before owner preparation. The native regressions use real read-only role defaults and verify normal readiness after restoring write access. |
+| Operations and Coordination adoption could approve incompatible writes | Operations verifies the defaults consumed by journal claims and requires a recorded compatible fence for journal row security. Coordination checks the omitted grant defaults and rejects row security on its authority tables. Negative adoption cases require rejection before history is recorded. |
+| Messaging could certify a drifted owner fence | Verification compares both stored owner routines to the packaged SQL and checks their definer, role access, and activation ledger posture. Native cases with an active owner verify ordinary-manifest readiness and then reject incompatible routine or ledger changes. |
+
+Use the compatible rollback runtime and its required maintenance adapters.
+Representative production promotion capacity, single-listener replacement,
+and older Management binaries remain separate qualification work.

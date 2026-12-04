@@ -16,9 +16,10 @@ public static class PostgreSqlCoordinationSchema
                                 AND d.objid=c.oid AND d.deptype IN ('a','i')))
         """;
 
-    internal const string DurableGrantsSql = """
-        EXISTS (
-            SELECT 1 FROM pg_class c WHERE c.oid=to_regclass(@grants) AND c.relkind='r' AND c.relpersistence='p')
+    internal const string DurableTablesSql = """
+        (SELECT count(*)=2 FROM pg_class c
+            WHERE c.oid IN (to_regclass(@metadata),to_regclass(@grants))
+                AND c.relkind='r' AND c.relpersistence='p' AND NOT c.relrowsecurity)
         """;
 
     /// <summary>Gets the only authority schema version interpreted by this adapter.</summary>
@@ -87,10 +88,8 @@ public static class PostgreSqlCoordinationSchema
                 AND current_setting('block_size')::integer >= 8192 AND NOT pg_is_in_recovery()
                 AND (SELECT count(*)=1 AND bool_and(singleton AND version=1 AND authority_id=@authority)
                      FROM {schema}.authority_metadata)
-                AND EXISTS (
-                    SELECT 1 FROM pg_class c WHERE c.oid=to_regclass(@metadata) AND c.relkind='r' AND c.relpersistence='p')
                 AND {DurableAllocatorSql}
-                AND {DurableGrantsSql}
+                AND {DurableTablesSql}
                 AND EXISTS (
                     SELECT 1 FROM pg_constraint c JOIN pg_index i ON i.indexrelid=c.conindid
                     WHERE c.conrelid=to_regclass(@grants) AND c.contype='p' AND NOT c.condeferrable
@@ -103,9 +102,12 @@ public static class PostgreSqlCoordinationSchema
                 AND NOT EXISTS (
                     SELECT 1 FROM expected
                     WHERE NOT EXISTS (
-                        SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass(@grants)
+                        SELECT 1 FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+                        WHERE a.attrelid=to_regclass(@grants)
                             AND NOT a.attisdropped AND a.attname=expected.column_name
                             AND format_type(a.atttypid,a.atttypmod)=expected.data_type AND a.attnotnull=expected.required
+                            AND a.attidentity='' AND a.attgenerated=''
+                            AND (expected.required OR coalesce(pg_get_expr(d.adbin,d.adrelid),'NULL') ~ '^NULL($|::)')
                             AND (expected.data_type<>'text' OR a.attcollation='pg_catalog."C"'::regcollation)))
                 AND NOT EXISTS (
                     SELECT 1 FROM pg_attribute a JOIN pg_type t ON t.oid=a.atttypid

@@ -173,6 +173,100 @@ public sealed class ManagementPortalMigrationTests
         }
     }
 
+    [TestMethod]
+    public async Task ReadOnlyRuntimeOnPrimaryBlocksPreparationAndStatusUntilRoleIsWritable()
+    {
+        OwnedPostgresService database = await IntegrationServices.GetPostgresAsync();
+        using IDisposable lease = database.AcquireClientLease();
+        await using NpgsqlDataSource admin = NpgsqlDataSource.Create(database.CreateConnectionString(4));
+        string id = Guid.NewGuid().ToString("N");
+        string schema = "cis_portal_" + id;
+        string owner = "portal_owner_" + id;
+        string runtime = "portal_runtime_" + id;
+        string ownerPassword = Guid.NewGuid().ToString("N");
+        string runtimePassword = Guid.NewGuid().ToString("N");
+        string portal = Path.Combine(ManagementPortalHostTests.RepositoryRoot(), "implementations", "typescript", "applications", "management-portal");
+        string migration = Path.Combine("scripts", "migrate.mts");
+        string node = System.Environment.GetEnvironmentVariable("CIS_TEST_NODE_EXECUTABLE") ?? "node";
+        var credentials = new Dictionary<string, string?>
+        {
+            ["CIS_PORTAL_RELEASE"] = "portal-runtime-write-readiness",
+            ["CIS_PORTAL_SESSION_SCHEMA"] = schema,
+            ["CIS_PORTAL_SESSION_DATABASE"] = ConnectionUrl(admin, runtime, runtimePassword),
+            ["CIS_PORTAL_MIGRATION_DATABASE"] = ConnectionUrl(admin, owner, ownerPassword)
+        };
+        var runtimeOnly = new Dictionary<string, string?>(credentials) { ["CIS_PORTAL_MIGRATION_DATABASE"] = null };
+        Exception? failure = null;
+        try
+        {
+            await ExecuteAsync($"""
+                CREATE ROLE {owner} LOGIN PASSWORD '{ownerPassword}';
+                CREATE ROLE {runtime} LOGIN PASSWORD '{runtimePassword}';
+                CREATE SCHEMA {schema} AUTHORIZATION {owner};
+                """);
+            ProcessResult installed = await ManagementPortalHostTests.RunNodeAsync(portal, [migration], credentials);
+
+            await ExecuteAsync($"ALTER ROLE {runtime} SET default_transaction_read_only TO on");
+            var clientSettings = new NpgsqlConnectionStringBuilder(admin.ConnectionString)
+            {
+                Username = runtime,
+                Password = runtimePassword,
+                Pooling = false
+            };
+            await using var client = NpgsqlDataSource.Create(clientSettings.ConnectionString);
+            await using NpgsqlCommand write = client.CreateCommand($"INSERT INTO {schema}.users (name) VALUES ('Recovered session user')");
+            PostgresException denied = await Assert.ThrowsExactlyAsync<PostgresException>(() => write.ExecuteNonQueryAsync());
+            Assert.AreEqual(PostgresErrorCodes.ReadOnlySqlTransaction, denied.SqlState);
+
+            await AssertRejectedAsync([migration, "--session-metadata"], credentials, "credentials");
+            await AssertRejectedAsync([migration, "--status"], runtimeOnly, "runtime verification");
+            await using NpgsqlCommand extensionAbsent = admin.CreateCommand($"SELECT to_regclass('{schema}.session_metadata') IS NULL");
+            Assert.AreEqual(true, await extensionAbsent.ExecuteScalarAsync());
+
+            await ExecuteAsync($"ALTER ROLE {runtime} RESET default_transaction_read_only");
+            ProcessResult restored = await ManagementPortalHostTests.RunNodeAsync(portal, [migration, "--status"], runtimeOnly);
+            Assert.AreEqual(installed.StandardOutput, restored.StandardOutput);
+            Assert.AreEqual(1, await write.ExecuteNonQueryAsync());
+            ProcessResult extended = await ManagementPortalHostTests.RunNodeAsync(portal, [migration, "--session-metadata"], credentials);
+            ProcessResult verified = await ManagementPortalHostTests.RunNodeAsync(portal, [migration, "--status", "--session-metadata"], runtimeOnly);
+            Assert.AreEqual(extended.StandardOutput, verified.StandardOutput);
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await ExecuteAsync($"DROP SCHEMA IF EXISTS {schema} CASCADE; DROP ROLE IF EXISTS {runtime}; DROP ROLE IF EXISTS {owner}");
+            }
+            catch (Exception cleanup) when (failure is not null)
+            {
+                throw new AggregateException("Portal runtime verification and cleanup both failed.", failure, cleanup);
+            }
+        }
+
+        async Task AssertRejectedAsync(string[] arguments, Dictionary<string, string?> environment, string phase)
+        {
+            ProcessResult rejected = await ProcessRunner.RunAsync(node, arguments, portal, TimeSpan.FromSeconds(20), environment);
+            Assert.AreNotEqual(0, rejected.ExitCode);
+            Assert.IsTrue(rejected.OutputDrained);
+            Assert.AreEqual(string.Empty, rejected.StandardOutput.Trim());
+            using JsonDocument report = JsonDocument.Parse(rejected.StandardError);
+            Assert.AreEqual(phase, report.RootElement.GetProperty("phase").GetString());
+            Assert.AreEqual("failed", report.RootElement.GetProperty("outcome").GetString());
+            StringAssert.Contains(report.RootElement.GetProperty("detail").GetString(), "requires read-write PostgreSQL transactions by default");
+        }
+
+        async Task ExecuteAsync(string sql)
+        {
+            await using NpgsqlCommand command = admin.CreateCommand(sql);
+            _ = await command.ExecuteNonQueryAsync();
+        }
+    }
+
     private static async Task AssertSeparateDatabaseRejectedAsync(
         NpgsqlDataSource primary, string portal, string node, string migration, Dictionary<string, string?> credentials,
         string schema, string owner, string ownerPassword)
