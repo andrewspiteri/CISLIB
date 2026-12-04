@@ -40,8 +40,7 @@ Use Node **24.16.0**, npm **11.12.1** and the checked-in workspace lock. From
 npm ci
 npm run build
 npm run build:portal
-npm run migrate --workspace @cislib/management-portal
-npm run start --workspace @cislib/management-portal
+npm run deploy:local --workspace @cislib/management-portal
 ```
 
 The portal build prepares the digest-checked response-close correction for
@@ -73,12 +72,30 @@ Its [automated testing guide and combination matrix](../../../../docs/changes/CI
 give the focused ordinary Node command and named Playwright/native MSTest cases,
 including independent SQL, Operations, Audit and cleanup assertions.
 
-Migration is an explicit deployment action against a newly selected, separately
-owned session database/schema. The host never creates or repairs tables during
-ordinary startup. Applying the same version-one schema again verifies its shape;
-an occupied unrelated schema is refused. Use a schema owner for installation
-and a separate runtime role with only schema usage and required table DML.
-Management tables and application databases are outside this host's ownership.
+Set `CIS_PORTAL_RELEASE` to the artifact identifier and run the checked-in
+local deployment command from that artifact. It gates the new process on
+successful preparation and runtime-role verification. An existing process on
+a different listener can continue serving during preparation and promotion.
+For managed rollout, run `npm run migrate --workspace @cislib/management-portal`
+as a fresh blocking job from the same immutable artifact. Start the new runtime
+with `npm run start --workspace @cislib/management-portal` after that job succeeds.
+Pass `-- --status` to the migration command to validate the current target
+without deployment credentials or writes.
+
+The session schema has a stable `portal.sessions.v1` contract and separate
+checksummed physical history. Preparation records recognized existing v1
+structures as adopted. It verifies the required relations, keys, expiry index
+and runtime privileges on every run. The optional `session_metadata` extension
+is selected with `-- --session-metadata`. It can remain across rollback because
+the default runtime accepts it and preserves the original session contract.
+Earlier runtimes also accept later applied entries in the same contract,
+provided the required structures and known checksums still match. The portal
+schema owner also owns migration history and grants runtime access to it
+through SELECT. Later migrations that add owned permanent tables or sequences
+can declare them in an optional `owned_relations text[]` column on their history
+row, in the same transaction that creates them. Unregistered relations fail
+readiness. The host verifies a read-only snapshot at startup. Management and
+application schemas have their own separate preparation.
 
 `server.mts` is the ordinary documented [Next custom-server entry](https://nextjs.org/docs/app/guides/custom-server).
 The extra entry is necessary to join the actual PostgreSQL pool and native OIDC
@@ -106,6 +123,8 @@ client secret, session secret or database is selected.
 | `CIS_PORTAL_MANAGEMENT_URL` | Independently trusted Management HTTPS base prefix, including any service prefix. |
 | `CIS_PORTAL_AUTHORITY_ORIGIN` | Trusted HTTPS authority origin; default `https://login.microsoftonline.com`. |
 | `CIS_PORTAL_SESSION_DATABASE` | Explicit PostgreSQL URI with user, password, host and database for the owned session store. An omitted port becomes 5432. Only one `sslmode` query parameter is supported: remote hosts require `verify-full`, while loopback can omit it or use `disable`. Ambient `PG*` values cannot select the connection identity, endpoint, TLS mode, schema or budgets. |
+| `CIS_PORTAL_MIGRATION_DATABASE` | Preparation-only PostgreSQL URI for the schema owner, targeting the same database with a different login. |
+| `CIS_PORTAL_RELEASE` | Immutable artifact identifier reported by preparation and required by the local deployment gate. |
 | `CIS_PORTAL_SESSION_SCHEMA` | Dedicated `cis_portal` or `cis_portal_<suffix>` schema. |
 | `CIS_PORTAL_MANAGEMENT_CA_FILE` | Optional absolute public CA PEM path for the Management transport. Native certificate validation stays enabled. |
 | `CIS_PORTAL_BIND_ADDRESS` / `CIS_PORTAL_PORT` | Literal listener IP and port; defaults `127.0.0.1:3000`. |

@@ -1,6 +1,8 @@
+using System.Reflection;
 using CIS.Hosting;
 using CIS.Management.Service.Http;
 using CIS.Management.Service.Persistence;
+using CIS.Persistence.PostgreSql;
 using CIS.Management.Service.Security;
 using CIS.Security;
 using CIS.Startup;
@@ -50,35 +52,50 @@ public static partial class ManagementServiceApplication
         });
     }
 
-    /// <summary>Runs only an explicitly requested deployment migration, with its own ordinary console lifetime.</summary>
-    public static async Task MigrateAsync(string[] args, ManagementServiceOptions options, CancellationToken cancellationToken = default)
+    internal static string BuildRevision
     {
-        await using var application = new CISApplication(args, builder =>
+        get;
+    } = "management/" +
+        (typeof(ManagementServiceApplication).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? throw new InvalidOperationException("The Management release has no build identity."));
+
+    /// <summary>Prepares this build with deployment credentials, then verifies with ordinary runtime credentials.</summary>
+    public static async Task<PostgreSqlMigrationResult> MigrateAsync(string deploymentConnectionString, ManagementServiceOptions options,
+        PostgreSqlMigrationOptions? limits = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        await using NpgsqlDataSource deployment = CreateDataSource(deploymentConnectionString);
+        await using NpgsqlDataSource runtime = CreateDataSource(options.ConnectionString);
+        return await ManagementDatabase.CreatePlan(options, limits).PrepareAsync(deployment, runtime, cancellationToken);
+    }
+
+    internal static async Task<PostgreSqlMigrationResult> CheckMigrationAsync(ManagementServiceOptions options, bool validate,
+        PostgreSqlMigrationOptions limits, CancellationToken cancellationToken)
+    {
+        await using NpgsqlDataSource source = CreateDataSource(options.ConnectionString);
+        PostgreSqlMigrationPlan plan = ManagementDatabase.CreatePlan(options, limits);
+        return validate ? await plan.ValidateAsync(source, cancellationToken) : await plan.InspectAsync(source, cancellationToken);
+    }
+
+    private static NpgsqlDataSource CreateDataSource(string connectionString)
+    {
+        var connection = new NpgsqlConnectionStringBuilder(connectionString)
         {
-            builder.HeartbeatEnabled = false;
-            AddDatabase(builder.Services, options);
-            builder.Services.AddSingleton<IStartable, Migration>();
-        });
-        await application.StartAsync(cancellationToken);
-        await application.StopAsync(cancellationToken);
+            MaxPoolSize = 4,
+            MinPoolSize = 0,
+            Pooling = true,
+            Timeout = 15,
+            CommandTimeout = 30
+        };
+        return new NpgsqlDataSourceBuilder(connection.ConnectionString).Build();
     }
 
     private static void AddDatabase(IServiceCollection services, ManagementServiceOptions options)
     {
         services.AddSingleton(options);
         services.AddSingleton(options.Persistence);
-        services.AddSingleton(_ =>
-        {
-            var connection = new NpgsqlConnectionStringBuilder(options.ConnectionString)
-            {
-                MaxPoolSize = 4,
-                MinPoolSize = 0,
-                Pooling = true,
-                Timeout = 15,
-                CommandTimeout = 30
-            };
-            return new NpgsqlDataSourceBuilder(connection.ConnectionString).Build();
-        });
+        services.AddSingleton(_ => CreateDataSource(options.ConnectionString));
+        services.AddSingleton(_ => ManagementDatabase.CreatePlan(options));
         services.AddCisTransactions();
         services.AddCisAdoNetDatabase("management", root => root.GetRequiredService<NpgsqlDataSource>(), new()
         {
@@ -94,8 +111,4 @@ public static partial class ManagementServiceApplication
     static partial void ConfigureMetadataSecurity(SecurityOptions policy, ManagementServiceOptions options);
     static partial void ConfigureConfiguration(CISApplicationBuilder builder, ManagementServiceOptions options);
 
-    private sealed class Migration(ILocalTransactionFactory transactions, ManagementServiceOptions options) : IStartable
-    {
-        public Task StartAsync(CancellationToken cancellationToken) => ManagementDatabase.InstallAsync(transactions, options, cancellationToken);
-    }
 }

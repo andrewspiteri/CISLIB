@@ -23,7 +23,7 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
     }
 
     /// <inheritdoc />
-    public bool SupportsDeliveryExpiry => settings.SchemaVersion == PostgreSqlMessagingSchema.DeliveryExpiryVersion;
+    public bool SupportsDeliveryExpiry => settings.EnforceDeliveryExpiry;
 
     /// <inheritdoc />
     public IReadOnlyList<MessageDeliveryExpiryBinding> DeliveryExpiryBindings => settings.DeliveryExpiryBindings;
@@ -49,16 +49,63 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
 
     private Task<T> RunAsync<T>(ILocalTransactionContext context,
         Func<DbConnection, DbTransaction, CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+        => RunAsync(context, (connection, transaction, _, token) => work(connection, transaction, token), cancellationToken);
+
+    private Task<T> RunAsync<T>(ILocalTransactionContext context,
+        Func<DbConnection, DbTransaction, bool, CancellationToken, Task<T>> work, CancellationToken cancellationToken)
     {
         ValidateContext(context);
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await using DbCommand check = Command(connection, transaction, $"SELECT version FROM {settings.Table("schema_version")} WHERE singleton");
-            if (await check.ExecuteScalarAsync(token).ConfigureAwait(false) is not int version || version != settings.SchemaVersion)
+            await using DbCommand check = Command(connection, transaction, $"""
+                SELECT version, pg_catalog.to_regclass(@guard) IS NOT NULL
+                FROM {settings.Table("schema_version")} WHERE singleton
+                """);
+            Parameter(check, "guard", DbType.String, settings.Table("delivery_expiry_activation"));
+            bool guardInstalled;
+            int version;
+            await using (DbDataReader reader = await check.ExecuteReaderAsync(token).ConfigureAwait(false))
+            {
+                if (!await reader.ReadAsync(token).ConfigureAwait(false))
+                {
+                    throw new InvalidOperationException("The selected Messaging schema has no version marker.");
+                }
+                version = reader.GetInt32(0);
+                guardInstalled = reader.GetBoolean(1);
+            }
+
+            bool expiryInstalled = guardInstalled || version == PostgreSqlMessagingSchema.DeliveryExpiryVersion;
+            bool supported = version switch
+            {
+                PostgreSqlMessagingSchema.Version => !SupportsDeliveryExpiry || guardInstalled,
+                PostgreSqlMessagingSchema.DeliveryExpiryVersion => SupportsDeliveryExpiry || settings.UsePreparedContract,
+                _ => false
+            };
+            if (!supported)
             {
                 throw new InvalidOperationException("The selected messaging schema version is unsupported.");
             }
-            return await work(connection, transaction, token).ConfigureAwait(false);
+
+            if (guardInstalled && SupportsDeliveryExpiry)
+            {
+                await using DbCommand authorize = Command(connection, transaction,
+                    """
+                    SELECT pg_catalog.set_config('cis.messaging_expiry_xid',pg_catalog.pg_current_xact_id()::text,true),
+                           pg_catalog.set_config('cis.messaging_ordinary_only','no',true)
+                    """);
+                await authorize.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+            else if (guardInstalled)
+            {
+                await using DbCommand ordinary = Command(connection, transaction,
+                    """
+                    SELECT pg_catalog.set_config('cis.messaging_expiry_xid','',true),
+                           pg_catalog.set_config('cis.messaging_ordinary_only','yes',true)
+                    """);
+                await ordinary.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+
+            return await work(connection, transaction, expiryInstalled, token).ConfigureAwait(false);
         }, cancellationToken);
     }
 

@@ -15,7 +15,7 @@ public sealed class ManagementServiceOptions
         ManagementPersistenceOptions? persistence = null, string basePath = "", int maximumConcurrentRequests = 32,
         string operationsSchema = "cis_operations", string messagingSchema = "cis_messaging",
         ManagementDeliveryOptions? delivery = null, ManagementBackendOptions? backend = null,
-        ManagementConfigurationOptions? configuration = null)
+        ManagementConfigurationOptions? configuration = null, bool enforceMessagingExpiry = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         if (connectionString.Length > 16384 || cursorSigningKey.Length is < 32 or > 64)
@@ -56,6 +56,7 @@ public sealed class ManagementServiceOptions
         Delivery = delivery;
         Backend = backend ?? new();
         Configuration = configuration;
+        EnforceMessagingExpiry = enforceMessagingExpiry;
     }
 
     public string ConnectionString
@@ -91,6 +92,11 @@ public sealed class ManagementServiceOptions
         get;
     }
     public ManagementConfigurationOptions? Configuration
+    {
+        get;
+    }
+    /// <summary>Enforces retained finite Messaging obligations without enabling finite message production.</summary>
+    public bool EnforceMessagingExpiry
     {
         get;
     }

@@ -30,10 +30,18 @@ nonroot application user and includes no settings, password or private key.
 ## Supply the private inputs
 
 From this deployment directory, choose a fresh `CIS_MANAGEMENT_COMPOSE_PROJECT`
-name for this new database and volume. Confirm that `172.28.7.0/24` is unused; if
-selecting another subnet, update both the Compose address and the selected
-settings' exact `Security.BusinessAddress`. Do not point this recipe at an
-existing application database.
+name for this new database and volume. Export the project name and release image
+before the first Compose command. Reuse the project name for subsequent releases
+and choose a new image tag for each distinct build.
+
+```sh
+export CIS_MANAGEMENT_COMPOSE_PROJECT=cislib-management-local
+export CIS_MANAGEMENT_RELEASE_IMAGE=cislib-management:replace-with-release-tag
+```
+
+Confirm that `172.28.7.0/24` is unused. If selecting another subnet, update both
+the Compose address and the selected settings' exact `Security.BusinessAddress`.
+Do not point this recipe at an existing application database.
 
 Create an untracked owner-restricted `private` directory and copy
 `settings.certificate.example.json` to `private/settings.json`. The checked-in
@@ -80,8 +88,9 @@ Create these untracked private files; enter actual secrets only in them:
 | File | Contents |
 | --- | --- |
 | `private/postgres-setup-password.txt` | Password for the new local PostgreSQL deployment role; one secret line. |
-| `private/migration.env` | `CIS_MANAGEMENT_POSTGRES` with Host=postgres, Database=cis_management and the separate cis_management_setup deployment credential; `CIS_MANAGEMENT_CURSOR_KEY` as base64 for a 32–64 byte key. |
-| `private/runtime.env` | `CIS_MANAGEMENT_POSTGRES` with the narrower cis_management login; the same stable `CIS_MANAGEMENT_CURSOR_KEY`; `CIS_MANAGEMENT_RABBIT_PASSWORD` for the selected publisher. |
+| `private/runtime-db.env` | `CIS_MANAGEMENT_POSTGRES` with `Host=postgres`, `Database=cis_management`, and the restricted `cis_management` login. Set `CIS_MANAGEMENT_CURSOR_KEY` to a stable 32 to 64 byte key encoded as base64. Both preparation and the service use this file to connect with the runtime login. |
+| `private/migration.env` | `CIS_MANAGEMENT_DEPLOYMENT_POSTGRES` with the same host and database and the separate `cis_management_setup` credential. Only the migration container receives this file. |
+| `private/runtime.env` | `CIS_MANAGEMENT_RABBIT_PASSWORD` for the running publisher. |
 | `private/topology.env` | `CIS_MANAGEMENT_RABBIT_SETUP_PASSWORD` for the distinct setup principal. |
 | `private/pem/` | Only the server/private and public trust files named by the selected settings. |
 
@@ -98,24 +107,12 @@ include private inputs in an image build context.
 
 ## Apply the explicit deployment actions
 
-These commands are run from this deployment directory after preparing its private
-inputs and fresh project name:
+For a new project, start PostgreSQL and create the runtime login and scoped
+default grants once. Run these commands from this deployment directory and use
+`psql`'s interactive prompt so the password stays out of command arguments.
 
 ```sh
-docker compose -f compose.local.yml build management
-docker compose -f compose.local.yml up -d postgres
-docker compose -f compose.local.yml --profile deployment run --rm migrate
-```
-
-Migration installs the application, Operations and Messaging schemas in one
-ordinary local transaction. It is separate from serving traffic and is not a
-schema repair loop. The current executable also requires its cursor-key input in
-migration mode, although no cursor or server private key is used by migration.
-
-Create the runtime role explicitly in the new local database, using `psql`'s
-interactive password prompt so the password is not a command argument:
-
-```sh
+docker compose -f compose.local.yml up -d --wait postgres
 docker compose -f compose.local.yml exec postgres psql -U cis_management_setup -d cis_management
 ```
 
@@ -124,24 +121,68 @@ CREATE ROLE cis_management LOGIN;
 \password cis_management
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT CONNECT ON DATABASE cis_management TO cis_management;
+CREATE SCHEMA cis_management;
+CREATE SCHEMA cis_operations;
+CREATE SCHEMA cis_messaging;
 GRANT USAGE ON SCHEMA cis_management, cis_operations, cis_messaging TO cis_management;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA cis_management, cis_operations, cis_messaging TO cis_management;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA cis_management, cis_operations, cis_messaging TO cis_management;
+ALTER DEFAULT PRIVILEGES IN SCHEMA cis_management, cis_operations, cis_messaging
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cis_management;
+ALTER DEFAULT PRIVILEGES IN SCHEMA cis_management, cis_operations, cis_messaging
+    GRANT USAGE, SELECT ON SEQUENCES TO cis_management;
 \quit
 ```
 
-The runtime role must not own these schemas or have schema-changing privileges.
-Use the selected runtime password in `private/runtime.env`. For another explicit
-migration, review any new tables/sequences and extend the existing grants after
-the deployment action.
+The runtime role requires schema `USAGE` and must lack schema `CREATE` and
+ownership. Preparation normalizes the history grant to `SELECT`. For an existing
+owned schema, keep its existing tables and roles. Apply the scoped default grants
+for newly prepared domain tables under the same schema owner, and verify
+existing grants before retrying. When selecting other namespaces, use the
+`DatabaseSchemas:Management`, `DatabaseSchemas:Operations` and
+`DatabaseSchemas:Messaging` settings consistently in both actions.
 
-Provision the selected broker topology with its setup principal, then start the
-service using its separate publisher:
+Provision the selected broker topology once with its setup principal. Build
+from the selected release and run the supported rollout command for initial
+installation and every later upgrade or retry.
 
 ```sh
+docker compose -f compose.local.yml build management
 docker compose -f compose.local.yml --profile deployment run --rm --no-deps topology
-docker compose -f compose.local.yml up -d management
+sh ./deploy.local.sh
 ```
+
+The rollout command builds the exact selected image,
+keeps any running service in place during database preparation, always creates a
+fresh migration job and checks both its command exit and final container exit
+before recreating the service. Recreating the service loads mounted settings at
+startup even if the image and Compose configuration stayed the same. Compose
+also requires migration success for a direct `up management`. Use the rollout
+command for retries and settings changes so every replacement follows a fresh
+preparation. This local recipe has one fixed-address, fixed-port service
+instance and can have a brief outage during replacement. A replica deployment
+runs the same preparation command once
+per target before rolling replicas while maintaining its configured serving
+capacity.
+
+For status and a separate read-only readiness check, use the selected image and
+runtime database inputs through the same recipe.
+
+```sh
+docker compose -f compose.local.yml run --rm --no-deps migrate --migration-status --settings /run/cis/settings.json
+docker compose -f compose.local.yml run --rm --no-deps migrate --validate-schema --settings /run/cis/settings.json
+```
+
+Preparation prints a bounded operator summary on stderr and a JSON result on
+stdout. Required release-history work blocks readiness until its final verified
+batch commits. SQL lock, statement and batch limits are independently
+configurable under `Migrations`; the default deadline is 600 seconds. On failure
+or an uncertain result, leave the old service in place and rerun the same release
+after correcting the reported prerequisite. Prior commits and the associated
+accounting stay in place. Management's Operations adapter uses the prepared
+journal. Set `DatabaseContracts:EnforceMessagingExpiry` to `true` for stores
+whose retained expiry semantics must remain enforced, including offline
+Messaging v3 or an activated Management owner. The same setting drives
+preparation, publisher behavior, bounded maintenance and startup validation.
+Management continues creating ordinary Audit envelopes.
 
 Topology provisioning has its own two-minute cooperative deadline. It does not
 load the database connection, cursor key or server private key. Existing broker

@@ -109,7 +109,7 @@ public sealed partial class PostgreSqlMessagingStore
         {
             MessageText.Id(after, nameof(request.AfterRecordId));
         }
-        return RunAsync<IReadOnlyList<MessageInspectionRecord>>(context, async (connection, transaction, token) =>
+        return RunAsync<IReadOnlyList<MessageInspectionRecord>>(context, async (connection, transaction, expiryInstalled, token) =>
         {
             string expiredState = SupportsDeliveryExpiry
                 ? "WHEN state=4 OR (expiry_policy_id IS NOT NULL AND state<>2 AND expiry_deadline<=observation.at) THEN 'outbox.expired'"
@@ -118,7 +118,7 @@ public sealed partial class PostgreSqlMessagingStore
             string expiryDetails = SupportsDeliveryExpiry ? ExpiryInspectionProjection : "NULL::text";
             string expiryScope = SupportsDeliveryExpiry
                 ? "AND (expiry_policy_id IS NULL OR @expiry_store::text IS NULL OR expiry_store_alias=@expiry_store)"
-                : string.Empty;
+                : ExcludeFiniteWhenInstalled(expiryInstalled);
             await using DbCommand command = Command(connection, transaction, $"""
                 SELECT record_id,message_id,alias,state_name,updated_at,ordinal,generation,safe_code,delivery_expiry FROM
                 (
@@ -181,7 +181,7 @@ public sealed partial class PostgreSqlMessagingStore
         {
             throw new ArgumentException("Maintenance uses the selected store's exact captured policy.", nameof(request));
         }
-        return RunAsync(context, async (connection, transaction, token) =>
+        return RunAsync(context, async (connection, transaction, expiryInstalled, token) =>
         {
             await InitializeBudgetAsync(connection, transaction, request.Application, request.Environment, token).ConfigureAwait(false);
             int cleared = 0;
@@ -201,7 +201,7 @@ public sealed partial class PostgreSqlMessagingStore
 
             if (remaining > 0 && request.Policy.PublishedPayloadRetention is not null)
             {
-                (int count, long size) = await ClearOutboxAsync(connection, transaction, request, remaining, token).ConfigureAwait(false);
+                (int count, long size) = await ClearOutboxAsync(connection, transaction, request, remaining, expiryInstalled, token).ConfigureAwait(false);
                 cleared += count;
                 bytes += size;
                 remaining -= count;
@@ -251,9 +251,9 @@ public sealed partial class PostgreSqlMessagingStore
     }
 
     private async Task<(int Count, long Bytes)> ClearOutboxAsync(DbConnection connection, DbTransaction transaction,
-        MessageMaintenanceRequest request, int maximum, CancellationToken token)
+        MessageMaintenanceRequest request, int maximum, bool expiryInstalled, CancellationToken token)
     {
-        string legacy = SupportsDeliveryExpiry ? "AND expiry_policy_id IS NULL" : string.Empty;
+        string legacy = ExcludeFiniteWhenInstalled(expiryInstalled);
         await using DbCommand command = Command(connection, transaction, $"""
             WITH selected AS
             (
@@ -349,14 +349,14 @@ public sealed partial class PostgreSqlMessagingStore
         ArgumentNullException.ThrowIfNull(request);
         ValidateOwner(request.Application, request.Environment);
         MessageText.Range(request.MaximumRecords, 1, 256, nameof(request.MaximumRecords));
-        return RunAsync(context, async (connection, transaction, token) =>
+        return RunAsync(context, async (connection, transaction, expiryInstalled, token) =>
         {
             string eligibleFinite = SupportsDeliveryExpiry
                 ? """
                     AND (expiry_policy_id IS NULL OR (expiry_recorded_at IS NULL AND expiry_deadline>observation.at
                         AND NOT expiry_confirmation_observed AND (@expiry_store::text IS NULL OR expiry_store_alias=@expiry_store)))
                     """
-                : string.Empty;
+                : ExcludeFiniteWhenInstalled(expiryInstalled);
             await using DbCommand command = Command(connection, transaction, $"""
                 WITH observation AS MATERIALIZED (SELECT clock_timestamp() AS at), bounded_records AS
                 (
@@ -395,6 +395,9 @@ public sealed partial class PostgreSqlMessagingStore
                 : backlog;
         }, cancellationToken);
     }
+
+    private static string ExcludeFiniteWhenInstalled(bool expiryInstalled)
+        => expiryInstalled ? "AND expiry_policy_id IS NULL" : string.Empty;
 
     private static bool SamePolicy(MessageRetentionPolicy left, MessageRetentionPolicy right)
         => left.PublishedPayloadRetention == right.PublishedPayloadRetention && left.InboxProtectionRetention == right.InboxProtectionRetention

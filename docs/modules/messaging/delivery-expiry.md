@@ -15,7 +15,7 @@ cleanup. Both apply to unresolved work, including Pending, Reserved and Blocked
 rows. A confirmation ends further publication but keeps the source payload
 through the original window.
 
-Existing applications keep the schema v2 and retention defaults. Setting
+Ordinary applications keep the Messaging v2 read/write contract and retention defaults.
 `MessageRetentionPolicy.MaximumDeliveryAge` does not select source expiry.
 Commands, requests, replies, Audit or other module-owned routes, and
 receiver retry, redrive or terminal handoffs use their independent contracts.
@@ -47,7 +47,8 @@ services.ConfigureCisMessaging(new MessagingOptions
 services.AddSingleton<IMessagingStore>(new PostgreSqlMessagingStore(new PostgreSqlMessagingOptions
 {
     Schema = schema,
-    SchemaVersion = PostgreSqlMessagingSchema.DeliveryExpiryVersion,
+    UsePreparedContract = true,
+    EnforceDeliveryExpiry = true,
     DeliveryExpiryBindings = [binding]
 }));
 ```
@@ -141,20 +142,66 @@ submission, preserve its application event identity and handle duplicates.
 Receiver inbox protection, Operations history, retry/rejection responsibilities,
 and canonical or rejection-linked replies keep their existing lifetimes.
 
-## Cut over the persistent store
+## Prepare and activate the persistent store
 
-For a fresh store use `PostgreSqlMessagingSchema.InstallDeliveryExpiryAsync`.
-For an existing schema v2 use `MigrateDeliveryExpiryAsync`. Stop and drain old
-workers, owners and operations, including transactions that already passed their
-schema check. Existing native calls can complete after their authority cutoff.
-Retained v2 rows migrate as legacy without a new anchor. Select schema v3 in the
-compatible runtime before enabling the new binding. Base store reservation and
-body-read calls never expose finite rows.
+Register `PostgreSqlMessagingSchema.GetMigrationModule(schema, requireFeature: true)`
+with the release's `PostgreSqlMigrationPlan`. The deployment job calls
+`PrepareAsync(deploymentSource, runtimeSource)` and waits for verified success.
+`InspectAsync(deploymentSource)` reports progress and `ValidateAsync(runtimeSource)`
+checks the selected target without writing schema or history. The physical steps
+add the nullable fields and guards, validate the new checks, and build each outbox
+index concurrently. The version marker remains v2 on the online path, so pinned
+ordinary adapters can continue using their existing SQL. The prior drained v3
+installer and migration remain available as historical paths. The plan verifies
+and adopts a recognized offline v3 installation without rerunning its expansion.
 
-Keep v3 enforcement and independent maintenance after disabling finite
-selection. Rolling back to an incompatible worker or editing schema metadata
-cannot restore removed content. A restored backup retains its original deadlines
-and must enforce them before publishers resume.
+Deploy expiry-aware publication and maintenance with `EnforceDeliveryExpiry = true`
+while the production bindings are empty. This mode handles ordinary messages during
+rolling replacement. Use a distinct, unprivileged PostgreSQL login for the owner
+being activated and a separate deployment login. Keep owners that share access to
+these rows in the same transition. The activation boundary covers the stored
+application and environment across the whole schema, including other aliases,
+routes, and subscriptions.
+
+Drain the old publishers and transactions for the owner, revoke schema `USAGE`,
+remove their `LOGIN` privilege, and close their connection pools. Settle prepared
+transactions. Keep their credentials out of compatible processes. Register the
+same module with `activation: new PostgreSqlMessagingExpiryActivation(application,
+environment, compatibleLogin, retiredLogins)` and prepare with the compatible
+login as the runtime source. Activation checks the retired credentials and their
+sessions, then adds a durable owner gate. For a fresh owner, declare an empty
+retired-login list. Activation waits for that owner's first write to settle
+within the migration lock budget. A committed storage budget requires the
+retirement procedure. Retrying an existing binding accepts removed retired roles
+and rechecks those that remain. If the owner shares a login with
+an unrelated service, move the unrelated service to its own role before retiring
+the shared login. PostgreSQL `NOLOGIN` applies to the whole role. The outbox,
+processing, rejection and storage-budget policies use the compatible login's
+database identity and the expiry-aware adapter's transaction marker. This keeps
+processing retention and its handoff check inside the same visibility boundary. Unrelated
+ordinary owners retain access through their own unprivileged logins. A legacy
+publisher cannot reach the activated owner through a different alias or simply
+by reconnecting with the compatible login. Give deployment privileges to the
+migration owner alone. Database/table owners, superusers and roles that can bypass
+row security are outside the application credential boundary.
+
+Old reservations taken before activation cover ordinary records only. Preparation
+leaves their immutable bodies and reservation fences intact, and compatible
+publishers can recover them on the existing schedule. There is no conversion of
+retained ordinary envelopes to finite ones. Once the target verifies the owner
+gate, the compatible release can select finite bindings on new ordinary events.
+
+Keep `EnforceDeliveryExpiry`, an expiry-aware publisher and independent bounded
+maintenance when removing production bindings. After finite rows exist, roll back
+only to a build that enforces their admission, settlement, observation and cleanup.
+For a schema prepared with an earlier owner gate, rerun feature preparation
+with `GetMigrationModule(schema, requireFeature: true)` to install any pending
+retention gate and writer fence before promoting the corrected runtime. This
+schema preparation does not require owner activation or producer bindings.
+Use the corrected preparation binary for subsequent owner activations.
+Keep the gate, indexes and committed records. Retrying the same preparation can
+recover a same-definition invalid index left by interruption. A conflicting
+physical definition blocks preparation and needs investigation.
 
 See [PostgreSQL setup](postgresql.md), [publication](publication.md),
 [administration](failure-handling.md) and [test evidence boundaries](testing.md).
