@@ -325,7 +325,14 @@ public static partial class PostgreSqlOperationSchema
                     AND attr.attname = 'incarnation_id' AND NOT attr.attisdropped
                     AND pg_get_expr(defaults.adbin, defaults.adrelid) = 'gen_random_uuid()'
             )
-            """, "Operations lifecycle metadata or the future-insert incarnation allocator is missing.", token);
+            AND EXISTS (
+                SELECT 1 FROM pg_attribute AS attr
+                JOIN pg_attrdef AS defaults ON defaults.adrelid = attr.attrelid AND defaults.adnum = attr.attnum
+                WHERE attr.attrelid = to_regclass('__CIS_OPERATIONS_SCHEMA__.operation_journal')
+                    AND attr.attname = 'membership_count' AND NOT attr.attisdropped AND attr.attnotnull
+                    AND pg_get_expr(defaults.adbin, defaults.adrelid) IN ('0', '0::smallint', '''0''::smallint', '(0)::smallint')
+            )
+            """, "Operations lifecycle metadata or its required insert defaults are missing.", token);
 
     private static Task VerifyChecksAsync(PostgreSqlMigrationContext context, CancellationToken token) =>
         RequireAsync(context, """
@@ -534,17 +541,29 @@ public static partial class PostgreSqlOperationSchema
         {
             throw new PostgreSqlMigrationException("The selected runtime role differs from the Operations activation login.");
         }
-        await using (DbCommand ownership = context.Command(OwnerLockSql(shared: false),
-            [("schema", context.Schema), .. OwnerParameters(activation)]))
-        {
-            await ownership.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-        }
-        await VerifyBackfillAsync(context, activation, token).ConfigureAwait(false);
         bool? existing = await ReadActivationAsync(context, activation, token).ConfigureAwait(false);
         if (existing is false)
         {
             throw new PostgreSqlMigrationException("The operation lifecycle scope is already bound to another runtime login.");
         }
+
+        bool fresh = existing is null && activation.RetiredLogins.Count == 0;
+        if (fresh)
+        {
+            // Hold no scope lock while waiting for old writes. Once we have the table barrier,
+            // skip activation if a compatible transaction already holds this scope and needs the table.
+            await AcquireFreshJournalBarrierAsync(context, token).ConfigureAwait(false);
+        }
+        await using (DbCommand ownership = context.Command(OwnerLockSql(shared: false, tryOnly: fresh),
+            [("schema", context.Schema), .. OwnerParameters(activation)]))
+        {
+            object? acquired = await ownership.ExecuteScalarAsync(token).ConfigureAwait(false);
+            if (fresh && acquired is not true)
+            {
+                throw new PostgreSqlMigrationException("The operation lifecycle scope has active compatible work. Retry activation after it settles.");
+            }
+        }
+        await VerifyBackfillAsync(context, activation, token).ConfigureAwait(false);
         if (existing is true)
         {
             if (activation.RetiredLogins.Count == 0)
@@ -559,7 +578,7 @@ public static partial class PostgreSqlOperationSchema
             return;
         }
 
-        if (activation.RetiredLogins.Count == 0)
+        if (fresh)
         {
             await PostgreSqlMigrationRoleFence.RequireCompatibleAsync(context, activation.CompatibleLogin, token).ConfigureAwait(false);
             await VerifyFreshScopeAsync(context, activation, token).ConfigureAwait(false);
@@ -580,26 +599,26 @@ public static partial class PostgreSqlOperationSchema
         await VerifyActivationAsync(context, activation, token).ConfigureAwait(false);
     }
 
-    private static async Task VerifyFreshScopeAsync(PostgreSqlMigrationContext context,
-        PostgreSqlOperationLifecycleActivation activation, CancellationToken token)
+    private static async Task AcquireFreshJournalBarrierAsync(PostgreSqlMigrationContext context, CancellationToken token)
     {
         // Wait within the migration lock budget for in-flight legacy writes to become visible. Old writers
         // do not take the owner advisory lock, but their admitted journal work holds a table write lock.
-        await using (DbCommand barrier = context.Command(InSchema("""
+        await using DbCommand barrier = context.Command(InSchema("""
             SET LOCAL row_security = off;
             LOCK TABLE __CIS_OPERATIONS_SCHEMA__.operation_journal IN SHARE MODE
-            """, context.Schema)))
-        {
-            await barrier.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-        }
-        await RequireAsync(context, """
+            """, context.Schema));
+        await barrier.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+    }
+
+    private static Task VerifyFreshScopeAsync(PostgreSqlMigrationContext context,
+        PostgreSqlOperationLifecycleActivation activation, CancellationToken token) =>
+        RequireAsync(context, """
             SELECT NOT EXISTS (SELECT 1 FROM __CIS_OPERATIONS_SCHEMA__.operation_journal
                 WHERE application = @application AND environment = @environment AND scope = @scope)
             AND NOT EXISTS (SELECT 1 FROM __CIS_OPERATIONS_SCHEMA__.operation_protection
                 WHERE application = @application AND environment = @environment AND scope = @scope)
             """, "This Operations scope has retained evidence. Declare and retire its old logins before activation.", token,
-            OwnerParameters(activation)).ConfigureAwait(false);
-    }
+            OwnerParameters(activation));
 
     private static async Task<bool?> ReadActivationAsync(PostgreSqlMigrationContext context,
         PostgreSqlOperationLifecycleActivation activation, CancellationToken token)
@@ -620,8 +639,8 @@ public static partial class PostgreSqlOperationSchema
         }
     }
 
-    internal static string OwnerLockSql(bool shared) => $"""
-        SELECT pg_catalog.pg_advisory_xact_lock{(shared ? "_shared" : "")}(
+    internal static string OwnerLockSql(bool shared, bool tryOnly = false) => $"""
+        SELECT pg_catalog.pg_{(tryOnly ? "try_" : "")}advisory_xact_lock{(shared ? "_shared" : "")}(
             pg_catalog.hashtextextended(
                 pg_catalog.jsonb_build_array('cis.operations.lifecycle', @schema::text, @application::text, @environment::text, @scope::text)::text, 0))
         """;

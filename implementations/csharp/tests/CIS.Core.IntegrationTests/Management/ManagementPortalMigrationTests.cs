@@ -30,9 +30,10 @@ public sealed class ManagementPortalMigrationTests
         {
             ["CIS_PORTAL_RELEASE"] = "portal-native-acceptance",
             ["CIS_PORTAL_SESSION_SCHEMA"] = schema,
-            ["CIS_PORTAL_SESSION_DATABASE"] = ConnectionUrl(runtime, runtimePassword),
-            ["CIS_PORTAL_MIGRATION_DATABASE"] = ConnectionUrl(owner, ownerPassword)
+            ["CIS_PORTAL_SESSION_DATABASE"] = ConnectionUrl(admin, runtime, runtimePassword),
+            ["CIS_PORTAL_MIGRATION_DATABASE"] = ConnectionUrl(admin, owner, ownerPassword)
         };
+        Exception? failure = null;
         try
         {
             await ExecuteAsync($"""
@@ -67,6 +68,23 @@ public sealed class ManagementPortalMigrationTests
             var readOnly = new Dictionary<string, string?>(credentials) { ["CIS_PORTAL_MIGRATION_DATABASE"] = null };
             ProcessResult verified = await ManagementPortalHostTests.RunNodeAsync(portal, [migration, "--status"], readOnly);
             Assert.AreEqual(repeated.StandardOutput, verified.StandardOutput);
+
+            string node = System.Environment.GetEnvironmentVariable("CIS_TEST_NODE_EXECUTABLE") ?? "node";
+            await AssertSeparateDatabaseRejectedAsync(admin, portal, node, migration, credentials, schema, owner, ownerPassword);
+            await AssertRuntimeDisconnectReportedAsync(admin, portal, node, migration, credentials, schema, owner, runtime);
+
+            await ExecuteAsync($"""
+                ALTER TABLE {schema}.accounts DROP CONSTRAINT accounts_provider_check;
+                ALTER TABLE {schema}.accounts ADD CONSTRAINT accounts_provider_check CHECK (provider = 'cis- management');
+                """);
+            ProcessResult wrongProvider = await ProcessRunner.RunAsync(node, [migration, "--status"],
+                portal, TimeSpan.FromSeconds(20), readOnly);
+            Assert.AreNotEqual(0, wrongProvider.ExitCode);
+            StringAssert.Contains(wrongProvider.StandardError, "account and token storage checks are incompatible");
+            await ExecuteAsync($"""
+                ALTER TABLE {schema}.accounts DROP CONSTRAINT accounts_provider_check;
+                ALTER TABLE {schema}.accounts ADD CONSTRAINT accounts_provider_check CHECK (provider = 'cis-management');
+                """);
 
             const string laterSql = """
                 ALTER TABLE portal_schema_history ADD COLUMN owned_relations text[];
@@ -109,7 +127,6 @@ public sealed class ManagementPortalMigrationTests
                 Assert.AreEqual(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
             }
 
-            string node = System.Environment.GetEnvironmentVariable("CIS_TEST_NODE_EXECUTABLE") ?? "node";
             await ExecuteAsync($"GRANT UPDATE (contract) ON {schema}.portal_schema_history TO {runtime}");
             ProcessResult untrusted = await ProcessRunner.RunAsync(node, [migration, "--status"],
                 portal, TimeSpan.FromSeconds(20), readOnly);
@@ -132,20 +149,21 @@ public sealed class ManagementPortalMigrationTests
             await ExecuteAsync($"DROP TABLE {schema}.foreign_table");
             _ = await ManagementPortalHostTests.RunNodeAsync(portal, [migration], credentials);
         }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
         finally
         {
-            await ExecuteAsync($"DROP SCHEMA IF EXISTS {schema} CASCADE; DROP ROLE IF EXISTS {runtime}; DROP ROLE IF EXISTS {owner}");
-        }
-
-        string ConnectionUrl(string role, string password)
-        {
-            var source = new NpgsqlConnectionStringBuilder(admin.ConnectionString);
-            return new UriBuilder("postgresql", source.Host!, source.Port)
+            try
             {
-                UserName = role,
-                Password = password,
-                Path = "/" + source.Database
-            }.Uri.AbsoluteUri;
+                await ExecuteAsync($"DROP SCHEMA IF EXISTS {schema} CASCADE; DROP ROLE IF EXISTS {runtime}; DROP ROLE IF EXISTS {owner}");
+            }
+            catch (Exception cleanup) when (failure is not null)
+            {
+                throw new AggregateException("Portal migration verification and cleanup both failed.", failure, cleanup);
+            }
         }
 
         async Task ExecuteAsync(string sql)
@@ -153,5 +171,104 @@ public sealed class ManagementPortalMigrationTests
             await using NpgsqlCommand command = admin.CreateCommand(sql);
             _ = await command.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task AssertSeparateDatabaseRejectedAsync(
+        NpgsqlDataSource primary, string portal, string node, string migration, Dictionary<string, string?> credentials,
+        string schema, string owner, string ownerPassword)
+    {
+        await using OwnedPostgresService otherDatabase = await OwnedPostgresService.CreateDedicatedAsync();
+        using IDisposable lease = otherDatabase.AcquireClientLease();
+        await using NpgsqlDataSource other = NpgsqlDataSource.Create(otherDatabase.CreateConnectionString(2));
+        const string identity = "SELECT datname || ':' || oid::text FROM pg_database WHERE datname=current_database()";
+        await using NpgsqlCommand primaryIdentity = primary.CreateCommand(identity);
+        await using NpgsqlCommand otherIdentity = other.CreateCommand(identity);
+        Assert.AreEqual(await primaryIdentity.ExecuteScalarAsync(), await otherIdentity.ExecuteScalarAsync());
+        await using NpgsqlCommand seed = other.CreateCommand($"""
+            CREATE ROLE {owner} LOGIN PASSWORD '{ownerPassword}';
+            CREATE SCHEMA {schema} AUTHORIZATION {owner};
+            """);
+        _ = await seed.ExecuteNonQueryAsync();
+        var wrongDatabase = new Dictionary<string, string?>(credentials)
+        {
+            ["CIS_PORTAL_MIGRATION_DATABASE"] = ConnectionUrl(other, owner, ownerPassword)
+        };
+        ProcessResult rejected = await ProcessRunner.RunAsync(node, [migration], portal, TimeSpan.FromSeconds(20), wrongDatabase);
+        Assert.AreNotEqual(0, rejected.ExitCode);
+        using JsonDocument result = JsonDocument.Parse(rejected.StandardError);
+        Assert.AreEqual("credentials", result.RootElement.GetProperty("phase").GetString());
+        StringAssert.Contains(result.RootElement.GetProperty("detail").GetString(), "same authoritative PostgreSQL primary");
+        await using NpgsqlCommand tables = other.CreateCommand($"SELECT to_regclass('{schema}.portal_schema_history') IS NULL");
+        Assert.AreEqual(true, await tables.ExecuteScalarAsync());
+    }
+
+    private static async Task AssertRuntimeDisconnectReportedAsync(
+        NpgsqlDataSource admin, string portal, string node, string migration, Dictionary<string, string?> credentials,
+        string schema, string owner, string runtime)
+    {
+        await using NpgsqlConnection blocker = await admin.OpenConnectionAsync();
+        await using NpgsqlTransaction transaction = await blocker.BeginTransactionAsync();
+        await using NpgsqlCommand lockCommand = new($"SELECT pg_advisory_xact_lock(hashtext('cislib.portal.schema:{schema}'))",
+            blocker, transaction);
+        _ = await lockCommand.ExecuteNonQueryAsync();
+        Task<ProcessResult> preparation = ProcessRunner.RunAsync(node, [migration], portal, TimeSpan.FromSeconds(20), credentials);
+        Exception? observationFailure = null;
+        ProcessResult? result = null;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await using NpgsqlCommand waiter = admin.CreateCommand($"""
+                SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE usename='{owner}' AND wait_event='advisory')
+                """);
+            while (await waiter.ExecuteScalarAsync(timeout.Token) is not true)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token);
+            }
+            await using NpgsqlCommand disconnect = admin.CreateCommand($"""
+                SELECT pg_terminate_backend(pid,1000) FROM pg_stat_activity WHERE usename='{runtime}' AND state='idle'
+                """);
+            Assert.AreEqual(true, await disconnect.ExecuteScalarAsync(timeout.Token));
+        }
+        catch (Exception failure)
+        {
+            observationFailure = failure;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await transaction.RollbackAsync();
+            }
+            finally
+            {
+                try
+                {
+                    result = await preparation;
+                }
+                catch (Exception cleanup) when (observationFailure is not null)
+                {
+                    throw new AggregateException("Portal disconnect observation and preparation settlement both failed.", observationFailure, cleanup);
+                }
+            }
+        }
+        Assert.IsNotNull(result);
+        Assert.AreNotEqual(0, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.StandardOutput.Trim());
+        using JsonDocument report = JsonDocument.Parse(result.StandardError);
+        Assert.AreEqual("failed", report.RootElement.GetProperty("outcome").GetString());
+        Assert.IsTrue(report.RootElement.GetProperty("phase").GetString() is "preparation" or "runtime verification");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(report.RootElement.GetProperty("detail").GetString()));
+    }
+
+    private static string ConnectionUrl(NpgsqlDataSource dataSource, string role, string password)
+    {
+        var source = new NpgsqlConnectionStringBuilder(dataSource.ConnectionString);
+        return new UriBuilder("postgresql", source.Host!, source.Port)
+        {
+            UserName = role,
+            Password = password,
+            Path = "/" + source.Database
+        }.Uri.AbsoluteUri;
     }
 }

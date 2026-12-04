@@ -79,3 +79,49 @@ Historical Management application binary rollback and production promotion
 capacity still require separate qualification. Dedicated credentials remain
 part of the per-owner deployment boundary. The local Compose recipe retains
 its single-listener replacement limit.
+
+## Inline review of `63967ae0`
+
+| Review finding | Disposition |
+| --- | --- |
+| [Messaging expiry setup](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622525) | The guide requires expiry preparation, expiry enforcement and independent maintenance before workers when an adopted v3 store may contain finite obligations. |
+| [PostgreSQL readiness result](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622535) | The guide checks `Succeeded` before readiness and reports the failed step and detail. |
+| [Private database inputs](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622582) | The deployment guide lists the runtime database file for both containers and the deployment-only credential file for preparation. |
+| [Management recreation](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622597) | A successful gate recreates Management, so settings-only changes take effect. A failed gate preserves the running instance. |
+| [Compose release selection](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622605) | The deployment guide selects the release image before Compose first interpolates it. |
+| [Management marker SELECT](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622613) | The existing marker query already uses the runtime login in preparation and readiness. The regression proves that SELECT alone suffices and revoking it blocks both commands. |
+| [Coordination omitted grant fields](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622623) | The verifier rejects added required fields with no usable omitted value and accepts compatible additions. |
+| [Coordination metadata privilege](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622632) | The runtime privilege check explicitly requires authority metadata SELECT. |
+| [Messaging expiry constraints](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622639) | The verifier checks the packaged PostgreSQL 18 expressions and enforces the required validation state. |
+| [Messaging expiry guard triggers](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622643) | The verifier checks the full event, timing, row scope, handler and enabled state, including the unrestricted outbox UPDATE guard. |
+| [Operations membership default](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622653) | Lifecycle verification requires a non-null membership count with an omitted-value default of zero. |
+| [Operations lock order](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622662) | Fresh activation waits for the table barrier before taking the scope lock and takes the latter without waiting. The native case holds a write in one scope while the same transaction claims another. |
+| [Coordination fixture settlement](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622666) | Test cleanup joins both outstanding tasks and preserves the original test failure. |
+| [Historical actor failure](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622678) | The fixture retains both exceptions if the test body and historical actor fail. |
+| [Portal fixture cleanup](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622688) | Cleanup retains both exceptions if database cleanup also fails. |
+| [Portal connection loss](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622697) | The preparation CLI observes owned connection errors, joins owner work and disposes both stores before reporting. |
+| [Portal database identity](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622708) | A transaction-scoped, database-local advisory lock proves that the two leased sessions share the same primary, independent of listener addresses. The regression rejects a separate PostgreSQL cluster with the same database name and OID. |
+| [Portal account literals](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622718) | The verifier compares canonical definitions verbatim. The regression rejects the altered provider literal and accepts the packaged form. |
+| [Portal standby readiness](https://github.com/andrewspiteri/CISLIB/pull/25#discussion_r4799622725) | Startup and status verify the authoritative primary on the same connection in the read-only validation transaction. |
+| Messaging activation raced an uncommitted first write | An additive writer fence makes the first budget witness and owner activation participate in the same scoped transaction lock. Activation reads the witness after prior work settles. A waiting predecessor rechecks the owner policy before it may write. |
+| Messaging activation retry required removed roles | An exact existing binding permits dropped predecessor roles and rechecks the retirement of each predecessor role that still exists. |
+
+For schemas with an earlier expiry owner gate, rerun the corrected feature
+preparation to install the writer fence. Use the corrected preparation binary
+for future activations. Keep the expiry enforcement and maintenance settings
+when rolling back to a compatible service artifact.
+Use direct or session-affine database connections for Portal preparation,
+because each login retains one leased session through the database identity
+check and the post-commit runtime verification.
+
+The settings-only rollout was exercised with six isolated Compose cases.
+Four failed preparation outcomes preserved the running container. Successful
+preparation promoted the candidate, and a settings-only repeat recreated the
+service with the same image and Compose configuration and loaded the changed
+mounted settings.
+
+Separate Portal probes on PostgreSQL 18.7 and Node 24.15.0 verified preparation
+with different PostgreSQL listener addresses and distinct logins on the same
+primary. A streaming standby caught up to a newly committed session and exposed
+the expected history to the runtime role. The same role passed Portal status on
+the primary and received the authoritative-primary diagnostic on the standby.

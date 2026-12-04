@@ -40,8 +40,10 @@ the release only after that invocation succeeds. Use the same command against
 an isolated developer database.
 
 At ordinary startup, call `await target.ValidateAsync(runtimeSource, cancellationToken)`
-before readiness. Pass the application database to the existing Operations,
-Messaging and Coordination registrations. Select `UsePreparedSchema = true`
+and admit readiness only if the result's `Succeeded` property is true. On failure,
+report `Step` and `Detail` from the result and fail startup. Pass the application
+database to the existing Operations, Messaging and Coordination registrations.
+Select `UsePreparedSchema = true`
 for the Operations journal and `UsePreparedContract = true` for the Messaging
 store. For diagnosis, call `InspectAsync(deploymentSource, cancellationToken)`
 and examine the pending IDs, provenance, failed step and result. Point both

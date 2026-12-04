@@ -77,6 +77,12 @@ public static class PostgreSqlCoordinationSchema
     {
         string schema = PostgreSqlMigrationContext.QuoteIdentifier(context.Schema);
         await using DbCommand command = context.Command($"""
+            WITH expected(column_name,data_type,required) AS (VALUES
+                ('environment','text',true),('execution_scope','text',true),('duty_id','text',true),
+                ('resource_id','text',true),('owner_application','text',false),('instance_id','text',false),
+                ('acquisition_id','uuid',false),('generation','bigint',false),
+                ('expires_at','timestamp with time zone',false),('released','boolean',true)
+            )
             SELECT current_setting('server_version_num')::integer >= 180000 AND current_setting('server_encoding')='UTF8'
                 AND current_setting('block_size')::integer >= 8192 AND NOT pg_is_in_recovery()
                 AND (SELECT count(*)=1 AND bool_and(singleton AND version=1 AND authority_id=@authority)
@@ -95,17 +101,19 @@ public static class PostgreSqlCoordinationSchema
                     WHERE a.attrelid=to_regclass(@grants) AND a.attname='released' AND NOT a.attisdropped
                         AND pg_get_expr(d.adbin,d.adrelid)='true')
                 AND NOT EXISTS (
-                    SELECT 1 FROM (VALUES
-                        ('environment','text',true),('execution_scope','text',true),('duty_id','text',true),
-                        ('resource_id','text',true),('owner_application','text',false),('instance_id','text',false),
-                        ('acquisition_id','uuid',false),('generation','bigint',false),
-                        ('expires_at','timestamp with time zone',false),('released','boolean',true)
-                    ) AS expected(column_name,data_type,required)
+                    SELECT 1 FROM expected
                     WHERE NOT EXISTS (
                         SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass(@grants)
                             AND NOT a.attisdropped AND a.attname=expected.column_name
                             AND format_type(a.atttypid,a.atttypmod)=expected.data_type AND a.attnotnull=expected.required
                             AND (expected.data_type<>'text' OR a.attcollation='pg_catalog."C"'::regcollation)))
+                AND NOT EXISTS (
+                    SELECT 1 FROM pg_attribute a JOIN pg_type t ON t.oid=a.atttypid
+                    LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+                    WHERE a.attrelid=to_regclass(@grants) AND a.attnum>0 AND NOT a.attisdropped
+                        AND (a.attnotnull OR t.typnotnull) AND a.attidentity='' AND a.attgenerated=''
+                        AND coalesce(pg_get_expr(d.adbin,d.adrelid),pg_get_expr(t.typdefaultbin,0),'NULL') ~ '^NULL($|::)'
+                        AND NOT EXISTS (SELECT 1 FROM expected WHERE column_name=a.attname))
             """, ("authority", authorityId), ("metadata", schema + ".authority_metadata"),
             ("sequence", schema + ".grant_generation"), ("grants", schema + ".ownership_grant"));
         if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not true)
@@ -120,12 +128,14 @@ public static class PostgreSqlCoordinationSchema
         await using DbCommand command = context.Command("""
             SELECT has_table_privilege(@grant,'SELECT') AND has_table_privilege(@grant,'INSERT')
                AND has_table_privilege(@grant,'UPDATE') AND has_table_privilege(@grant,'DELETE')
+               AND has_table_privilege(@metadata,'SELECT')
                AND has_sequence_privilege(@sequence,'USAGE')
                AND NOT has_sequence_privilege(@sequence,'UPDATE')
-            """, ("grant", schema + ".ownership_grant"), ("sequence", schema + ".grant_generation"));
+            """, ("grant", schema + ".ownership_grant"), ("metadata", schema + ".authority_metadata"),
+            ("sequence", schema + ".grant_generation"));
         if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not true)
         {
-            throw new PostgreSqlMigrationException("The selected runtime role cannot operate the Coordination grant and generation allocator.");
+            throw new PostgreSqlMigrationException("The selected runtime role cannot read Coordination authority metadata or use the grant and generation allocator.");
         }
     }
 

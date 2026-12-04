@@ -170,7 +170,7 @@ public sealed partial class PostgresMessageOnlineMigrationTests
         var older = new PostgreSqlMigrationPlan("messaging-ordinary-contract", [PostgreSqlMessagingSchema.GetMigrationModule(fixture.Schema)]);
         PostgreSqlMigrationResult compatibleSuperset = await older.PrepareAsync(fixture.Source, otherOwner.Source);
         Assert.IsTrue(compatibleSuperset.Succeeded, compatibleSuperset.Detail);
-        Assert.AreEqual(8, compatibleSuperset.Modules.Single().Completed.Count);
+        Assert.AreEqual(9, compatibleSuperset.Modules.Single().Completed.Count);
     }
 
     [TestMethod]
@@ -273,6 +273,7 @@ public sealed partial class PostgresMessageOnlineMigrationTests
     {
         private readonly PostgresMessageFixture fixture;
         private readonly ServiceProvider services;
+        private bool removed;
 
         private MigrationLogin(PostgresMessageFixture fixture, string name, string connectionString, NpgsqlDataSource source, ServiceProvider services)
         {
@@ -318,11 +319,20 @@ public sealed partial class PostgresMessageOnlineMigrationTests
 
         internal Task RetireAsync() => fixture.SqlAsync($"ALTER ROLE {Name} NOLOGIN; REVOKE USAGE ON SCHEMA \"{fixture.Schema}\" FROM {Name};");
 
+        internal async Task RemoveAsync()
+        {
+            await fixture.SqlAsync($"DROP OWNED BY {Name}; DROP ROLE {Name};");
+            removed = true;
+        }
+
         public async ValueTask DisposeAsync()
         {
             await services.DisposeAsync();
             await Source.DisposeAsync();
-            await fixture.SqlAsync($"DROP OWNED BY {Name}; DROP ROLE {Name};");
+            if (!removed)
+            {
+                await RemoveAsync();
+            }
         }
     }
 }

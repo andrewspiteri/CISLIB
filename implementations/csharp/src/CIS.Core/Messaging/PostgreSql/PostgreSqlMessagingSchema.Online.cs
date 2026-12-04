@@ -44,8 +44,10 @@ public static partial class PostgreSqlMessagingSchema
     private const string ExpandScript = "online-expiry-expand.sql";
     private const string OwnerGateScript = "online-expiry-owner-gate.sql";
     private const string RetentionGateScript = "online-expiry-retention-gate.sql";
+    private const string WriterFenceScript = "online-expiry-writer-fence.sql";
     private const string OwnerGateStep = "online-expiry-owner-gate";
     private const string RetentionGateStep = "online-expiry-retention-gate";
+    private const string WriterFenceStep = "online-expiry-writer-fence";
     private const string ValidateChecks = """
         ALTER TABLE __CIS_MESSAGING_SCHEMA__.outbox
             VALIDATE CONSTRAINT outbox_state_v3,
@@ -91,6 +93,11 @@ public static partial class PostgreSqlMessagingSchema
                     (context, token) => ExecuteMigrationAsync(context, ReadSql(RetentionGateScript, context.Schema), token))
                 {
                     Verify = VerifyRetentionGateAsync
+                },
+                new(WriterFenceStep, ReadResource(WriterFenceScript),
+                    (context, token) => ExecuteMigrationAsync(context, ReadSql(WriterFenceScript, context.Schema), token))
+                {
+                    Verify = VerifyWriterFenceAsync
                 }
             ]
             : [];
@@ -157,21 +164,56 @@ public static partial class PostgreSqlMessagingSchema
     {
         await VerifyColumnsAsync(context, ExpiryColumns, "Messaging expiry columns do not match the supported layout.", token).ConfigureAwait(false);
         await VerifyDefaultsAsync(context, ExpiryDefaults, token).ConfigureAwait(false);
-        await RequireAsync(context, """
-            SELECT (SELECT count(*) FROM pg_constraint WHERE conrelid=to_regclass(@outbox) AND contype='c'
-                       AND conname IN ('outbox_state_v3','outbox_payload_v3','outbox_expiry_policy_v3','outbox_expiry_evidence_v3')
-                       AND (NOT @validated OR convalidated))=4
-                AND (SELECT count(*) FROM pg_trigger AS trigger
-                       JOIN pg_proc AS routine ON routine.oid=trigger.tgfoid
-                       JOIN pg_namespace AS scope ON scope.oid=routine.pronamespace
-                       WHERE scope.nspname=@schema AND NOT tgisinternal AND tgenabled IN ('O','A')
-                          AND ((tgrelid=to_regclass(@outbox) AND tgname='outbox_expiry_immutability' AND proname='guard_outbox_expiry')
-                            OR (tgrelid=to_regclass(@processing) AND tgname='processing_finite_source_anchor' AND proname='guard_finite_source_anchor')
-                            OR (tgrelid=to_regclass(@rejections) AND tgname='rejection_finite_source_anchor' AND proname='guard_finite_source_anchor')))=3
-            """, "Messaging expiry checks or immutability guards are not installed as required.", token,
-            ("outbox", Relation(context.Schema, "outbox")), ("processing", Relation(context.Schema, "processing")),
-            ("rejections", Relation(context.Schema, "rejections")), ("schema", context.Schema), ("validated", validated)).ConfigureAwait(false);
+        await VerifyExpiryChecksAsync(context, validated, token).ConfigureAwait(false);
+        await VerifyExpiryTriggersAsync(context, token).ConfigureAwait(false);
     }
+
+    private static Task VerifyExpiryChecksAsync(PostgreSqlMigrationContext context, bool validated, CancellationToken token)
+        // Fingerprints of PostgreSQL 18 pg_get_expr(conbin,conrelid) for the immutable migrate-v3.sql expressions.
+        // Rendering settings are transaction-local and an expression argument depends on their result.
+        => RequireAsync(context, """
+            WITH formatting AS MATERIALIZED
+            (
+                SELECT set_config('TimeZone','UTC',true) AS zone,
+                    set_config('DateStyle','ISO, MDY',true) AS date_style,
+                    set_config('IntervalStyle','postgres',true) AS interval_style
+            ), expected(name, fingerprint) AS
+            (
+                VALUES ('outbox_state_v3','1bd5d04eb02f2fd3286280a2259d238b2546eefdbc9e78828120cbf82b9a5838'),
+                    ('outbox_payload_v3','b276ff7be71442d9a0c757f231f250a4598e3acbf8530e257a5ad12950870c56'),
+                    ('outbox_expiry_policy_v3','f74c09f4ade892125c03b63c8d7d487b39a541cd9e46f87fcbaecebe4f627ce4'),
+                    ('outbox_expiry_evidence_v3','f1b004d16bd18f1c4171f95569b5359392f40fdcde09ed6e09fb4600b6b17bc5')
+            )
+            SELECT NOT EXISTS (
+                SELECT expected.name FROM expected CROSS JOIN formatting
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM pg_constraint AS installed
+                    WHERE installed.conrelid=to_regclass(@outbox) AND installed.contype='c' AND installed.conname=expected.name
+                        AND installed.conenforced AND NOT installed.connoinherit AND (NOT @validated OR installed.convalidated)
+                        AND encode(sha256(convert_to(pg_get_expr(installed.conbin,installed.conrelid,
+                            formatting.zone IS NULL OR formatting.date_style IS NULL OR formatting.interval_style IS NULL),'UTF8')),'hex')=expected.fingerprint)
+            )
+            """, "Messaging expiry check definitions or validation state do not match the packaged contract.", token,
+            ("outbox", Relation(context.Schema, "outbox")), ("validated", validated));
+
+    private static Task VerifyExpiryTriggersAsync(PostgreSqlMigrationContext context, CancellationToken token)
+        => RequireAsync(context, """
+            WITH expected(name, event, relation, routine) AS
+            (
+                VALUES ('outbox_expiry_immutability','UPDATE','outbox','guard_outbox_expiry'),
+                    ('processing_finite_source_anchor','INSERT OR UPDATE OF handoff_id, reply_id','processing','guard_finite_source_anchor'),
+                    ('rejection_finite_source_anchor','INSERT OR UPDATE OF handoff_id, reply_id','rejections','guard_finite_source_anchor')
+            )
+            SELECT NOT EXISTS (
+                SELECT expected.name FROM expected WHERE NOT EXISTS (
+                    SELECT 1 FROM pg_trigger AS installed
+                    WHERE installed.tgrelid=to_regclass(quote_ident(@schema) || '.' || expected.relation)
+                        AND installed.tgname=expected.name AND NOT installed.tgisinternal AND installed.tgenabled IN ('O','A')
+                        AND pg_get_triggerdef(installed.oid)='CREATE TRIGGER ' || expected.name || ' BEFORE ' || expected.event
+                            || ' ON ' || quote_ident(@schema) || '.' || expected.relation || ' FOR EACH ROW EXECUTE FUNCTION '
+                            || quote_ident(@schema) || '.' || expected.routine || '()')
+            )
+            """, "Messaging expiry guard trigger definitions do not match the packaged contract.", token, ("schema", context.Schema));
 
     private static async Task VerifyRecordedOwnerBoundaryAsync(PostgreSqlMigrationContext context, CancellationToken token)
     {
@@ -179,12 +221,14 @@ public static partial class PostgreSqlMessagingSchema
         await using DbCommand installed = context.Command("SELECT to_regclass(@name) IS NOT NULL", ("name", gate));
         bool present = await installed.ExecuteScalarAsync(token).ConfigureAwait(false) is true
             || await context.HasRecordedStepAsync("messaging", OwnerGateStep, token).ConfigureAwait(false)
-            || await context.HasRecordedStepAsync("messaging", RetentionGateStep, token).ConfigureAwait(false);
+            || await context.HasRecordedStepAsync("messaging", RetentionGateStep, token).ConfigureAwait(false)
+            || await context.HasRecordedStepAsync("messaging", WriterFenceStep, token).ConfigureAwait(false);
         if (present)
         {
             await VerifyExpiryAsync(context, validated: true, token).ConfigureAwait(false);
             await VerifyOwnerGateAsync(context, token).ConfigureAwait(false);
             await VerifyRetentionGateAsync(context, token).ConfigureAwait(false);
+            await VerifyWriterFenceAsync(context, token).ConfigureAwait(false);
         }
     }
 
@@ -208,6 +252,28 @@ public static partial class PostgreSqlMessagingSchema
         await VerifyOwnerPolicyAsync(context, "processing", "false", token).ConfigureAwait(false);
         await VerifyOwnerPolicyAsync(context, "rejections", "false", token).ConfigureAwait(false);
         await VerifyOwnerPolicyAsync(context, "storage_budget", "false", token).ConfigureAwait(false);
+    }
+
+    private static Task VerifyWriterFenceAsync(PostgreSqlMigrationContext context, CancellationToken token)
+    {
+        string packaged = ReadSql(WriterFenceScript, context.Schema).Replace("\r", string.Empty, StringComparison.Ordinal);
+        return RequireAsync(context, """
+            SELECT EXISTS (SELECT 1 FROM pg_trigger AS installed JOIN pg_proc AS routine ON routine.oid=installed.tgfoid
+                WHERE installed.tgrelid=to_regclass(@budget) AND installed.tgname='expiry_owner_first_write'
+                    AND NOT installed.tgisinternal AND installed.tgenabled IN ('O','A')
+                    AND routine.oid=to_regprocedure(@guard) AND routine.provolatile='v'
+                    AND replace(routine.prosrc,chr(13),'')=@guard_body
+                    AND pg_get_triggerdef(installed.oid)='CREATE TRIGGER expiry_owner_first_write BEFORE INSERT ON '
+                        || quote_ident(@schema) || '.storage_budget FOR EACH ROW EXECUTE FUNCTION '
+                        || quote_ident(@schema) || '.guard_expiry_owner_first_write()')
+                AND EXISTS (SELECT 1 FROM pg_proc WHERE oid=to_regprocedure(@key)
+                    AND replace(prosrc,chr(13),'')=@key_body)
+            """, "Messaging activation writer fencing is missing, disabled, or incompatible.", token,
+            ("budget", Relation(context.Schema, "storage_budget")), ("schema", context.Schema),
+            ("guard", Relation(context.Schema, "guard_expiry_owner_first_write") + "()"),
+            ("guard_body", packaged.Split("$owner_first_write$", StringSplitOptions.None)[1]),
+            ("key", Relation(context.Schema, "expiry_owner_lock_key") + "(text,text)"),
+            ("key_body", packaged.Split("$owner_lock_key$", StringSplitOptions.None)[1]));
     }
 
     private static Task VerifyOwnerPolicyAsync(PostgreSqlMigrationContext context, string relation, string finite, CancellationToken token)
@@ -269,24 +335,53 @@ public static partial class PostgreSqlMessagingSchema
         {
             throw new PostgreSqlMigrationException("The deployment selected another runtime login for Messaging expiry.");
         }
+        string gate = Relation(context.Schema, "delivery_expiry_activation");
+        await using DbCommand existing = context.Command($"""
+            SELECT runtime_role=(SELECT oid FROM pg_roles WHERE rolname=@role) FROM {gate}
+            WHERE application=@application AND environment=@environment
+            """, ("application", activation.Application), ("environment", activation.Environment), ("role", activation.RuntimeRole));
+        object? binding = await existing.ExecuteScalarAsync(token).ConfigureAwait(false);
+        if (binding is false)
+        {
+            throw new PostgreSqlMigrationException("Messaging expiry for this owner is already bound to another runtime login.");
+        }
+
         if (activation.RetiredRoles.Count == 0)
         {
             await PostgreSqlMigrationRoleFence.RequireCompatibleAsync(context, activation.RuntimeRole, token).ConfigureAwait(false);
-            // Every supported writer establishes its owner's budget on its original transaction.
-            // The keyed witness keeps activation independent of unrelated outbox size.
-            await RequireAsync(context, $"""
-                SELECT {Relation(context.Schema, "expiry_owner_matches_role")}(@application,@environment,@role)
-                    OR NOT EXISTS (SELECT 1 FROM {Relation(context.Schema, "storage_budget")}
-                        WHERE application=@application AND environment=@environment)
-                """, "This Messaging owner has an existing footprint. Declare and retire its old logins before activation.", token,
-                ("application", activation.Application), ("environment", activation.Environment), ("role", activation.RuntimeRole)).ConfigureAwait(false);
+        }
+        else if (binding is true)
+        {
+            await PostgreSqlMigrationRoleFence.RequireRetiredOrRemovedAsync(context, activation.RuntimeRole, activation.RetiredRoles, token)
+                .ConfigureAwait(false);
         }
         else
         {
             await PostgreSqlMigrationRoleFence.RequireRetiredAsync(context, activation.RuntimeRole, activation.RetiredRoles, token).ConfigureAwait(false);
         }
         await VerifyRoleAccessAsync(context, activation.RuntimeRole, token).ConfigureAwait(false);
-        string gate = Relation(context.Schema, "delivery_expiry_activation");
+        if (binding is true)
+        {
+            return;
+        }
+
+        // The writer holds the shared counterpart through transaction completion. Read the witness in
+        // a separate ReadCommitted statement after ownership is known, including any earlier commit.
+        await using (DbCommand ownership = context.Command($"""
+            SELECT pg_advisory_xact_lock({Relation(context.Schema, "expiry_owner_lock_key")}(@application,@environment))
+            """, ("application", activation.Application), ("environment", activation.Environment)))
+        {
+            await ownership.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        if (activation.RetiredRoles.Count == 0)
+        {
+            await RequireAsync(context, $"""
+                SELECT NOT EXISTS (SELECT 1 FROM {Relation(context.Schema, "storage_budget")}
+                    WHERE application=@application AND environment=@environment)
+                """, "This Messaging owner has an existing footprint. Declare and retire its old logins before activation.", token,
+                ("application", activation.Application), ("environment", activation.Environment)).ConfigureAwait(false);
+        }
+
         await using DbCommand command = context.Command($"""
             INSERT INTO {gate} (application, environment, runtime_role)
             SELECT @application,@environment,oid FROM pg_roles WHERE rolname=@role

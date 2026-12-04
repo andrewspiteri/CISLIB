@@ -169,8 +169,11 @@ transactions. Keep their credentials out of compatible processes. Register the
 same module with `activation: new PostgreSqlMessagingExpiryActivation(application,
 environment, compatibleLogin, retiredLogins)` and prepare with the compatible
 login as the runtime source. Activation checks the retired credentials and their
-sessions, then adds a durable owner gate. For a fresh owner without a storage
-budget yet, declare an empty retired-login list. If the owner shares a login with
+sessions, then adds a durable owner gate. For a fresh owner, declare an empty
+retired-login list. Activation waits for that owner's first write to settle
+within the migration lock budget. A committed storage budget requires the
+retirement procedure. Retrying an existing binding accepts removed retired roles
+and rechecks those that remain. If the owner shares a login with
 an unrelated service, move the unrelated service to its own role before retiring
 the shared login. PostgreSQL `NOLOGIN` applies to the whole role. The outbox,
 processing, rejection and storage-budget policies use the compatible login's
@@ -191,9 +194,11 @@ gate, the compatible release can select finite bindings on new ordinary events.
 Keep `EnforceDeliveryExpiry`, an expiry-aware publisher and independent bounded
 maintenance when removing production bindings. After finite rows exist, roll back
 only to a build that enforces their admission, settlement, observation and cleanup.
-For a schema prepared before the retention gate was introduced, rerun the
-feature preparation to install that step before promoting the corrected runtime.
-This preparation is independent of producer bindings.
+For a schema prepared with an earlier owner gate, rerun feature preparation
+with `GetMigrationModule(schema, requireFeature: true)` to install any pending
+retention gate and writer fence before promoting the corrected runtime. This
+schema preparation does not require owner activation or producer bindings.
+Use the corrected preparation binary for subsequent owner activations.
 Keep the gate, indexes and committed records. Retrying the same preparation can
 recover a same-definition invalid index left by interruption. A conflicting
 physical definition blocks preparation and needs investigation.

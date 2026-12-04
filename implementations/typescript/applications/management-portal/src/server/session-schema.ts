@@ -102,11 +102,10 @@ export async function inspectSessionStructure(connection: SessionConnection, sch
     throw new Error("The portal column defaults or required insert fields are incompatible.");
   }
   const expectedChecks = [
-    "CHECKprovider='cis-management'", "CHECKtype='oauth'", "CHECKoctet_lengthaccess_token<=16384",
-    "CHECKrefresh_tokenISNULL", "CHECKid_tokenISNULL"
+    "CHECK (((provider)::text = 'cis-management'::text))", "CHECK (((type)::text = 'oauth'::text))",
+    "CHECK ((octet_length(access_token) <= 16384))", "CHECK ((refresh_token IS NULL))", "CHECK ((id_token IS NULL))"
   ];
-  const accountChecks = keys.rows.filter(row => row.relation === "accounts")
-    .map(row => row.member.replaceAll("::text", "").replace(/[()\s]/gu, ""));
+  const accountChecks = keys.rows.filter(row => row.relation === "accounts").map(row => row.member);
   if (expectedChecks.some(check => !accountChecks.includes(check))) {
     throw new Error("The required portal account and token storage checks are incompatible.");
   }
@@ -193,16 +192,28 @@ export async function verifySessionRuntime(pool: Pool, schema: string): Promise<
   const connection = await pool.connect();
   let discard = false;
   try {
+    return await verifySessionRuntimeOnConnection(connection, schema);
+  } catch (error) {
+    discard = true;
+    throw error;
+  } finally {
+    connection.release(discard);
+  }
+}
+
+export async function verifySessionRuntimeOnConnection(connection: PoolClient, schema: string): Promise<SessionHistory[]> {
+  try {
     await connection.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const endpoint = await connection.query<{ primary: boolean }>("SELECT NOT pg_catalog.pg_is_in_recovery() AS primary");
+    if (endpoint.rows[0]?.primary !== true) {
+      throw new Error("Portal runtime requires the authoritative PostgreSQL primary.");
+    }
     const history = await inspectRuntimeAccess(connection, schema);
     await connection.query("COMMIT");
     return history;
   } catch (error) {
-    try { await connection.query("ROLLBACK"); }
-    catch { discard = true; }
+    await connection.query("ROLLBACK").catch(() => undefined);
     throw error;
-  } finally {
-    connection.release(discard);
   }
 }
 

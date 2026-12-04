@@ -20,12 +20,16 @@ PostgreSqlMigrationResult prepared = await plan.PrepareAsync(deploymentSource, r
 
 The `CIS.Persistence.PostgreSql` plan installs a fresh store or adopts a recognized
 existing one and records the actual result. For diagnosis use
-`InspectAsync(deploymentSource, cancellationToken)`. Normal readiness uses
-`ValidateAsync(runtimeSource, cancellationToken)` before starting workers.
+`InspectAsync(deploymentSource, cancellationToken)`. Before starting workers, check
+that `ValidateAsync(runtimeSource, cancellationToken)` returns `Succeeded`.
 
 The ordinary Messaging contract accepts recognized v2 and adopted offline v3
 physical layouts. Preparing optional [delivery expiry](delivery-expiry.md) uses
-`GetMigrationModule(schema, requireFeature: true)`. The older explicit
+`GetMigrationModule(schema, requireFeature: true)`. If an adopted offline v3 store
+may contain finite obligations, prepare and validate with that expiry requirement,
+set `EnforceDeliveryExpiry = true`, and arrange independent expiry-aware maintenance
+before starting the workers. This lets maintenance settle pending and released
+deliveries whose deadlines have passed. The older explicit
 `InstallAsync`, `InstallDeliveryExpiryAsync` and `MigrateDeliveryExpiryAsync`
 transaction-participant APIs and their original scripts remain available for the
 historical install and drained upgrade procedures. The portable envelope version

@@ -1,11 +1,14 @@
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { captureStoreConfig } from "../src/server/config.ts";
 import { createSessionStore } from "../src/server/store.ts";
 import type { PoolClient } from "pg";
 import {
   checksum, initialSessionChecksum, initialSessionStep, inspectSessionStructure,
-  recordSessionMigration, sessionContract, sessionExtension, sessionExtensionSql, verifySessionRuntime
+  recordSessionMigration, sessionContract, sessionExtension, sessionExtensionSql, verifySessionRuntimeOnConnection
 } from "../src/server/session-schema.ts";
+
+type DatabaseIdentity = { database: string; oid: string; role: string; login: string; primary: boolean };
 
 const arguments_ = process.argv.slice(2);
 const status = arguments_.includes("--status");
@@ -21,71 +24,132 @@ try {
     throw new Error("Provide a bounded portal release ID and supported preparation options.");
   }
   const runtimeConfig = captureStoreConfig(process.env);
-  schema = runtimeConfig.databaseSchema;
-  const runtime = createSessionStore(runtimeConfig);
-  try {
-    const runtimeId = await runtime.pool.query(databaseIdentitySql());
-    const login = runtimeId.rows[0];
+  const selected = runtimeConfig.databaseSchema;
+  schema = selected;
+  const history = await withDatabase(runtimeConfig, "runtime", async (runtime, checkRuntime) => {
+    phase = "credentials";
+    const login = await readDatabaseIdentity(runtime);
     database = login.database;
     if (!status) {
       const ownerConfig = captureStoreConfig({
         ...process.env, CIS_PORTAL_SESSION_DATABASE: process.env.CIS_PORTAL_MIGRATION_DATABASE
       });
-      const owner = createSessionStore(ownerConfig);
       try {
-        phase = "credentials";
-        const ownerId = await owner.pool.query(databaseIdentitySql());
-        const deployment = ownerId.rows[0];
-        if (deployment.database !== login.database || deployment.oid !== login.oid || deployment.address !== login.address ||
-            deployment.port !== login.port || deployment.role === login.role) {
-          throw new Error("Portal preparation and runtime require distinct roles on the same database.");
-        }
-        phase = "preparation";
-        const client = await owner.pool.connect();
-        try {
-          await client.query("BEGIN");
-          await client.query("SET LOCAL lock_timeout='1500ms'");
-          await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`cislib.portal.schema:${schema}`]);
-          await prepare(client, schema, login.role, includeExtension);
-          phase = "commit";
-          unresolved = true;
-          await client.query("COMMIT");
-          unresolved = false;
-        } catch (error) {
-          await client.query("ROLLBACK").catch(() => undefined);
-          if (!unresolved) { throw error; }
-        } finally {
-          client.release();
-        }
-      } finally {
-        await owner.dispose();
+        await withDatabase(ownerConfig, "deployment", async (owner, checkOwner) => {
+          await owner.query("BEGIN");
+          try {
+            const deployment = await readDatabaseIdentity(owner);
+            await verifyDatabasePair(owner, runtime, deployment, login);
+            phase = "preparation";
+            await owner.query("SET LOCAL lock_timeout='1500ms'");
+            await owner.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext($1))", [`cislib.portal.schema:${selected}`]);
+            checkRuntime();
+            checkOwner();
+            await prepare(owner, selected, login.role, includeExtension);
+            checkRuntime();
+            checkOwner();
+            phase = "commit";
+            unresolved = true;
+            await owner.query("COMMIT");
+            unresolved = false;
+          } catch (error) {
+            await owner.query("ROLLBACK").catch(() => undefined);
+            throw error;
+          }
+        });
+      } catch (error) {
+        if (!unresolved) { throw error; }
       }
     }
     phase = "runtime verification";
-    const history = await verifySessionRuntime(runtime.pool, schema);
-    if (includeExtension && !history.some(row => row.step === sessionExtension)) {
-      throw new Error("The release requires the portal session metadata extension.");
-    }
-    console.log(JSON.stringify({ target, database, schema, contract: sessionContract, outcome: "succeeded", history,
-      ...(unresolved ? { observation: "Fresh runtime verification confirmed the target after a lost commit acknowledgement." } : {}) }));
-  } finally {
-    await runtime.dispose();
+    checkRuntime();
+    return await verifySessionRuntimeOnConnection(runtime, selected);
+  });
+  if (includeExtension && !history.some(row => row.step === sessionExtension)) {
+    throw new Error("The release requires the portal session metadata extension.");
   }
+  console.log(JSON.stringify({ target, database, schema, contract: sessionContract, outcome: "succeeded", history,
+    ...(unresolved ? { observation: "Fresh runtime verification confirmed the target after a lost commit acknowledgement." } : {}) }));
 } catch (error) {
-  const driverError = error !== null && typeof error === "object" && "code" in error;
-  const detail = !driverError && error instanceof Error ? error.message
-    : driverError && typeof error.code === "string" && /^[A-Z0-9]{5}$/u.test(error.code)
-      ? `PostgreSQL SQLSTATE ${error.code}.` : "Database operation did not settle successfully.";
   console.error(JSON.stringify({ target: /^[a-zA-Z0-9._-]{1,160}$/u.test(target) ? target : undefined,
-    contract: sessionContract, database, schema, phase, detail,
+    contract: sessionContract, database, schema, phase, detail: failureDetail(error),
     outcome: unresolved ? "unresolved" : "failed", next: "Correct the prerequisite and rerun the same preparation." }));
   process.exitCode = 1;
 }
 
-function databaseIdentitySql(): string {
-  return `SELECT current_database() AS database, oid::text, coalesce(inet_server_addr()::text,'') AS address,
-                 coalesce(inet_server_port(),0) AS port,current_user AS role
-            FROM pg_database WHERE datname=current_database()`;
+function failureDetail(error: unknown): string {
+  const driverError = error !== null && typeof error === "object" && "code" in error;
+  return !driverError && error instanceof Error ? error.message
+    : driverError && typeof error.code === "string" && /^[A-Z0-9]{5}$/u.test(error.code)
+      ? `PostgreSQL SQLSTATE ${error.code}.` : "Database operation did not settle successfully.";
+}
+
+async function withDatabase<T>(config: ReturnType<typeof captureStoreConfig>, label: "runtime" | "deployment",
+  work: (connection: PoolClient, checkConnection: () => void) => Promise<T>): Promise<T> {
+  const store = createSessionStore(config);
+  let connectionFailure: Error | undefined;
+  function recordConnectionFailure(): void {
+    connectionFailure ??= new Error(`The portal ${label} database connection was lost.`);
+  }
+  function checkConnection(): void {
+    if (connectionFailure !== undefined) { throw connectionFailure; }
+  }
+  store.pool.on("error", recordConnectionFailure);
+  let result: T;
+  try {
+    const connection = await store.pool.connect();
+    connection.on("error", recordConnectionFailure);
+    let failed = true;
+    try {
+      result = await work(connection, checkConnection);
+      failed = false;
+    } finally {
+      connection.release(failed || connectionFailure !== undefined);
+      connection.off("error", recordConnectionFailure);
+    }
+  } catch (error) {
+    try { await store.dispose(); }
+    catch (cleanup) {
+      throw new AggregateError([error, cleanup], `${failureDetail(error)} Database cleanup also failed.`);
+    }
+    throw error;
+  }
+  await store.dispose();
+  checkConnection();
+  return result;
+}
+
+async function readDatabaseIdentity(connection: PoolClient): Promise<DatabaseIdentity> {
+  const result = await connection.query<DatabaseIdentity>(
+    `SELECT pg_catalog.current_database() AS database, oid::text, current_user AS role, session_user AS login,
+            NOT pg_catalog.pg_is_in_recovery() AS primary
+       FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database()`);
+  const identity = result.rows[0];
+  if (identity === undefined) { throw new Error("Portal database identity is unavailable."); }
+  return identity;
+}
+
+async function verifyDatabasePair(owner: PoolClient, runtime: PoolClient, deployment: DatabaseIdentity,
+  login: DatabaseIdentity): Promise<void> {
+  const mismatch = "Portal preparation and runtime require distinct roles on the same authoritative PostgreSQL primary.";
+  if (!deployment.primary || !login.primary || deployment.database !== login.database || deployment.oid !== login.oid ||
+      deployment.role === login.role || deployment.login === login.login) {
+    throw new Error(mismatch);
+  }
+
+  // Advisory locks are database-local and the two-integer key space is separate from the schema lock.
+  const nonce = randomBytes(8);
+  const key = [nonce.readInt32BE(), nonce.readInt32BE(4)];
+  const acquire = "SELECT pg_catalog.pg_try_advisory_xact_lock($1::integer,$2::integer) AS acquired";
+  const held = await owner.query<{ acquired: boolean }>(acquire, key);
+  if (held.rows[0]?.acquired !== true) { throw new Error("Could not establish portal database identity."); }
+  await runtime.query("BEGIN READ ONLY");
+  try {
+    const probe = await runtime.query<{ acquired: boolean }>(acquire, key);
+    if (probe.rows[0]?.acquired !== false) { throw new Error(mismatch); }
+  } finally {
+    await runtime.query("ROLLBACK");
+  }
 }
 
 async function prepare(client: PoolClient, selected: string, runtimeRole: string, requireExtension: boolean): Promise<void> {

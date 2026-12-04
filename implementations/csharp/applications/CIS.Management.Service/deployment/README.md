@@ -30,12 +30,18 @@ nonroot application user and includes no settings, password or private key.
 ## Supply the private inputs
 
 From this deployment directory, choose a fresh `CIS_MANAGEMENT_COMPOSE_PROJECT`
-name for this new database and volume. Use the same project name for subsequent
-releases, and choose a new `CIS_MANAGEMENT_RELEASE_IMAGE` tag for each distinct
-image built from the intended source revision. Confirm that `172.28.7.0/24` is unused; if
-selecting another subnet, update both the Compose address and the selected
-settings' exact `Security.BusinessAddress`. Do not point this recipe at an
-existing application database.
+name for this new database and volume. Export the project name and release image
+before the first Compose command. Reuse the project name for subsequent releases
+and choose a new image tag for each distinct build.
+
+```sh
+export CIS_MANAGEMENT_COMPOSE_PROJECT=cislib-management-local
+export CIS_MANAGEMENT_RELEASE_IMAGE=cislib-management:replace-with-release-tag
+```
+
+Confirm that `172.28.7.0/24` is unused. If selecting another subnet, update both
+the Compose address and the selected settings' exact `Security.BusinessAddress`.
+Do not point this recipe at an existing application database.
 
 Create an untracked owner-restricted `private` directory and copy
 `settings.certificate.example.json` to `private/settings.json`. The checked-in
@@ -82,8 +88,9 @@ Create these untracked private files; enter actual secrets only in them:
 | File | Contents |
 | --- | --- |
 | `private/postgres-setup-password.txt` | Password for the new local PostgreSQL deployment role; one secret line. |
-| `private/migration.env` | `CIS_MANAGEMENT_POSTGRES` with Host=postgres, Database=cis_management and the separate cis_management_setup deployment credential; `CIS_MANAGEMENT_CURSOR_KEY` as base64 for a 32–64 byte key. |
-| `private/runtime.env` | `CIS_MANAGEMENT_POSTGRES` with the narrower cis_management login; the same stable `CIS_MANAGEMENT_CURSOR_KEY`; `CIS_MANAGEMENT_RABBIT_PASSWORD` for the selected publisher. |
+| `private/runtime-db.env` | `CIS_MANAGEMENT_POSTGRES` with `Host=postgres`, `Database=cis_management`, and the restricted `cis_management` login. Set `CIS_MANAGEMENT_CURSOR_KEY` to a stable 32 to 64 byte key encoded as base64. Both preparation and the service use this file to connect with the runtime login. |
+| `private/migration.env` | `CIS_MANAGEMENT_DEPLOYMENT_POSTGRES` with the same host and database and the separate `cis_management_setup` credential. Only the migration container receives this file. |
+| `private/runtime.env` | `CIS_MANAGEMENT_RABBIT_PASSWORD` for the running publisher. |
 | `private/topology.env` | `CIS_MANAGEMENT_RABBIT_SETUP_PASSWORD` for the distinct setup principal. |
 | `private/pem/` | Only the server/private and public trust files named by the selected settings. |
 
@@ -138,7 +145,6 @@ from the selected release and run the supported rollout command for initial
 installation and every later upgrade or retry.
 
 ```sh
-export CIS_MANAGEMENT_RELEASE_IMAGE=cislib-management:replace-with-release-tag
 docker compose -f compose.local.yml build management
 docker compose -f compose.local.yml --profile deployment run --rm --no-deps topology
 sh ./deploy.local.sh
@@ -147,11 +153,13 @@ sh ./deploy.local.sh
 The rollout command builds the exact selected image,
 keeps any running service in place during database preparation, always creates a
 fresh migration job and checks both its command exit and final container exit
-before replacing the service. Compose also requires migration success for a
-normal direct `up management`. Use the rollout command for retries and settings
-changes so a prior migration container cannot act as the gate. This local recipe
-has one fixed-address, fixed-port service instance. At replacement it can have a
-brief local outage. A replica deployment runs the same preparation command once
+before recreating the service. Recreating the service loads mounted settings at
+startup even if the image and Compose configuration stayed the same. Compose
+also requires migration success for a direct `up management`. Use the rollout
+command for retries and settings changes so every replacement follows a fresh
+preparation. This local recipe has one fixed-address, fixed-port service
+instance and can have a brief outage during replacement. A replica deployment
+runs the same preparation command once
 per target before rolling replicas while maintaining its configured serving
 capacity.
 

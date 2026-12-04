@@ -49,8 +49,17 @@ public sealed partial class PostgresMessageOnlineMigrationTests
         // Install the exact preceding step sequence and retain its original activation record.
         PostgreSqlMigrationModule prior = current with
         {
-            Steps = current.Steps.SkipLast(1).ToArray(),
-            Verify = static (_, _) => Task.CompletedTask
+            Steps = current.Steps.TakeWhile(step => step.Id != "online-expiry-retention-gate").ToArray(),
+            Verify = static (_, _) => Task.CompletedTask,
+            Activate = async (context, token) =>
+            {
+                await PostgreSqlMigrationRoleFence.RequireRetiredAsync(context, compatible.Name, [legacy.Name], token);
+                await using var command = context.Command($"""
+                    INSERT INTO {fixture.Table("delivery_expiry_activation")}(application,environment,runtime_role)
+                    SELECT @app,@environment,oid FROM pg_roles WHERE rolname=@role
+                    """, ("app", Application), ("environment", Environment), ("role", compatible.Name));
+                await command.ExecuteNonQueryAsync(token);
+            }
         };
         PostgreSqlMigrationResult old = await new PostgreSqlMigrationPlan("messaging-pr25-gate", [prior])
             .PrepareAsync(fixture.Source, compatible.Source);
@@ -67,8 +76,8 @@ public sealed partial class PostgresMessageOnlineMigrationTests
         PostgreSqlMigrationResult upgraded = await enforcingTarget.PrepareAsync(fixture.Source, compatible.Source);
         Assert.IsTrue(upgraded.Succeeded, upgraded.Detail);
         CollectionAssert.IsSubsetOf(old.Modules.Single().Completed.ToArray(), upgraded.Modules.Single().Completed.ToArray());
-        Assert.AreEqual("online-expiry-retention-gate",
-            upgraded.Modules.Single().Completed.Except(old.Modules.Single().Completed).Single().Id);
+        CollectionAssert.AreEquivalent(new[] { "online-expiry-retention-gate", "online-expiry-writer-fence" },
+            upgraded.Modules.Single().Completed.Except(old.Modules.Single().Completed).Select(step => step.Id).ToArray());
         Assert.IsTrue((await ordinaryTarget.ValidateAsync(compatible.Source)).Succeeded);
 
         var ordinary = new PostgreSqlMessagingStore(new()

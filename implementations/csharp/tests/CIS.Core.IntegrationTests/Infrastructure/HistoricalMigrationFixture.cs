@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using CIS.TestSupport;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Npgsql;
@@ -78,6 +79,7 @@ internal sealed class HistoricalMigrationFixture : IDisposable
         string ready = Path.Combine(directory.Path, Guid.NewGuid().ToString("N") + ".ready");
         string stop = Path.Combine(directory.Path, Guid.NewGuid().ToString("N") + ".stop");
         Task actor = RunAsync(connectionString, [.. arguments, ready, stop]);
+        Exception? workFailure = null;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -102,10 +104,45 @@ internal sealed class HistoricalMigrationFixture : IDisposable
                     $"HistoricalWatch prepStarted={started:O} prepEnded={DateTimeOffset.UtcNow:O} prepMilliseconds={Stopwatch.GetElapsedTime(beginning).TotalMilliseconds:F1}"));
             }
         }
+        catch (Exception error)
+        {
+            workFailure = error;
+            throw;
+        }
         finally
         {
-            await File.WriteAllTextAsync(stop, string.Empty);
-            await actor;
+            Exception? stopFailure = null;
+            try
+            {
+                await File.WriteAllTextAsync(stop, string.Empty);
+            }
+            catch (Exception error)
+            {
+                stopFailure = error;
+            }
+
+            Exception? actorFailure = null;
+            try
+            {
+                await actor;
+            }
+            catch (Exception error)
+            {
+                if (!ReferenceEquals(error, workFailure))
+                {
+                    actorFailure = error;
+                }
+            }
+
+            if (stopFailure is not null || actorFailure is not null)
+            {
+                Exception[] failures = new[] { workFailure, stopFailure, actorFailure }.OfType<Exception>().ToArray();
+                if (failures.Length == 1)
+                {
+                    ExceptionDispatchInfo.Capture(failures[0]).Throw();
+                }
+                throw new AggregateException("Migration work and historical actor shutdown reported multiple failures.", failures);
+            }
         }
     }
 

@@ -25,6 +25,7 @@ public sealed class ManagementOnlineMigrationTests
             CREATE ROLE "{role}" LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
             GRANT USAGE ON SCHEMA "{schema}" TO "{role}";
             GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA "{schema}" TO "{role}";
+            REVOKE INSERT,UPDATE,DELETE ON {fixture.Table("management_schema_version")} FROM "{role}";
             """);
         try
         {
@@ -49,10 +50,26 @@ public sealed class ManagementOnlineMigrationTests
             Assert.AreEqual(identity, await IdentitiesAsync());
             Assert.AreEqual(11L, await fixture.ScalarAsync($"SELECT version FROM {fixture.Table("management_schema_version")}"));
             Assert.IsTrue((await plan.ValidateAsync(runtime)).Succeeded);
+
+            // Both the deployment gate and startup read the legacy marker with the runtime login.
+            await fixture.SqlAsync($"REVOKE SELECT ON {fixture.Table("management_schema_version")} FROM \"{role}\"");
+            PostgreSqlMigrationResult refusedPreparation = await plan.PrepareAsync(fixture.Source, runtime);
+            PostgreSqlMigrationResult refusedStartup = await plan.ValidateAsync(runtime);
+            AssertMarkerDenied(refusedPreparation);
+            AssertMarkerDenied(refusedStartup);
+            await fixture.SqlAsync($"GRANT SELECT ON {fixture.Table("management_schema_version")} TO \"{role}\"");
+            Assert.IsTrue((await plan.ValidateAsync(runtime)).Succeeded);
         }
         finally
         {
             await fixture.SqlAsync($"DROP OWNED BY \"{role}\"; DROP ROLE \"{role}\"");
+        }
+
+        static void AssertMarkerDenied(PostgreSqlMigrationResult result)
+        {
+            Assert.AreEqual(PostgreSqlMigrationOutcome.Failed, result.Outcome);
+            Assert.AreEqual("management/verification", result.Step);
+            StringAssert.Contains(result.Detail ?? "", "42501");
         }
 
         async Task<string> IdentitiesAsync()

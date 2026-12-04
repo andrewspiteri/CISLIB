@@ -249,6 +249,107 @@ public sealed partial class PostgresOperationProtectionTests
     }
 
     [TestMethod]
+    [DataRow("DROP DEFAULT")]
+    [DataRow("SET DEFAULT 1")]
+    [DataRow("DROP NOT NULL")]
+    public async Task PreparationRejectsIncompatibleLifecycleMembershipDefaultBeforeAdoption(string alteration)
+    {
+        await using PostgresOperationFixture original = await CreateAsync();
+        string login = "cis_bad_membership_" + Guid.NewGuid().ToString("N");
+        string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        await original.ExecuteAsync($"CREATE ROLE {login} LOGIN PASSWORD '{password}'");
+        try
+        {
+            await original.ExecuteAsync($"ALTER TABLE {original.JournalTable} ALTER COLUMN membership_count {alteration}");
+            await using PostgresOperationFixture runtime = original.OpenClient(login, password, prepared: true);
+            var plan = new PostgreSqlMigrationPlan("operations-invalid-membership-default",
+                [PostgreSqlOperationSchema.GetMigrationModule(original.Schema)]);
+            PostgreSqlMigrationResult refused = await plan.PrepareAsync(original.Source, runtime.Source);
+            Assert.AreEqual(PostgreSqlMigrationOutcome.Failed, refused.Outcome);
+            StringAssert.Contains(refused.Detail, "required insert defaults");
+
+            await using NpgsqlConnection observer = await original.Source.OpenConnectionAsync();
+            await using var history = new NpgsqlCommand($"SELECT to_regclass('{original.Qualified("cis_migration_history")}') IS NULL", observer);
+            Assert.AreEqual(true, await history.ExecuteScalarAsync());
+        }
+        finally
+        {
+            await original.ExecuteAsync($"DROP OWNED BY {login}; DROP ROLE {login};");
+        }
+    }
+
+    [TestMethod]
+    public async Task FreshActivationDoesNotBlockAnAdmittedWriterFromEnteringItsScope()
+    {
+        await using PostgresOperationFixture original = await PostgresOperationFixture.CreateAsync();
+        string login = "cis_scoped_lock_" + Guid.NewGuid().ToString("N");
+        string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        await original.ExecuteAsync($"CREATE ROLE {login} LOGIN PASSWORD '{password}'");
+        try
+        {
+            await using PostgresOperationFixture runtime = original.OpenClient(login, password, prepared: true);
+            var expanded = new PostgreSqlMigrationPlan("operations-expansion",
+                [PostgreSqlOperationSchema.GetMigrationModule(original.Schema, requireFeature: true)]);
+            PostgreSqlMigrationResult ready = await expanded.PrepareAsync(original.Source, runtime.Source);
+            Assert.IsTrue(ready.Succeeded, ready.Detail);
+            string application = original.Application.Application;
+            string environment = original.Application.Environment;
+            var alpha = new OperationIdentity(application, environment, "tenant-alpha", "Debit", "alpha-claim");
+            var beta = new OperationIdentity(application, environment, "tenant-beta", "Debit", "beta-claim");
+            var fingerprint = new OperationFingerprint(new("lock-fixture", 1), new byte[32]);
+            var result = new OperationStoredResult(new("lock-fixture-result", 1), OperationBusinessDecision.Succeeded, "result"u8.ToArray());
+            var activation = new PostgreSqlOperationLifecycleActivation(application, environment, beta.Scope, login, []);
+            var plan = new PostgreSqlMigrationPlan("operations-fresh-lock-order",
+                [PostgreSqlOperationSchema.GetMigrationModule(original.Schema, activation: activation)], new()
+                {
+                    LockTimeout = TimeSpan.FromSeconds(10),
+                    StatementTimeout = TimeSpan.FromSeconds(20)
+                });
+
+            ILocalTransaction writer = await runtime.Factory.BeginAsync("Ledger");
+            Task<PostgreSqlMigrationResult>? preparation = null;
+            try
+            {
+                int writerPid = await PostgresOperationFixture.PidAsync(writer.Context);
+                Assert.AreEqual(OperationClaimDisposition.Acquired,
+                    (await runtime.Journal.TryClaimAsync(writer.Context, alpha, fingerprint)).Disposition);
+                preparation = plan.PrepareAsync(original.Source, runtime.Source);
+                await using NpgsqlConnection observer = await original.Source.OpenConnectionAsync();
+                _ = await PostgresOperationFixture.FindBlockedBackendAsync(observer, writerPid);
+
+                Assert.AreEqual(OperationClaimDisposition.Acquired,
+                    (await runtime.Journal.TryClaimAsync(writer.Context, beta, fingerprint)).Disposition);
+                await runtime.Journal.WriteCompletedAsync(writer.Context, alpha, fingerprint, result, new());
+                await runtime.Journal.WriteCompletedAsync(writer.Context, beta, fingerprint, result, new());
+                await CommitAsync(writer);
+            }
+            finally
+            {
+                try
+                {
+                    await writer.DisposeAsync();
+                }
+                finally
+                {
+                    if (preparation is not null)
+                    {
+                        await ((Task)preparation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    }
+                }
+            }
+
+            Assert.IsNotNull(preparation);
+            PostgreSqlMigrationResult refused = await preparation;
+            Assert.IsFalse(refused.Succeeded);
+            StringAssert.Contains(refused.Detail, "has retained evidence");
+        }
+        finally
+        {
+            await original.ExecuteAsync($"DROP OWNED BY {login}; DROP ROLE {login};");
+        }
+    }
+
+    [TestMethod]
     public async Task FreshOperationsInstallationActivatesWithoutInventedRetiredLogin()
     {
         await using PostgresOperationFixture original = await PostgresOperationFixture.CreateAsync();

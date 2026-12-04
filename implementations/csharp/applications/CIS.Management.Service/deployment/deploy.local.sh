@@ -14,4 +14,5 @@ if [ -z "$migration" ] || [ "$(docker inspect --format '{{.State.Status}} {{.Sta
     printf '%s\n' 'Management preparation did not exit successfully. The running service was left in place.' >&2
     exit 1
 fi
-docker compose -f compose.local.yml up -d --no-deps --wait management
+# Reload mounted settings even when the image and Compose configuration match.
+docker compose -f compose.local.yml up -d --no-deps --force-recreate --wait management

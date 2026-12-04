@@ -20,11 +20,25 @@ public sealed class PostgresMigrationPlanTests
     {
         await using PostgresCoordinationFixture fixture = await PostgresCoordinationFixture.CreateAsync();
         await using RuntimeLogin runtime = await RuntimeLogin.CreateAsync(fixture);
+        await fixture.ExecuteAsync($"""
+            ALTER TABLE {fixture.Grants} ADD COLUMN note text,
+                ADD COLUMN origin text NOT NULL DEFAULT 'current',
+                ADD COLUMN diagnostic_id bigint GENERATED ALWAYS AS IDENTITY
+            """);
         CoordinationGrant first = await fixture.AcquireAsync();
         var plan = new PostgreSqlMigrationPlan("coordination-adoption", [Definition(fixture)]);
         Task<PostgreSqlMigrationResult> preparation = plan.PrepareAsync(fixture.Source, runtime.Source);
         Task<CoordinationMutationResult> renewal = fixture.Authority.RenewAsync(first, TimeSpan.FromSeconds(30));
-        CoordinationGrant independent = await fixture.AcquireAsync("independent");
+        CoordinationGrant independent;
+        try
+        {
+            independent = await fixture.AcquireAsync("independent");
+        }
+        finally
+        {
+            // Both native clients must settle before cleanup, with any independent acquisition fault kept primary.
+            await Task.WhenAll(preparation, renewal).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
         PostgreSqlMigrationResult adopted = await preparation;
         Assert.IsTrue(adopted.Succeeded, adopted.Detail);
         Assert.AreEqual("adopted", adopted.Modules.Single().Completed.Single().Provenance);
@@ -50,6 +64,8 @@ public sealed class PostgresMigrationPlanTests
     [TestMethod]
     [DataRow("SET UNLOGGED")]
     [DataRow("ALTER COLUMN released DROP DEFAULT")]
+    [DataRow("ADD COLUMN extra_required text NOT NULL")]
+    [DataRow("ADD COLUMN extra_required text NOT NULL DEFAULT NULL")]
     public async Task RefusesIncompatibleGrantShapeBeforeRecordingAdoption(string alteration)
     {
         await using PostgresCoordinationFixture fixture = await PostgresCoordinationFixture.CreateAsync();
@@ -63,6 +79,25 @@ public sealed class PostgresMigrationPlanTests
         StringAssert.Contains(refused.Detail, "grant shape");
         Assert.AreEqual(0L, await fixture.ScalarAsync(
             $"SELECT count(*) FROM pg_class WHERE oid=to_regclass('{fixture.Qualified("cis_migration_history")}')"));
+    }
+
+    [TestMethod]
+    public async Task RuntimeVerificationRequiresReadingAuthorityMetadata()
+    {
+        await using PostgresCoordinationFixture fixture = await PostgresCoordinationFixture.CreateAsync();
+        await using RuntimeLogin runtime = await RuntimeLogin.CreateAsync(fixture);
+        PostgreSqlMigrationModule definition = Definition(fixture);
+        var plan = new PostgreSqlMigrationPlan("coordination-runtime-metadata", [definition]);
+        PostgreSqlMigrationResult prepared = await plan.PrepareAsync(fixture.Source, runtime.Source);
+        Assert.IsTrue(prepared.Succeeded, prepared.Detail);
+        await fixture.ExecuteAsync($"REVOKE SELECT ON {fixture.Qualified("authority_metadata")} FROM {runtime.Role}");
+
+        await using DbConnection connection = await runtime.Source.OpenConnectionAsync();
+        var context = new PostgreSqlMigrationContext(connection, null, null, fixture.Schema, 1, 15);
+        var verification = await Assert.ThrowsExactlyAsync<PostgreSqlMigrationException>(() =>
+            definition.VerifyRuntime!(context, CancellationToken.None));
+        StringAssert.Contains(verification.Message, "authority metadata");
+        Assert.IsFalse((await plan.ValidateAsync(runtime.Source)).Succeeded);
     }
 
     [TestMethod]
@@ -144,6 +179,7 @@ public sealed class PostgresMigrationPlanTests
         finally
         {
             finish.TrySetResult();
+            await ((Task)first).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
         Assert.IsTrue((await first).Succeeded);
         Assert.IsTrue((await concurrent.PrepareAsync(fixture.Source, runtime.Source)).Succeeded);
@@ -188,6 +224,8 @@ public sealed class PostgresMigrationPlanTests
     private sealed class RuntimeLogin(PostgresCoordinationFixture fixture, string role, NpgsqlDataSource source) : IAsyncDisposable
     {
         internal NpgsqlDataSource Source { get; } = source;
+
+        internal string Role => role;
 
         internal static async Task<RuntimeLogin> CreateAsync(PostgresCoordinationFixture fixture)
         {
