@@ -9,6 +9,13 @@ public sealed class PostgreSqlOperationOptions
     /// <summary>Gets or sets the explicitly installed schema version. The ordinary journal defaults to version 1.</summary>
     public int SchemaVersion { get; set; } = PostgreSqlOperationSchema.Version;
 
+    /// <summary>Uses the prepared journal contract and selects lifecycle behavior by the resolved operation scope.</summary>
+    /// <remarks>Enable for a compatible deployment. Older explicit installer configurations retain their version checks.</remarks>
+    public bool UsePreparedSchema
+    {
+        get; set;
+    }
+
     /// <summary>Gets or sets each command's cooperative native timeout, initially fifteen seconds.</summary>
     public int CommandTimeoutSeconds { get; set; } = 15;
 }
@@ -28,6 +35,7 @@ internal sealed class PostgreSqlOperationSettings
             throw new ArgumentOutOfRangeException(nameof(options), "Select PostgreSQL operation schema version 1 or 2.");
         }
         SchemaVersion = options.SchemaVersion;
+        UsePreparedSchema = options.UsePreparedSchema;
         CommandTimeoutSeconds = options.CommandTimeoutSeconds;
     }
 
@@ -47,6 +55,11 @@ internal sealed class PostgreSqlOperationSettings
     }
 
     internal string Protection => $"\"{Schema}\".\"operation_protection\"";
+
+    internal bool UsePreparedSchema
+    {
+        get;
+    }
 
     internal string Membership => $"\"{Schema}\".\"operation_protection_membership\"";
 

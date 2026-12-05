@@ -285,3 +285,20 @@ The Type Manager compatibility fixture tests the executing Core against specific
 Positive frozen consumers receive a separate generated runtime configuration for Core's approved .NET/ASP.NET shared frameworks, alongside the supplemental NuGet dependency manifest. Frozen source, binaries, dependency manifests and runtime configuration remain unchanged. Separate negative cases omit the NuGet deployment and the shared-framework configuration respectively, preserving complete-or-fail discovery checks. Passing these consumers establishes behavior with current approved dependencies, not unchanged historical deployment prerequisites.
 
 [Native quality checks](../verification/mutation/README.md) describe coverage and mutation commands and the accepted release thresholds. Complete current release qualification and actual external integrations remain open in [current decisions](../../../planning/decisions.md). A focused pass establishes only its executed scope; performance/stress and platform claims require their actual selected runs.
+
+### Historical migration consumers
+
+The `HistoricalRuntime` PostgreSQL cases archive the pinned CISLIB commit
+`3bf5973e6f42f1aceed37d063149bdbb8b3874bc` from the local Git checkout. The fixture
+builds its unmodified Core sources in an owned temporary directory with the
+pinned SDK and locked dependencies. It materializes the probe project template
+there and runs each legacy consumer in a separate process with the pinned Core
+assembly and the test suite's Npgsql assembly. Repository setup needs the Git
+object, `tar`, the pinned SDK and the normal NuGet cache before the native test.
+The service lane checks out history for that purpose. A missing prerequisite
+fails the selected historical case with a diagnosis.
+
+The Messaging watch records the held-open legacy worker's completed native
+outbox round trips and the preparation interval. The test owns a single isolated
+PostgreSQL service and uses independent logins in the same schema. The recorded
+timings characterize those fixture operations.

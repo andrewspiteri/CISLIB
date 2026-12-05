@@ -20,6 +20,7 @@ using CIS.Management.Service.Configuration;
 using CIS.Management.Service.Security;
 using CIS.Messaging;
 using CIS.Messaging.RabbitMQ;
+using CIS.Persistence.PostgreSql;
 using CIS.Metrics.OpenTelemetry;
 using CIS.RestClient;
 using CIS.RestClient.Hosting;
@@ -63,6 +64,8 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
     private string? brokerTopologyNamespace;
     private int disposed;
     private ServiceProvider? setup;
+    private string? runtimeRole;
+    private string setupConnection = "";
     private string certificateFile = "";
     private string keyFile = "";
     private string rootFile = "";
@@ -71,6 +74,7 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
     private readonly List<RestHttpTransport> clientTransports = [];
 
     internal ManagementServiceOptions Options { get; private set; } = null!;
+    internal string SetupConnection => setupConnection;
     internal ILocalTransactionFactory Transactions => setup!.GetRequiredService<ILocalTransactionFactory>();
 
     internal PostgreSqlManagementStore CreateSetupStore()
@@ -95,6 +99,12 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
         return path;
     }
 
+    internal Task<IConnection> ConnectAuditProbeAsync(CancellationToken cancellationToken)
+    {
+        OwnedRabbitService owned = broker ?? throw new InvalidOperationException("The fixture has no owned RabbitMQ broker.");
+        return owned.CreateConnectionFactory(owned.CaptureInformation().Principals["setup"]).CreateConnectionAsync(cancellationToken);
+    }
+
     internal async Task PublishRuleAuditAsync(EncodedMessage message, bool trusted = true)
     {
         OwnedRabbitService owned = broker ?? throw new InvalidOperationException("The fixture has no owned RabbitMQ broker.");
@@ -110,14 +120,16 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
     internal static async Task<ManagementHostFixture> CreateAsync(int replicas = 2, bool start = true,
         long maximumRetainedEnvelopeBytes = 64L * 1024 * 1024, ManagementBackendOptions? backendOptions = null,
         ManagementConfigurationOptions? configuration = null, string? initialInstanceNameA = null, string? initialInstanceNameB = null,
-        string? ruleAuditManagedApplication = null)
+        string? ruleAuditManagedApplication = null, bool enforceMessagingExpiry = false,
+        Func<ManagementHostFixture, Task>? prepareDatabase = null)
     {
         var fixture = new ManagementHostFixture();
         try
         {
             OwnedPostgresService database = await IntegrationServices.GetPostgresAsync();
             fixture.databaseLease = database.AcquireClientLease();
-            fixture.Source = NpgsqlDataSource.Create(database.CreateConnectionString(4));
+            fixture.setupConnection = database.CreateConnectionString(4);
+            fixture.Source = NpgsqlDataSource.Create(fixture.setupConnection);
             string suffix = Guid.NewGuid().ToString("N");
             OwnedRabbitService broker = await IntegrationServices.GetRabbitAsync();
             fixture.broker = broker;
@@ -147,11 +159,15 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
             // Capture ownership before the first declaration: failed installation also owns its partial topology.
             fixture.brokerTopologyNamespace = setupBroker.Namespace;
             await RabbitMqTopology.InstallAsync(setupBroker, delivery.CreateMessagingSnapshot());
-            fixture.Options = new(database.CreateConnectionString(4), RandomNumberGenerator.GetBytes(32),
+            string role = "rm07_runtime_" + suffix;
+            string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+            var runtimeConnection = new NpgsqlConnectionStringBuilder(fixture.setupConnection) { Username = role, Password = password };
+            fixture.Options = new(runtimeConnection.ConnectionString, RandomNumberGenerator.GetBytes(32),
                 new("rm07_" + suffix), basePath: "/platform", operationsSchema: "rm07_op_" + suffix,
                 messagingSchema: "rm07_msg_" + suffix, delivery: delivery,
                 backend: backendOptions ?? new(mode: replicas > 1 ? ManagementDeploymentMode.Shared : ManagementDeploymentMode.Standalone),
-                configuration: configuration);
+                configuration: configuration, enforceMessagingExpiry: enforceMessagingExpiry);
+            await fixture.ProvisionRuntimeAsync(role, password);
             var services = new ServiceCollection();
             services.AddCisAdoNetDatabase("management", _ => fixture.Source, new()
             {
@@ -159,7 +175,14 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
             });
             fixture.setup = services.BuildServiceProvider();
             ILocalTransactionFactory transactions = fixture.setup.GetRequiredService<ILocalTransactionFactory>();
-            await ManagementDatabase.InstallAsync(transactions, fixture.Options, CancellationToken.None);
+            if (prepareDatabase is null)
+            {
+                await fixture.PrepareDatabaseAsync();
+            }
+            else
+            {
+                await prepareDatabase(fixture);
+            }
             var store = new PostgreSqlManagementStore(transactions, fixture.Options.Persistence);
             ManagementStoreResult<ManagementRegistrationReceipt> a = await store.RegisterAsync(Owner("workload-a", "managed-a"),
                 fixture.RegistrationA, Request(initialInstanceNameA ?? "seed-a"));
@@ -192,6 +215,35 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
             }
             throw;
         }
+    }
+
+    private async Task ProvisionRuntimeAsync(string role, string password)
+    {
+        await using var connection = await Source.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT";
+        await command.ExecuteNonQueryAsync();
+        foreach (string schema in new[] { Options.Persistence.Schema, Options.OperationsSchema, Options.MessagingSchema })
+        {
+            command.CommandText = $"""
+                CREATE SCHEMA "{schema}";
+                GRANT USAGE ON SCHEMA "{schema}" TO "{role}";
+                ALTER DEFAULT PRIVILEGES IN SCHEMA "{schema}" GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO "{role}";
+                ALTER DEFAULT PRIVILEGES IN SCHEMA "{schema}" GRANT USAGE,SELECT ON SEQUENCES TO "{role}";
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+        await transaction.CommitAsync();
+        runtimeRole = role;
+    }
+
+    internal async Task PrepareDatabaseAsync()
+    {
+        await using NpgsqlDataSource runtime = NpgsqlDataSource.Create(Options.ConnectionString);
+        PostgreSqlMigrationResult result = await ManagementDatabase.CreatePlan(Options).PrepareAsync(Source, runtime);
+        Assert.IsTrue(result.Succeeded, $"{result.Outcome} {result.Step} {result.Detail}");
     }
 
     internal async Task StartReplicaAsync(Func<ManagementSecurityOptions, ManagementSecurityOptions>? selectSecurity = null,
@@ -525,6 +577,11 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
                 await using var command = Source.CreateCommand($"DROP SCHEMA IF EXISTS \"{Options.Persistence.Schema}\" CASCADE;"
                     + $"DROP SCHEMA IF EXISTS \"{Options.OperationsSchema}\" CASCADE;DROP SCHEMA IF EXISTS \"{Options.MessagingSchema}\" CASCADE;");
                 await command.ExecuteNonQueryAsync();
+                if (runtimeRole is not null)
+                {
+                    command.CommandText = $"DROP ROLE \"{runtimeRole}\"";
+                    await command.ExecuteNonQueryAsync();
+                }
             });
         }
         if (setup is not null)

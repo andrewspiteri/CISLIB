@@ -13,7 +13,7 @@ namespace CIS.Tests.IntegrationTests.Operations;
 [DoNotParallelize]
 [TestCategory("RequiresDocker")]
 [TestCategory("PostgreSql")]
-public sealed class PostgresOperationProtectionTests
+public sealed partial class PostgresOperationProtectionTests
 {
     private static readonly OperationContract ReservationContract = new("reservation-retention", 1);
     private static readonly OperationContract ReviewContract = new("review-retention", 1);

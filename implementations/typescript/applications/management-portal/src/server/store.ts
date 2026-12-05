@@ -1,6 +1,7 @@
 import { Client, Pool } from "pg";
 import type { ClientConfig } from "pg";
 import type { PortalStoreConfig } from "./config.ts";
+import { verifySessionRuntime } from "./session-schema.ts";
 
 /** The pool is owned by the custom host; requests and the maintained adapter borrow it. */
 export function createSessionStore(config: PortalStoreConfig): { readonly pool: Pool; dispose(): Promise<void> } {
@@ -48,10 +49,5 @@ export function createSessionStore(config: PortalStoreConfig): { readonly pool: 
 }
 
 export async function verifySessionSchema(pool: Pool, config: PortalStoreConfig): Promise<void> {
-  const result = await pool.query<{ version: number; schema: string }>(
-    "SELECT version, current_schema() AS schema FROM portal_schema_version");
-  if (result.rowCount !== 1 || result.rows[0]?.version !== 1 || result.rows[0].schema !== config.databaseSchema) {
-    throw new Error("The explicitly provisioned portal session schema is not version one.");
-  }
-  await pool.query('SELECT s."sessionToken", a.access_token, u.id FROM sessions s JOIN users u ON u.id=s."userId" JOIN accounts a ON a."userId"=u.id WHERE false');
+  await verifySessionRuntime(pool, config.databaseSchema);
 }

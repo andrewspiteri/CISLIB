@@ -1,5 +1,15 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
+using CIS.Audit;
+using CIS.Management.Service.Metadata;
+using CIS.Messaging;
+using CIS.Messaging.PostgreSql;
+using CIS.Messaging.RabbitMQ;
+using CIS.Operations.PostgreSql;
+using CIS.Tests.IntegrationTests.Messaging;
+using ProcessResult = CIS.TestSupport.ProcessResult;
+using ProcessRunner = CIS.TestSupport.ProcessRunner;
 using CIS.CommonTesting;
 using CIS.Management;
 using CIS.Management.Service;
@@ -12,6 +22,7 @@ using CIS.Transactions.AdoNet;
 using CIS.Transactions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using RabbitMQ.Client;
 
 namespace CIS.Tests.IntegrationTests.Management;
 
@@ -287,6 +298,11 @@ public sealed class ManagementBackendTests
         ManagementMetadataResult original = await Decode<ManagementMetadataResult>(applied);
         await fixture.StopReplicasAsync();
         await Sql(fixture, $"""
+            DROP TABLE {Table(fixture, "cis_migration_history")};
+            DROP FUNCTION {Table(fixture, "management_preserve_legacy_release_link")}() CASCADE;
+            DROP FUNCTION {Table(fixture, "management_capture_pending_release_cleanup")}() CASCADE;
+            DROP FUNCTION {Table(fixture, "management_settle_release_cleanup_credit")}() CASCADE;
+            DROP FUNCTION {Table(fixture, "management_assign_counter_visibility")}() CASCADE;
             {ManagementDatabaseFixture.DropRuleEngineTables(name => Table(fixture, name))}
             DROP TABLE {Table(fixture, "configuration_adoption")};
             DROP TABLE {Table(fixture, "configuration_session")};
@@ -304,13 +320,7 @@ public sealed class ManagementBackendTests
             UPDATE {Table(fixture, "management_schema_version")} SET version=1;
             ALTER TABLE {Table(fixture, "management_schema_version")} ADD CONSTRAINT management_schema_version_version_check CHECK(version=1)
             """);
-        var services = new ServiceCollection();
-        services.AddCisAdoNetDatabase("management", _ => fixture.Source, new()
-        {
-            SupportedIsolationLevels = [TransactionIsolation.ReadCommitted]
-        });
-        await using ServiceProvider root = services.BuildServiceProvider();
-        await ManagementDatabase.InstallAsync(root.GetRequiredService<ILocalTransactionFactory>(), fixture.Options, CancellationToken.None);
+        await fixture.PrepareDatabaseAsync();
         await fixture.StartReplicaAsync();
         HttpClient reconstructed = fixture.Client("operator-a", replica: fixture.Origins.Count - 1);
         using HttpResponseMessage found = await reconstructed.GetAsync("applications/" + fixture.ApplicationA + "/metadata-operations/before-upgrade");
@@ -325,6 +335,148 @@ public sealed class ManagementBackendTests
         Assert.AreEqual(1L, (long)(await count.ExecuteScalarAsync())!);
         await using var audit = fixture.Source.CreateCommand($"SELECT count(*) FROM \"{fixture.Options.MessagingSchema}\".outbox");
         Assert.AreEqual(1L, (long)(await audit.ExecuteScalarAsync())!);
+    }
+
+    [TestMethod]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public async Task PreparedHistoricalDependenciesServeMetadataReplayAndPublishAudit(bool lifecycle, bool expiry)
+    {
+        MessageStageReceipt? finite = null;
+        await using ManagementHostFixture fixture = await ManagementHostFixture.CreateAsync(replicas: 1, start: false,
+            enforceMessagingExpiry: expiry, prepareDatabase: async target =>
+            {
+                if (lifecycle)
+                {
+                    await Sql(target, PostgreSqlOperationSchema.GetLifecycleInstallationSql(target.Options.OperationsSchema));
+                }
+                if (expiry)
+                {
+                    await Sql(target, PostgreSqlMessagingSchema.GetDeliveryExpiryInstallationSql(target.Options.MessagingSchema));
+                    finite = await StageRetainedFiniteAsync(target);
+                    ProcessResult refused = await RunPreparationAsync(target, enforceExpiry: false);
+                    Assert.AreEqual(1, refused.ExitCode, refused.StandardError);
+                    StringAssert.Contains(refused.StandardError, "requires Management's retained expiry enforcement");
+                    await using NpgsqlCommand evidence = target.Source.CreateCommand("SELECT pg_catalog.to_regclass(@name) IS NULL");
+                    evidence.Parameters.AddWithValue("name", Table(target, "cis_migration_history"));
+                    Assert.AreEqual(true, await evidence.ExecuteScalarAsync());
+                }
+                ProcessResult preparation = await RunPreparationAsync(target, enforceExpiry: expiry);
+                Assert.AreEqual(0, preparation.ExitCode, preparation.StandardError);
+                using JsonDocument result = JsonDocument.Parse(preparation.StandardOutput);
+                Assert.AreEqual("Succeeded", result.RootElement.GetProperty("outcome").GetString());
+                string module = lifecycle ? "operations" : "messaging";
+                string baseline = lifecycle ? "operations-offline-v2" : "messaging-v3-offline";
+                JsonElement history = result.RootElement.GetProperty("modules").EnumerateArray()
+                    .Single(item => item.GetProperty("module").GetString() == module).GetProperty("completed");
+                Assert.IsTrue(history.EnumerateArray().Any(item => item.GetProperty("baseline").GetString() == baseline
+                    && item.GetProperty("provenance").GetString() == "adopted"));
+            });
+        using var brokerDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using IConnection receiver = await fixture.ConnectAuditProbeAsync(brokerDeadline.Token);
+        await using IChannel auditProbe = await receiver.CreateChannelAsync(cancellationToken: brokerDeadline.Token);
+        RabbitMqSettings broker = fixture.Options.Delivery!.Broker;
+        string queue = broker.Namespace + ".migration-audit-probe";
+        await auditProbe.QueueDeclareAsync(queue, durable: false, exclusive: true, autoDelete: true,
+            arguments: new Dictionary<string, object?> { ["x-queue-type"] = "classic" }, cancellationToken: brokerDeadline.Token);
+        await auditProbe.QueueBindAsync(queue, RabbitMqTopology.GetRouteExchange(broker, ManagementDeliveryOptions.AuditRoute),
+            "", cancellationToken: brokerDeadline.Token);
+        await fixture.StartReplicaAsync();
+        const string operation = "after-adopting-historical-dependency";
+        const string changedName = "Updated through prepared native adapters";
+        HttpClient actor = fixture.Client("operator-a");
+        ManagementApplication before = await Application(actor, fixture.ApplicationA);
+        using HttpResponseMessage changed = await Replace(actor, fixture.ApplicationA, operation, before.MetadataETag, changedName);
+        Assert.AreEqual(HttpStatusCode.OK, changed.StatusCode, await changed.Content.ReadAsStringAsync());
+        ManagementMetadataResult applied = await Decode<ManagementMetadataResult>(changed);
+        Assert.AreEqual("committed", applied.OriginalCompletion);
+        Assert.AreEqual(changedName, applied.Result!.Metadata.DisplayName);
+        using HttpResponseMessage replay = await Replace(actor, fixture.ApplicationA, operation, before.MetadataETag, changedName);
+        Assert.AreEqual(HttpStatusCode.OK, replay.StatusCode);
+        Assert.AreEqual("replayed", (await Decode<ManagementMetadataResult>(replay)).ResultSource);
+        await using NpgsqlCommand journal = fixture.Source.CreateCommand($"SELECT count(*) FROM \"{fixture.Options.OperationsSchema}\".operation_journal");
+        Assert.AreEqual(1L, (long)(await journal.ExecuteScalarAsync())!);
+        string outbox = $"\"{fixture.Options.MessagingSchema}\".outbox";
+        string ordinary = expiry ? " AND expiry_policy_id IS NULL" : "";
+        await RabbitMqMessageFixture.UntilAsync(async () =>
+        {
+            await using NpgsqlCommand audit = fixture.Source.CreateCommand($"""
+                SELECT count(*)=1 AND bool_and(state=2{ordinary}) FROM {outbox} WHERE route_alias='management-audit'
+                """);
+            return await audit.ExecuteScalarAsync() is true;
+        }, TimeSpan.FromSeconds(20));
+        BasicGetResult? delivered = await auditProbe.BasicGetAsync(queue, autoAck: false, cancellationToken: brokerDeadline.Token);
+        Assert.IsNotNull(delivered);
+        Assert.IsTrue(MessageWire.TryDecode(delivered.Body, out EncodedMessage? message, out _));
+        Assert.IsNotNull(message);
+        Assert.AreEqual(new AuditRecordCodec().Contract, message.Envelope.Contract);
+        await using (NpgsqlCommand retained = fixture.Source.CreateCommand($"SELECT envelope FROM {outbox} WHERE route_alias='management-audit'"))
+        {
+            CollectionAssert.AreEqual(delivered.Body.ToArray(), (byte[])(await retained.ExecuteScalarAsync())!);
+        }
+        await auditProbe.BasicAckAsync(delivered.DeliveryTag, multiple: false, cancellationToken: brokerDeadline.Token);
+        if (finite is not null)
+        {
+            MessageDeliveryExpiry deadline = finite.DeliveryExpiry!;
+            await RabbitMqMessageFixture.UntilAsync(async () =>
+            {
+                await using NpgsqlCommand released = fixture.Source.CreateCommand($"""
+                    SELECT expiry_recorded_at IS NOT NULL AND envelope IS NULL AND expiry_admission_sequence=0
+                        AND expiry_deadline=@deadline AND digest=@digest FROM {outbox} WHERE record_id=@id
+                    """);
+                released.Parameters.AddWithValue("deadline", deadline.DeadlineUtc.UtcDateTime);
+                released.Parameters.AddWithValue("digest", finite.Digest.CopyBytes());
+                released.Parameters.AddWithValue("id", finite.RecordId);
+                return await released.ExecuteScalarAsync() is true;
+            }, TimeSpan.FromSeconds(20));
+        }
+    }
+
+    private static Task<ProcessResult> RunPreparationAsync(ManagementHostFixture fixture, bool enforceExpiry)
+    {
+        byte[] key = fixture.Options.CopyCursorSigningKey();
+        try
+        {
+            return ProcessRunner.RunAsync("dotnet", [typeof(ManagementServiceApplication).Assembly.Location, "--migrate"],
+                AppContext.BaseDirectory, TimeSpan.FromSeconds(45), new Dictionary<string, string?>
+                {
+                    ["CORE_SERVICE_NAME"] = EnvironmentOptions.ApplicationName,
+                    ["CORE_ENVIRONMENT"] = EnvironmentOptions.EnvironmentName,
+                    ["CIS_MANAGEMENT_POSTGRES"] = fixture.Options.ConnectionString,
+                    ["CIS_MANAGEMENT_DEPLOYMENT_POSTGRES"] = fixture.SetupConnection,
+                    ["CIS_MANAGEMENT_CURSOR_KEY"] = Convert.ToBase64String(key),
+                    ["DatabaseSchemas__Management"] = fixture.Options.Persistence.Schema,
+                    ["DatabaseSchemas__Operations"] = fixture.Options.OperationsSchema,
+                    ["DatabaseSchemas__Messaging"] = fixture.Options.MessagingSchema,
+                    ["DatabaseContracts__EnforceMessagingExpiry"] = enforceExpiry ? "true" : "false"
+                }, maximumCapturedBytesPerStream: 16384);
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    private static async Task<MessageStageReceipt> StageRetainedFiniteAsync(ManagementHostFixture fixture)
+    {
+        const string route = "retired-finite-route";
+        var contract = new MessageContract("fixture.retired-event", 1);
+        var store = new PostgreSqlMessagingStore(new()
+        {
+            Schema = fixture.Options.MessagingSchema,
+            SchemaVersion = PostgreSqlMessagingSchema.DeliveryExpiryVersion,
+            MaximumRetainedEnvelopeBytes = fixture.Options.Delivery!.MaximumRetainedEnvelopeBytes,
+            DeliveryExpiryBindings = [new(EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName, "management", route,
+                contract, new("retired-finite-policy", 1, TimeSpan.FromTicks(10)), "retired-release")]
+        });
+        EncodedMessage message = MessageWire.Encode(new(Guid.NewGuid(), MessageKind.Event, contract,
+            EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName, DateTimeOffset.UnixEpoch, "{}"u8.ToArray()));
+        await using ILocalTransaction original = await fixture.Transactions.BeginAsync("management");
+        MessageStageReceipt staged = await store.StageAsync(original.Context, new(Guid.NewGuid(), EnvironmentOptions.ApplicationName,
+            EnvironmentOptions.EnvironmentName, new(route), message));
+        Assert.AreEqual(TransactionOutcome.Committed, (await original.CommitAsync()).Outcome);
+        Assert.IsNotNull(staged.DeliveryExpiry);
+        return staged;
     }
 
     [TestMethod]

@@ -76,52 +76,8 @@ public static partial class ManagementSchema
 
             if (existingVersion < 2)
             {
-                await using var command = ManagementSql.Command(connection, transaction, $"""
-                CREATE SCHEMA IF NOT EXISTS "{schema}";
-                CREATE TABLE IF NOT EXISTS {T("management_schema_version")} (version integer PRIMARY KEY CHECK (version=2));
-                ALTER TABLE {T("management_schema_version")} DROP CONSTRAINT IF EXISTS management_schema_version_version_check;
-                UPDATE {T("management_schema_version")} SET version=2;
-                INSERT INTO {T("management_schema_version")}(version) VALUES (2) ON CONFLICT DO NOTHING;
-                ALTER TABLE {T("management_schema_version")} ADD CONSTRAINT management_schema_version_version_check CHECK(version=2);
-                CREATE TABLE IF NOT EXISTS {T("management_capacity")} (
-                    singleton boolean PRIMARY KEY CHECK (singleton), application_count integer NOT NULL DEFAULT 0,
-                    registration_count integer NOT NULL DEFAULT 0, inventory_bytes bigint NOT NULL DEFAULT 0,
-                    CHECK(application_count>=0 AND registration_count>=0 AND inventory_bytes>=0));
-                INSERT INTO {T("management_capacity")}(singleton) VALUES (true) ON CONFLICT (singleton) DO NOTHING;
-                CREATE TABLE IF NOT EXISTS {T("management_application")} (
-                    application_id uuid PRIMARY KEY, application text COLLATE "C" NOT NULL, environment text COLLATE "C" NOT NULL,
-                    display_name text NOT NULL, description text NULL, metadata_revision bigint NOT NULL DEFAULT 1 CHECK(metadata_revision>0),
-                    UNIQUE(application,environment));
-                CREATE TABLE IF NOT EXISTS {T("management_registration")} (
-                    registration_id uuid PRIMARY KEY, application_id uuid NOT NULL REFERENCES {T("management_application")}(application_id),
-                    issuer text COLLATE "C" NOT NULL, subject text COLLATE "C" NOT NULL, registration_digest bytea NOT NULL,
-                    registration_body bytea NOT NULL, application_version text NOT NULL, instance_evidence bytea NOT NULL, registered_at timestamptz NOT NULL,
-                    observation_sequence bigint NULL CHECK(observation_sequence>0), observation_digest bytea NULL,
-                    observation_body bytea NULL, observation_received_at timestamptz NULL,
-                    inventory_sequence bigint NULL CHECK(inventory_sequence>0), inventory_digest bytea NULL,
-                    inventory_body bytea NULL, inventory_bytes bigint NOT NULL DEFAULT 0 CHECK(inventory_bytes>=0),
-                    inventory_received_at timestamptz NULL, closed_at timestamptz NULL);
-                CREATE INDEX IF NOT EXISTS management_registration_application ON {T("management_registration")}(application_id,registration_id);
-                CREATE TABLE {T("management_authority")} (
-                    singleton boolean PRIMARY KEY CHECK(singleton), namespace_name text COLLATE "C" NOT NULL,
-                    authority_id uuid NOT NULL CHECK(authority_id<>'00000000-0000-0000-0000-000000000000'::uuid),
-                    control_revision text COLLATE "C" NOT NULL, recovery_epoch bigint NOT NULL CHECK(recovery_epoch>0),
-                    recovery_hold boolean NOT NULL,
-                    CHECK(char_length(namespace_name) BETWEEN 1 AND 128), CHECK(char_length(control_revision) BETWEEN 1 AND 256));
-                INSERT INTO {T("management_authority")}(singleton,namespace_name,authority_id,control_revision,recovery_epoch,recovery_hold)
-                    VALUES(true,@namespace,@authority,@revision,@epoch,@hold);
-                """);
-                foreach ((string name, object value) in new (string, object)[]
-                {
-                ("namespace", backend.NamespaceName), ("authority", Guid.NewGuid()),
-                ("revision", "control." + Guid.NewGuid().ToString("D")), ("epoch", backend.ExpectedRecoveryEpoch), ("hold", backend.RecoveryHold)
-                })
-                {
-                    var parameter = command.CreateParameter();
-                    parameter.ParameterName = name;
-                    parameter.Value = value;
-                    command.Parameters.Add(parameter);
-                }
+                await using var command = ManagementSql.Command(connection, transaction, AuthorityInstallationSql(schema, includeHistoricalBase: true));
+                AddAuthorityParameters(command, backend);
                 await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
             if (existingVersion < 3)
@@ -130,12 +86,9 @@ public static partial class ManagementSchema
                     ManagementConfigurationSchemaSql.Installation(schema), ("catalog_id", Guid.NewGuid()));
                 await configuration.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
-            await using (var provenance = ManagementSql.Command(connection, transaction, $"""
-                ALTER TABLE {T("configuration_definition")} ADD COLUMN IF NOT EXISTS manifest_managed boolean NOT NULL DEFAULT true;
-                ALTER TABLE {T("configuration_binding")} ADD COLUMN IF NOT EXISTS manifest_managed boolean NOT NULL DEFAULT true;
-                ALTER TABLE {T("configuration_binding")} ADD COLUMN IF NOT EXISTS predeployment_created boolean NOT NULL DEFAULT false
-                """))
+            if (existingVersion < 4)
             {
+                await using var provenance = ManagementSql.Command(connection, transaction, ProvenanceSql(schema));
                 await provenance.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
             if (existingVersion < 6)
@@ -169,6 +122,87 @@ public static partial class ManagementSchema
                 """);
             await advance.ExecuteNonQueryAsync(token).ConfigureAwait(false);
         }, cancellationToken);
+    }
+
+    private static string BaseTablesSql(string schema)
+    {
+        string T(string name) => ManagementSql.Table(schema, name);
+        return $"""
+                CREATE TABLE IF NOT EXISTS {T("management_capacity")} (
+                    singleton boolean PRIMARY KEY CHECK (singleton), application_count integer NOT NULL DEFAULT 0,
+                    registration_count integer NOT NULL DEFAULT 0, inventory_bytes bigint NOT NULL DEFAULT 0,
+                    CHECK(application_count>=0 AND registration_count>=0 AND inventory_bytes>=0));
+                INSERT INTO {T("management_capacity")}(singleton) VALUES (true) ON CONFLICT (singleton) DO NOTHING;
+                CREATE TABLE IF NOT EXISTS {T("management_application")} (
+                    application_id uuid PRIMARY KEY, application text COLLATE "C" NOT NULL, environment text COLLATE "C" NOT NULL,
+                    display_name text NOT NULL, description text NULL, metadata_revision bigint NOT NULL DEFAULT 1 CHECK(metadata_revision>0),
+                    UNIQUE(application,environment));
+                CREATE TABLE IF NOT EXISTS {T("management_registration")} (
+                    registration_id uuid PRIMARY KEY, application_id uuid NOT NULL REFERENCES {T("management_application")}(application_id),
+                    issuer text COLLATE "C" NOT NULL, subject text COLLATE "C" NOT NULL, registration_digest bytea NOT NULL,
+                    registration_body bytea NOT NULL, application_version text NOT NULL, instance_evidence bytea NOT NULL, registered_at timestamptz NOT NULL,
+                    observation_sequence bigint NULL CHECK(observation_sequence>0), observation_digest bytea NULL,
+                    observation_body bytea NULL, observation_received_at timestamptz NULL,
+                    inventory_sequence bigint NULL CHECK(inventory_sequence>0), inventory_digest bytea NULL,
+                    inventory_body bytea NULL, inventory_bytes bigint NOT NULL DEFAULT 0 CHECK(inventory_bytes>=0),
+                    inventory_received_at timestamptz NULL, closed_at timestamptz NULL);
+                CREATE INDEX IF NOT EXISTS management_registration_application ON {T("management_registration")}(application_id,registration_id);
+                """;
+    }
+
+    private static string AuthorityInstallationSql(string schema, bool includeHistoricalBase = false)
+    {
+        string T(string name) => ManagementSql.Table(schema, name);
+        string authority = $"""
+                CREATE TABLE {T("management_authority")} (
+                    singleton boolean PRIMARY KEY CHECK(singleton), namespace_name text COLLATE "C" NOT NULL,
+                    authority_id uuid NOT NULL CHECK(authority_id<>'00000000-0000-0000-0000-000000000000'::uuid),
+                    control_revision text COLLATE "C" NOT NULL, recovery_epoch bigint NOT NULL CHECK(recovery_epoch>0),
+                    recovery_hold boolean NOT NULL,
+                    CHECK(char_length(namespace_name) BETWEEN 1 AND 128), CHECK(char_length(control_revision) BETWEEN 1 AND 256));
+                INSERT INTO {T("management_authority")}(singleton,namespace_name,authority_id,control_revision,recovery_epoch,recovery_hold)
+                    VALUES(true,@namespace,@authority,@revision,@epoch,@hold);
+                """;
+        if (!includeHistoricalBase)
+        {
+            return authority;
+        }
+        return $"""
+                CREATE SCHEMA IF NOT EXISTS "{schema}";
+                CREATE TABLE IF NOT EXISTS {T("management_schema_version")} (version integer PRIMARY KEY CHECK (version=2));
+                ALTER TABLE {T("management_schema_version")} DROP CONSTRAINT IF EXISTS management_schema_version_version_check;
+                UPDATE {T("management_schema_version")} SET version=2;
+                INSERT INTO {T("management_schema_version")}(version) VALUES (2) ON CONFLICT DO NOTHING;
+                ALTER TABLE {T("management_schema_version")} ADD CONSTRAINT management_schema_version_version_check CHECK(version=2);
+                {BaseTablesSql(schema)}
+                {authority}
+                """;
+    }
+
+    private static void AddAuthorityParameters(System.Data.Common.DbCommand command, ManagementBackendOptions backend)
+    {
+        foreach ((string name, object value) in new (string, object)[]
+        {
+            ("namespace", backend.NamespaceName), ("authority", Guid.NewGuid()),
+            ("revision", "control." + Guid.NewGuid().ToString("D")),
+            ("epoch", backend.ExpectedRecoveryEpoch), ("hold", backend.RecoveryHold)
+        })
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
+        }
+    }
+
+    private static string ProvenanceSql(string schema)
+    {
+        string T(string name) => ManagementSql.Table(schema, name);
+        return $"""
+                ALTER TABLE {T("configuration_definition")} ADD COLUMN IF NOT EXISTS manifest_managed boolean NOT NULL DEFAULT true;
+                ALTER TABLE {T("configuration_binding")} ADD COLUMN IF NOT EXISTS manifest_managed boolean NOT NULL DEFAULT true;
+                ALTER TABLE {T("configuration_binding")} ADD COLUMN IF NOT EXISTS predeployment_created boolean NOT NULL DEFAULT false
+                """;
     }
 
     /// <summary>Reads the installed schema version; performs no migration or DDL during ordinary startup.</summary>
