@@ -80,7 +80,7 @@ Solid lines mark foreign keys whose columns belong to the child table’s primar
 ```mermaid
 erDiagram
     processing |o..o{ outbox : "processing_application, processing_environment, subscription, original_message_id"
-    rejections |o..o{ outbox : "rejection_id"
+    rejections |o..o| outbox : "rejection_id"
     outbox |o..o{ processing : "handoff_id"
     outbox |o..o{ processing : "reply_id"
     outbox ||..o{ rejections : "handoff_id"
@@ -90,7 +90,7 @@ erDiagram
 | Foreign key | Source table and columns | Referenced table and columns | Parents per child | Children per parent | Delete / update | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | `outbox_processing_application_processing_environment_subsc_fkey` | `"cis_messaging"."outbox" ("processing_application", "processing_environment", "subscription", "original_message_id")` | `"cis_messaging"."processing" ("application", "environment", "subscription", "message_id")` | 0–1 | 0–many | set null / no action | [Schema export](../../contracts/postgresql/messaging.schema-export.json) · SQL line 389 |
-| `outbox_rejection_id_fkey` | `"cis_messaging"."outbox" ("rejection_id")` | `"cis_messaging"."rejections" ("record_id")` | 0–1 | 0–many | set null / no action | [Schema export](../../contracts/postgresql/messaging.schema-export.json) · SQL line 397 |
+| `outbox_rejection_id_fkey` | `"cis_messaging"."outbox" ("rejection_id")` | `"cis_messaging"."rejections" ("record_id")` | 0–1 | 0–1 | set null / no action | [Schema export](../../contracts/postgresql/messaging.schema-export.json) · SQL lines 360 and 397 |
 | `processing_handoff_id_fkey` | `"cis_messaging"."processing" ("handoff_id")` | `"cis_messaging"."outbox" ("record_id")` | 0–1 | 0–many | no action / no action | [Schema export](../../contracts/postgresql/messaging.schema-export.json) · SQL line 405 |
 | `processing_reply_id_fkey` | `"cis_messaging"."processing" ("reply_id")` | `"cis_messaging"."outbox" ("record_id")` | 0–1 | 0–many | no action / no action | [Schema export](../../contracts/postgresql/messaging.schema-export.json) · SQL line 413 |
 | `rejections_handoff_id_fkey` | `"cis_messaging"."rejections" ("handoff_id")` | `"cis_messaging"."outbox" ("record_id")` | 1–1 | 0–many | no action / no action | [Schema export](../../contracts/postgresql/messaging.schema-export.json) · SQL line 421 |
