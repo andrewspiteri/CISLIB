@@ -9,6 +9,8 @@ cis:
 
 # Package Catalogue
 
+For centrally managed C# dependencies, including `Azure.Identity`, resolve the version in [Directory.Packages.props](../../implementations/csharp/Directory.Packages.props). The individual project files cited in the table identify which projects use each dependency.
+
 <!-- cis:documentation-maintenance:v1 sha256=c8c83b1b68acd166460d7d67b3d530d287a2a362cb5bd23b43b7e5fd04a7b946 -->
 
 ## Observed implementation

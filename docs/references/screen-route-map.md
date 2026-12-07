@@ -9,6 +9,12 @@ cis:
 
 # Screen Route Map
 
+## Portal URL forms
+
+The generated table uses folder-segment placeholders. To open an application, use `/applications/<slug>?applicationId=<uuid>` or the legacy `/applications/<uuid>` path. The readable form requires the UUID query selector. When the legacy path includes the selector, its value must match the path UUID. [Application selector](../../implementations/typescript/applications/management-portal/src/page-input.ts)
+
+The rule-engine page uses the optional `[[...rulePath]]` catch-all. It covers the base `/applications/<uuid>/rule-engines` path and supported nested paths such as `/applications/<uuid>/rule-engines/<ruleset-id>/versions`. For a readable application path, use `<slug>` in place of the path UUID and retain `?applicationId=<uuid>`.
+
 <!-- cis:documentation-maintenance:v1 sha256=3c6019027f737d894508cace1b6868bbe2d10ef3db71724eb34e5b8482fe2d3d -->
 
 ## Observed implementation

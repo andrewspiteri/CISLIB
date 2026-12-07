@@ -9,6 +9,8 @@ cis:
 
 # Module Ownership Map
 
+The observed table inventories project and package manifests. Entries under `implementations/csharp/tests/fixtures/` are test fixtures. Use [Current implementation component ownership](current-component-ownership.md) to find the accepted mapping of implementation paths to components and module contracts.
+
 <!-- cis:documentation-maintenance:v1 sha256=a0672695357ece8f938eb4c766d422dd060bbda52b5c98580788170a935a34c5 -->
 
 ## Observed implementation

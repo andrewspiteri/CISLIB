@@ -9,6 +9,10 @@ cis:
 
 # Workflow State Dictionary
 
+## Logging diagnostics fixture cases
+
+Rows with `STATE-*` workflow IDs from the [logging diagnostics fixtures](../../conformance/logging/diagnostics-cases.json) identify `sourceCaseId` test cases. Read the fixture's `expected[].state` values for the expected runtime states. For example, `STATE-CANCEL-FILE` expects `Running` in its initial phase. These rows document fixture coverage. Use rows with a declared `State` value for the workflow-state inventory.
+
 <!-- cis:documentation-maintenance:v1 sha256=bd0912cf0321eca78d685be708b366dcb8a76f3f1ab5b910f40b92bcbd92c90e -->
 
 ## Observed implementation
