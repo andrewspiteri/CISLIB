@@ -409,12 +409,10 @@ public sealed partial class ManagementPortalHostTests
             await RunNodeAsync(portal, [Path.Combine(portal, "scripts", "migrate.mts")],
                 new Dictionary<string, string?>
                 {
-                    ["CIS_PORTAL_SESSION_DATABASE"] = ownerUrl,
+                    ["CIS_PORTAL_MIGRATION_DATABASE"] = ownerUrl,
+                    ["CIS_PORTAL_SESSION_DATABASE"] = runtimeUrl,
                     ["CIS_PORTAL_SESSION_SCHEMA"] = schema
                 });
-            await SqlAsync(fixture.Source, $"GRANT USAGE ON SCHEMA \"{schema}\" TO \"{runtimeRole}\"; "
-                + $"GRANT SELECT ON \"{schema}\".portal_schema_version TO \"{runtimeRole}\"; "
-                + $"GRANT SELECT, INSERT, UPDATE, DELETE ON \"{schema}\".users, \"{schema}\".accounts, \"{schema}\".sessions TO \"{runtimeRole}\"");
             await PrivateContainerDirectory.WriteNewAsync(Path.Combine(files.Path, "oidc.key"), Encoding.UTF8.GetBytes(signing.ExportPkcs8PrivateKeyPem()));
             await PrivateContainerDirectory.WriteNewAsync(Path.Combine(files.Path, "management-root.pem"), await File.ReadAllBytesAsync(fixture.ServerAuthorityFile));
             InstanceStatusBoundariesSeed? statusBoundariesSeed = instanceStatusBoundaries

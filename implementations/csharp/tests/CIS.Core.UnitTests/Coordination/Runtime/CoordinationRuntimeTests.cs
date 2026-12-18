@@ -316,6 +316,7 @@ public sealed class CoordinationRuntimeTests
         using var unblock = new CleanupAction(() => release.TrySetResult(new(CoordinationMutationOutcome.Indeterminate)));
         await runtime.StartAsync();
         ICoordinationLease lease = (await runtime.AcquireAuthorizedAsync(Acquisition())).Lease!;
+        await UntilAsync(() => runtime.GetSnapshot().AcquisitionRequests == 0);
         int lost = 0;
         using CancellationTokenRegistration registration = lease.OwnershipLost.Register(() => Interlocked.Increment(ref lost));
         Task<CoordinationMutationResult> releasing = lease.ReleaseAsync();

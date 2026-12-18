@@ -24,16 +24,25 @@ public sealed partial class PostgreSqlOperationJournal
 
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
             if (inspection.Kind == OperationProtectionInspectionKind.Operation && inspection.Operation is { } operation
                 && OwnsBinding(context, operation))
             {
+                if (!await CheckLifecycleScopeAsync(connection, transaction, operation.Reference.Identity.Application,
+                    operation.Reference.Identity.Environment, operation.Reference.Identity.Scope, token).ConfigureAwait(false))
+                {
+                    return new(OperationProtectionInspectionDisposition.Unsupported);
+                }
                 return await InspectOperationAsync(connection, transaction, operation, token).ConfigureAwait(false);
             }
             if (inspection.Protection is not { } reference || inspection.AllowedOperationNames is not { } allowed
                 || inspection.Kind is not (OperationProtectionInspectionKind.Header or OperationProtectionInspectionKind.Members))
             {
                 return new(OperationProtectionInspectionDisposition.Incompatible);
+            }
+            if (!await CheckLifecycleScopeAsync(connection, transaction, reference.Resource.Application,
+                reference.Resource.Environment, reference.Scope, token).ConfigureAwait(false))
+            {
+                return new(OperationProtectionInspectionDisposition.Unsupported);
             }
 
             bool members = inspection.Kind == OperationProtectionInspectionKind.Members;
@@ -70,7 +79,11 @@ public sealed partial class PostgreSqlOperationJournal
 
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
+            if (!await CheckLifecycleScopeAsync(connection, transaction, request.Resource.Application,
+                request.Resource.Environment, request.Scope, token).ConfigureAwait(false))
+            {
+                return new OperationProtectionAnchorBatch(0, 0, null);
+            }
             return await AnchorPageAsync(connection, transaction, request, token).ConfigureAwait(false);
         }, cancellationToken);
     }

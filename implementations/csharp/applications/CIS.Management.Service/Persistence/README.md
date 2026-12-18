@@ -6,15 +6,25 @@ data-source dependency. Production composition lends one host-lived Npgsql sourc
 to the existing RM-02 `management` alias; the store uses only original
 `ReadCommitted` participant callbacks and awaits actual owner completion/cleanup.
 
-`ManagementSchema.InstallAsync` is an explicit deployment operation. Version two
-adds a persisted namespace authority, opaque control revision, recovery epoch and
-hold. The explicit version-one upgrade retains every application, registration,
-metadata revision, operation journal entry and outgoing audit record. Existing
-supported Operations/Messaging schemas are checked rather than reinstalled. The
-owner commits once. Unsupported versions, a missing version-two authority or a
-mismatched expected namespace/epoch are rejected, not silently repaired.
-Ordinary Startup validates schema and the real primary authority without DDL.
-No constructor or passive DI registration accesses the database.
+The release's explicit PostgreSQL migration plan recognizes historical Management
+versions 1 through 11 and records verified adoption separately from physical work
+it applies. The plan retains the existing legacy marker and all native authority
+and catalog identities. The primary namespace and expected recovery epoch must
+match even when an installation is current. The historical transaction-based
+installer remains available for the existing offline fixture path. Product
+`--migrate` uses the common runner. Ordinary Startup checks the named authority
+contract, physical prerequisites, privileges and real primary using read-only
+operations.
+
+Release history uses the same catalog row lock as creation and cleanup. The
+preparation backfill transfers the 64-byte charge in a bounded transaction and
+uses the unique committed history key as its checkpoint. The database handles
+older writers that omit history and preserves the retained charge for an old
+cleanup of a pending release. Preparation verifies all retained links before
+permitting startup. A rule identity insert using the older column list takes
+its next edit revision under the ruleset row lock, so the existing counter reset
+outcome reconstruction cannot include later identities. Counter projection still
+runs asynchronously from retained execution events.
 
 The complete product boundary is `IManagementBackend`; PostgreSQL is its only
 delivered adapter. Standalone and Shared use the same qualified primary and

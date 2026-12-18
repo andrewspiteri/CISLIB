@@ -47,6 +47,10 @@ public static partial class ManagementServiceApplication
                 }
             }
         }
+        if (options.EnforceMessagingExpiry && !policy.Capabilities.Contains(ManagementDeliveryOptions.ExpiryMaintenanceCapability))
+        {
+            policy.Capabilities.Add(ManagementDeliveryOptions.ExpiryMaintenanceCapability);
+        }
         ManagementRuleEngineAuditIngress.ConfigureSecurity(policy, options.Delivery!);
     }
 
@@ -59,6 +63,8 @@ public static partial class ManagementServiceApplication
         builder.Services.AddSingleton<IMessagingStore>(new PostgreSqlMessagingStore(new()
         {
             Schema = options.MessagingSchema,
+            UsePreparedContract = true,
+            EnforceDeliveryExpiry = options.EnforceMessagingExpiry,
             MaximumRetainedEnvelopeBytes = delivery.MaximumRetainedEnvelopeBytes
         }));
         builder.Services.AddCisMessageStore(new("management", "management"));
@@ -68,11 +74,12 @@ public static partial class ManagementServiceApplication
             builder.Services.AddCisMessageSubscription(ManagementRuleEngineAuditIngress.Subscription(delivery));
         }
         builder.UseAudit(delivery.CreateAuditOptions());
-        builder.UseMessaging(delivery.CreateMessagingOptions());
+        builder.UseMessaging(delivery.CreateMessagingOptions(options.EnforceMessagingExpiry));
         builder.Services.AddSingleton<IOperationJournal>(root => new PostgreSqlManagementJournal(
             new PostgreSqlOperationJournal(new()
             {
-                Schema = options.OperationsSchema
+                Schema = options.OperationsSchema,
+                UsePreparedSchema = true
             }),
             root.GetRequiredService<PostgreSqlManagementAuthority>()));
         builder.Services.AddCisOperation(ManagementMetadataDefinition.Create());

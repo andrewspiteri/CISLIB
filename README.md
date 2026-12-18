@@ -143,7 +143,7 @@ The owner-safe Heartbeat implementation is tracked under [CIS-0006](docs/changes
 
 Use a verified CIS build containing [`464dcb8255f9a0c4a01652f290bae680e2e7afc0`](https://github.com/andrewspiteri/CIS/commit/464dcb8255f9a0c4a01652f290bae680e2e7afc0). Here `cis` means that installed command, or `dotnet` followed by its verified `cis.dll`. Preserve the native commands and toolchain above; CIS is not a shipping runtime dependency. Agent skill references are in [AGENTS.md](AGENTS.md#cis-integration). The [incremental test manual](https://github.com/andrewspiteri/CIS/blob/464dcb8255f9a0c4a01652f290bae680e2e7afc0/docs/manual/cis_test_incremental.md) defines current result reuse and verification.
 
-The verified build in this checkout is installed under ignored `.cis/local/tools/cis/`.
+For documentation maintenance, use the verified CIS build [`0.3.0+a1c8a876e30f387a20e6690286e7a18a0abb22b8`](https://github.com/andrewspiteri/CIS/commit/a1c8a876e30f387a20e6690286e7a18a0abb22b8). If installed under ignored `.cis/local/tools/cis/`, invoke it as `dotnet .cis/local/tools/cis/cis.dll`.
 From the repository root, replace `cis` below with `dotnet .cis/local/tools/cis/cis.dll`.
 Fresh checkouts need their own verified installation; generated binaries are not committed.
 
@@ -157,6 +157,8 @@ cis change list --repo . --format json
 cis technical-intent status --workspace . --format json
 cis test inventory --repo . --format agent
 cis graph build --repo . --format agent
+cis docs refresh --repo . --dry-run --format agent
+cis docs validate --repo . --strict --format agent
 cis test incremental plan --repo . --profile .cis/local/testing/profiles/healthcheck-diagnostic-unit.json --layer unit --format agent
 cis test incremental status --repo . --profile .cis/local/testing/profiles/healthcheck-diagnostic-unit.json --layer unit --format agent
 cis test incremental verify --repo . --profile .cis/local/testing/profiles/healthcheck-diagnostic-unit.json --layer unit --format json

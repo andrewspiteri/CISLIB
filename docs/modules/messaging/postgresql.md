@@ -8,32 +8,32 @@ The store performs no broker operation, handler invocation or owner completion.
 
 ## Explicit setup
 
-Install the independent messaging schema deliberately with deployment privileges:
+Register the independent Messaging store with the release's PostgreSQL plan.
+Preparation uses the deployment login and verifies the declared runtime login
+against the same database. A release rolls out only after successful preparation.
 
 ```csharp
-await using ILocalTransaction install = await deploymentFactory.BeginAsync("Messaging");
-await PostgreSqlMessagingSchema.InstallAsync(install.Context, "cis_messaging", cancellationToken);
-TransactionCompletion installed = await install.CommitAsync(cancellationToken);
-// Inspect Committed / NotCommitted / Unknown; never retry an uncertain commit.
+var plan = new PostgreSqlMigrationPlan(targetRelease,
+    [PostgreSqlMessagingSchema.GetMigrationModule("cis_messaging")]);
+PostgreSqlMigrationResult prepared = await plan.PrepareAsync(deploymentSource, runtimeSource, cancellationToken);
 ```
 
-The equivalent complete script is returned by
-`PostgreSqlMessagingSchema.GetInstallationSql("cis_messaging")`. Core embeds
-`CIS.Messaging.PostgreSql.install-v2.sql` and packages the same script at
-`contentFiles/any/any/CIS.Messaging/PostgreSql/install-v2.sql`. It is a one-time
-installer, not an idempotent migration or automatic repair: existing/partial owned
-tables fail. Installation participates in the caller's deployment transaction.
-It contains no SQL transaction control or session-setting mutation.
+The `CIS.Persistence.PostgreSql` plan installs a fresh store or adopts a recognized
+existing one and records the actual result. For diagnosis use
+`InspectAsync(deploymentSource, cancellationToken)`. Before starting workers, check
+that `ValidateAsync(runtimeSource, cancellationToken)` returns `Succeeded`.
 
-The ordinary setup above selects database schema **2**. Opt-in
-[delivery expiry](delivery-expiry.md) selects database schema **3** through
-`PostgreSqlMessagingOptions.SchemaVersion`. The portable envelope version remains
-**1**. Install v3 explicitly through `InstallDeliveryExpiryAsync` or migrate v2
-through `MigrateDeliveryExpiryAsync` in the deployment owner's transaction. The
-matching script APIs are `GetDeliveryExpiryInstallationSql` and
-`GetDeliveryExpiryMigrationSql`. Drain incompatible workers before migrating.
-Runtime checks reject a schema version other than the one selected. Store use
-performs no implicit migration or in-place repair.
+The ordinary Messaging contract accepts recognized v2 and adopted offline v3
+physical layouts. Preparing optional [delivery expiry](delivery-expiry.md) uses
+`GetMigrationModule(schema, requireFeature: true)`. If an adopted offline v3 store
+may contain finite obligations, prepare and validate with that expiry requirement,
+set `EnforceDeliveryExpiry = true`, and arrange independent expiry-aware maintenance
+before starting the workers. This lets maintenance settle pending and released
+deliveries whose deadlines have passed. The older explicit
+`InstallAsync`, `InstallDeliveryExpiryAsync` and `MigrateDeliveryExpiryAsync`
+transaction-participant APIs and their original scripts remain available for the
+historical install and drained upgrade procedures. The portable envelope version
+remains **1**.
 
 Registration remains passive:
 
@@ -50,14 +50,15 @@ services.AddSingleton<IMessagingStore>(new PostgreSqlMessagingStore(
     new PostgreSqlMessagingOptions
     {
         Schema = "cis_messaging",
+        UsePreparedContract = true,
         CommandTimeoutSeconds = 15,
         Retention = history
     }));
 ```
 
-The application installs before starting delivery workers. Store construction,
-definition registration and the first publish/consume never create schema.
-Every store operation checks the installed messaging version before table work.
+The deployment prepares the store before starting delivery workers. Store
+construction, definition registration and the first publish/consume perform no
+schema writes. Native work checks the selected contract against the installed layout.
 Identifiers are quoted after strict ASCII validation, values use parameters,
 and each command has a captured cooperative timeout of 1–300 seconds. Unsupported
 isolation is rejected before native work; it is never downgraded.
@@ -71,7 +72,7 @@ Only the owner commits/disposes. An outgoing receipt is uncommitted staging.
 Store staging failures, including pre-SQL validation and finite capacity failure,
 poison that owner while preserving the original fault.
 
-The five installed tables are schema metadata, owner storage mode, outbox,
+The five base tables are schema metadata, owner storage mode, outbox,
 processing and separate rejections. They are ordinary logged tables. The inbox
 primary key is the exact C-collation application/environment/subscription/UUID.
 Insertion uses a nondeferrable database unique constraint. A conflicting insert

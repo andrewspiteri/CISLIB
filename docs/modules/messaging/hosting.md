@@ -64,7 +64,7 @@ Startup awaits these steps in order:
 1. Validate the complete immutable graph and exact registration ownership.
 2. Perform one bounded store observation through a short original ReadCommitted
    owner and await its actual rollback/disposal. PostgreSQL checks the installed
-   schema version; startup never installs or repairs a schema.
+   schema contract. Startup only validates it.
 3. Await native transport startup, including TLS/trust, configured topology
    compatibility and confirmed consumer registration.
 4. Start one existing bounded outbox pump/poll loop, with its coalesced commit wake

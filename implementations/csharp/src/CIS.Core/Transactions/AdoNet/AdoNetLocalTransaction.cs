@@ -9,6 +9,7 @@ internal sealed class AdoNetLocalTransaction : ILocalTransaction
     private readonly TimeSpan rollbackTimeout;
     private readonly TimeProvider clock;
     private readonly ITransactionObservation observation;
+    private readonly bool ownsConnection;
     private DbConnection? connection;
     private DbTransaction? transaction;
     private LocalTransactionStatus status;
@@ -21,13 +22,15 @@ internal sealed class AdoNetLocalTransaction : ILocalTransaction
     private long? started;
 
     internal AdoNetLocalTransaction(string database, TransactionIsolation isolation, DbConnection connection,
-        DbTransaction transaction, TimeSpan rollbackTimeout, TimeProvider clock, ITransactionObservation observation)
+        DbTransaction transaction, TimeSpan rollbackTimeout, TimeProvider clock, ITransactionObservation observation,
+        bool ownsConnection = true)
     {
         this.connection = connection;
         this.transaction = transaction;
         this.rollbackTimeout = rollbackTimeout;
         this.clock = clock;
         this.observation = observation;
+        this.ownsConnection = ownsConnection;
         Context = new Participant(this, database, isolation);
     }
 
@@ -170,7 +173,7 @@ internal sealed class AdoNetLocalTransaction : ILocalTransaction
                 }
             }
 
-            TransactionCleanupResult cleanup = await TransactionCleanup.RunAsync(transaction, connection,
+            TransactionCleanupResult cleanup = await TransactionCleanup.RunAsync(transaction, ownsConnection ? connection : null,
                 rollback: outcome != TransactionOutcome.Committed, rollbackTimeout, observation).ConfigureAwait(false);
             var result = new TransactionCompletion(outcome, reason, commitAttempted, cleanup.RollbackAttempted,
                 cleanup.RollbackConfirmed, primary, cleanup.Errors, DurationSeconds());

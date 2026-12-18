@@ -20,8 +20,14 @@ public sealed class ConfigurationHostBootstrapTests
     {
         using var directory = new TemporaryDirectory();
         ITypeManager manager = await ConfigurationHostTestSupport.ManagerAsync(directory);
-        CollectionAssert.AreEquivalent(new[] { typeof(ConfigurationHostSettings), typeof(ConfigurationHostDirectSettings) },
+        Type[] expectedTypes = ConfigurationHostTestSupport.ExpectedConfigurationTypes;
+        CollectionAssert.AreEquivalent(expectedTypes,
             manager.GetImplementations<IConfigurationObject>().ToArray());
+        ConfigurationRecordKey[] expectedKeys = expectedTypes.SelectMany(type => new ConfigurationRecordKey[]
+        {
+            new("CommonConfiguration", ConfigurationHostTestSupport.Definition(type)),
+            new(ConfigurationHostTestSupport.HostName, ConfigurationHostTestSupport.Definition(type))
+        }).ToArray();
         var store = new ConfigurationHostStore();
         store.Set<ConfigurationHostSettings>("{\"Count\":40}", "c1");
         store.Set<ConfigurationHostSettings>("{\"Count\":42}", "a1", application: true);
@@ -61,15 +67,12 @@ public sealed class ConfigurationHostBootstrapTests
             runtime = await preparation.WaitAsync(ConfigurationHostTestSupport.Deadline);
             ConfigurationRuntime prepared = runtime;
             store.Read = null;
-            Assert.AreEqual(4, store.Reads, "Initial loading reads both scopes for every actual discovered type.");
+            CollectionAssert.AreEquivalent(expectedKeys, store.Requests.Select(request => request.Key).ToArray(),
+                "Initial loading reads both scopes for every actual discovered type.");
             Assert.AreEqual(0, store.Watches);
             Assert.AreEqual(0, changes);
-            CollectionAssert.AreEquivalent(new[] { typeof(ConfigurationHostSettings), typeof(ConfigurationHostDirectSettings) },
+            CollectionAssert.AreEquivalent(expectedTypes,
                 runtime.CaptureStatus().Entries.Select(entry => entry.ConfigurationType).ToArray());
-            string[] definitions = store.Requests.Select(request => request.Key.Definition).Distinct().ToArray();
-            CollectionAssert.AreEquivalent(new[] { ConfigurationHostTestSupport.Definition<ConfigurationHostSettings>(),
-                ConfigurationHostTestSupport.Definition<ConfigurationHostDirectSettings>() }, definitions);
-            Assert.IsTrue(store.Requests.All(request => request.Key.Scope is "CommonConfiguration" or ConfigurationHostTestSupport.HostName));
             host = Host.CreateDefaultBuilder()
                 .UseDefaultServiceProvider(provider => { provider.ValidateScopes = true; provider.ValidateOnBuild = true; })
                 .ConfigureLogging(logging => logging.ClearProviders())
@@ -101,7 +104,7 @@ public sealed class ConfigurationHostBootstrapTests
             Assert.AreSame(manager, host.Services.GetRequiredService<ITypeManager>());
             Assert.IsTrue(runtime.CaptureStatus().ActivationCompleted);
             Assert.AreEqual(1, store.Watches, "Reliable observation works without optional Heartbeat or Healthcheck.");
-            Assert.AreEqual(4, store.WatchedKeys!.Count);
+            CollectionAssert.AreEquivalent(expectedKeys, store.WatchedKeys!.ToArray());
             Assert.AreEqual(0, changes);
         }
         finally

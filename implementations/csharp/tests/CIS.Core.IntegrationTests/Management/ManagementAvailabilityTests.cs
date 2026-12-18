@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using CIS.CommonTesting;
 using CIS.Management;
 using CIS.Management.Service;
@@ -24,23 +25,27 @@ public sealed class ManagementAvailabilityTests
     {
         await using ManagementHostFixture fixture = await ManagementHostFixture.CreateAsync(replicas: 2, start: false);
         string role = "rm07_availability_" + Guid.NewGuid().ToString("N");
-        string schemas = string.Join(",", new[] { fixture.Options.Persistence.Schema, fixture.Options.OperationsSchema,
-            fixture.Options.MessagingSchema }.Select(value => "\"" + value + "\""));
+        string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        string[] names = [fixture.Options.Persistence.Schema, fixture.Options.OperationsSchema, fixture.Options.MessagingSchema];
+        string schemas = string.Join(",", names.Select(value => "\"" + value + "\""));
+        string histories = string.Join(",", names.Select(value => $"\"{value}\".cis_migration_history"));
         await Sql(fixture, $"""
             BEGIN;
-            CREATE ROLE "{role}" NOLOGIN NOINHERIT;
+            CREATE ROLE "{role}" LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
             GRANT USAGE ON SCHEMA {schemas} TO "{role}";
             GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA {schemas} TO "{role}";
             GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA {schemas} TO "{role}";
+            REVOKE INSERT,UPDATE,DELETE ON TABLE {histories} FROM "{role}";
             COMMIT;
             """);
         try
         {
             // Only this newly owned role is affected. Both real product roots still use
             // the same durable primary, schema, namespace, authority and cursor key.
-            var connection = new NpgsqlConnectionStringBuilder(fixture.Options.ConnectionString)
+            var connection = new NpgsqlConnectionStringBuilder(fixture.SetupConnection)
             {
-                Options = "-c role=" + role
+                Username = role,
+                Password = password
             };
             byte[] cursorKey = fixture.Options.CopyCursorSigningKey();
             ManagementServiceOptions isolated;
@@ -52,7 +57,7 @@ public sealed class ManagementAvailabilityTests
             }
             finally
             {
-                System.Security.Cryptography.CryptographicOperations.ZeroMemory(cursorKey);
+                CryptographicOperations.ZeroMemory(cursorKey);
             }
             await fixture.StartReplicaAsync(serviceOptions: isolated);
             await fixture.StartReplicaAsync();

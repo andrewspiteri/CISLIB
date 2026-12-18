@@ -37,13 +37,21 @@ there is no live trust or grants reload. An optional literal `BasePath`, such as
 `/platform`, prefixes every `/management/v1` route. It contains only safe path
 segments and is not a destination supplied by a request.
 
-Run the explicit `--migrate` mode with deployment credentials to install the
-application and existing Operations/Messaging schemas in one local transaction.
-This is a deployment action, separate from serving traffic. Ordinary startup
-only checks the supported installed versions; missing or unsupported schemas
-prevent readiness. Do not give ordinary service credentials schema-changing
-permissions. Foundation installation scripts are versioned deployment scripts,
-not an automatic startup migration loop.
+Run the release's `--migrate` command before introducing that release. Supply
+`CIS_MANAGEMENT_DEPLOYMENT_POSTGRES` for its schema owner, and supply the runtime
+connection separately so preparation can verify actual access. Set
+`DeploymentConnectionEnvironment` to use another deployment secret name. The
+service registers its own authority contract and the ordinary Operations and
+Messaging requirements with the shared PostgreSQL runner. The app supplies
+schema and role configuration without choosing migration versions or ordering.
+
+Use `--migration-status` to inspect installed/pending work and
+`--validate-schema` to verify the selected runtime credentials. Preparation
+returns exit 0 only after the actual runtime can validate the target. Normal
+startup performs the same read-only compatibility checks and the existing
+authority probe. Configure independent time and batch bounds under `Migrations`
+and follow the [deployment recipe](deployment/README.md) for private files,
+grants, committed progress, and retry.
 
 The application-owned Npgsql data source permits four pooled connections per
 replica. It stays alive through real native transaction and host drain. Existing

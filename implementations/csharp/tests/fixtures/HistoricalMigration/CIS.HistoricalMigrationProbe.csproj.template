@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>CIS.HistoricalMigrationProbe</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="CIS.Core" HintPath="$(LegacyCoreBinary)" />
+    <Reference Include="Npgsql" HintPath="$(LegacyNpgsqlBinary)" />
+  </ItemGroup>
+  <Target Name="RequireHistoricalDependencies" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(LegacyCoreBinary)') or !Exists('$(LegacyNpgsqlBinary)')"
+         Text="Build the unmodified pinned CIS.Core source and supply LegacyCoreBinary and LegacyNpgsqlBinary as explicit paths." />
+  </Target>
+</Project>

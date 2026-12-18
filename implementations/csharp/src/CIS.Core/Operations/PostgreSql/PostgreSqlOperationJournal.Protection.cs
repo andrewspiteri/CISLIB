@@ -31,8 +31,12 @@ public sealed partial class PostgreSqlOperationJournal
 
         OperationProtectionChangeDisposition result = await context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
             OperationReference reference = operation.Reference;
+            if (!await CheckLifecycleScopeAsync(connection, transaction, reference.Identity.Application,
+                reference.Identity.Environment, reference.Identity.Scope, token).ConfigureAwait(false))
+            {
+                return OperationProtectionChangeDisposition.Disabled;
+            }
             Guid? locked = await LockCommittedOperationAsync(connection, transaction, reference.Identity, reference.IncarnationId,
                 exclusive: true, token).ConfigureAwait(false);
             if (locked is null)
@@ -78,7 +82,17 @@ public sealed partial class PostgreSqlOperationJournal
 
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
+            foreach (var owner in changes.Select(change =>
+                (change.Reference.Resource.Application, change.Reference.Resource.Environment, change.Reference.Scope))
+                .Distinct().OrderBy(owner => owner.Application, StringComparer.Ordinal)
+                .ThenBy(owner => owner.Environment, StringComparer.Ordinal).ThenBy(owner => owner.Scope, StringComparer.Ordinal))
+            {
+                if (!await CheckLifecycleScopeAsync(connection, transaction, owner.Application, owner.Environment, owner.Scope, token)
+                    .ConfigureAwait(false))
+                {
+                    return RefuseBatch(changes.Count, OperationProtectionChangeDisposition.Disabled);
+                }
+            }
             return await ApplyChangesAsync(connection, transaction, changes, operation, token).ConfigureAwait(false);
         }, cancellationToken);
     }

@@ -21,7 +21,8 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
     internal PostgreSqlOperationSettings Settings => settings;
 
     /// <inheritdoc />
-    public bool SupportsLifecycleRetention => settings.SchemaVersion == PostgreSqlOperationSchema.LifecycleVersion;
+    public bool SupportsLifecycleRetention => settings.UsePreparedSchema
+        || settings.SchemaVersion == PostgreSqlOperationSchema.LifecycleVersion;
 
     /// <inheritdoc />
     public Task<OperationClaim> TryClaimAsync(ILocalTransactionContext context, OperationIdentity identity,
@@ -54,9 +55,11 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
         {
             return await context.UseAdoNetAsync(async (connection, transaction, token) =>
             {
-                await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
-                string resourceColumns = admittedScope is null ? "" : ", authority_database, resource_type, resource_identifier";
-                string resourceValues = admittedScope is null ? "" : ", @database, @resource_type, @resource_identifier";
+                bool lifecycle = await CheckLifecycleScopeAsync(connection, transaction,
+                    identity.Application, identity.Environment, identity.Scope, token).ConfigureAwait(false);
+                OperationScope? boundScope = lifecycle ? admittedScope : null;
+                string resourceColumns = boundScope is null ? "" : ", authority_database, resource_type, resource_identifier";
+                string resourceValues = boundScope is null ? "" : ", @database, @resource_type, @resource_identifier";
                 bool observingWinner = false;
                 try
                 {
@@ -72,9 +75,9 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
                     {
                         AddIdentity(command, identity);
                         AddFingerprint(command, fingerprint);
-                        if (admittedScope is not null)
+                        if (boundScope is not null)
                         {
-                            AddResource(command, context.DatabaseName, admittedScope.ResourceType, admittedScope.ResourceIdentifier);
+                            AddResource(command, context.DatabaseName, boundScope.ResourceType, boundScope.ResourceIdentifier);
                         }
                         if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is true)
                         {
@@ -86,11 +89,11 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
                     // in the INSERT statement's snapshot under PostgreSQL ReadCommitted.
                     observingWinner = true;
                     OperationJournalRecord? winner = await ReadRowAsync(connection, transaction, identity,
-                        context.DatabaseName, token).ConfigureAwait(false);
+                        context.DatabaseName, lifecycle, token).ConfigureAwait(false);
                     return winner is null ? new(OperationClaimDisposition.MissingAfterConflict)
                         : new(OperationClaimDisposition.Existing, winner);
                 }
-                catch (DbException error) when ((!observingWinner || SupportsLifecycleRetention)
+                catch (DbException error) when ((!observingWinner || lifecycle)
                     && error.SqlState is "55P03" or "40001" or "40P01")
                 {
                     failedClaimStatement = true;
@@ -113,8 +116,9 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
         Validate(context, identity);
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
-            return await ReadRowAsync(connection, transaction, identity, context.DatabaseName, token).ConfigureAwait(false);
+            bool lifecycle = await CheckLifecycleScopeAsync(connection, transaction,
+                identity.Application, identity.Environment, identity.Scope, token).ConfigureAwait(false);
+            return await ReadRowAsync(connection, transaction, identity, context.DatabaseName, lifecycle, token).ConfigureAwait(false);
         }, cancellationToken);
     }
 
@@ -129,8 +133,8 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
         ArgumentNullException.ThrowIfNull(retention);
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
-            if (SupportsLifecycleRetention)
+            if (await CheckLifecycleScopeAsync(connection, transaction, identity.Application, identity.Environment,
+                identity.Scope, token).ConfigureAwait(false))
             {
                 return await WriteProtectedCompletedAsync(connection, transaction, identity, fingerprint,
                     result, retention, token).ConfigureAwait(false);
@@ -172,20 +176,23 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
         }, cancellationToken);
     }
 
-    internal async Task CheckVersionAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
+    private async Task<int> CheckVersionAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
         await using DbCommand command = Command(connection, transaction,
             $"SELECT version FROM {settings.VersionTable} WHERE singleton");
-        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not int version || version != settings.SchemaVersion)
+        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not int version
+            || (settings.UsePreparedSchema ? version is not (PostgreSqlOperationSchema.Version or PostgreSqlOperationSchema.LifecycleVersion)
+                : version != settings.SchemaVersion))
         {
             throw new InvalidOperationException("Install the supported CIS.Operations PostgreSQL schema version before accessing its journal.");
         }
+        return version;
     }
 
     private async Task<OperationJournalRecord?> ReadRowAsync(DbConnection connection, DbTransaction transaction,
-        OperationIdentity identity, string databaseName, CancellationToken token)
+        OperationIdentity identity, string databaseName, bool lifecycle, CancellationToken token)
     {
-        if (SupportsLifecycleRetention)
+        if (lifecycle)
         {
             Guid? incarnation = await LockCommittedOperationAsync(connection, transaction, identity, null,
                 exclusive: false, token).ConfigureAwait(false);

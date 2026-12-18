@@ -21,7 +21,8 @@ public sealed class ManagementContractTests
     private static readonly HashSet<string> SchemaNames = new(StringComparer.Ordinal)
     {
         "RegistrationRequest", "Observation", "InventorySnapshot", "MetadataCommand",
-        "Application", "MetadataResult", "Problem", "ControlConfirmation", "ServiceInfo", "EnvironmentEntry", "EnvironmentPage"
+        "Application", "MetadataResult", "Problem", "ControlConfirmation", "ServiceInfo", "EnvironmentEntry", "EnvironmentPage",
+        "Capabilities", "ServiceFeaturePage", "ApplicationApiCapabilityPage"
     };
 
     public static IEnumerable<object[]> WireCases => Wire.RootElement.GetProperty("cases").EnumerateArray()

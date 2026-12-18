@@ -5,7 +5,7 @@ using CIS.Transactions.AdoNet;
 namespace CIS.Messaging.PostgreSql;
 
 /// <summary>Explicit one-time installation; runtime registration and store methods never create schema.</summary>
-public static class PostgreSqlMessagingSchema
+public static partial class PostgreSqlMessagingSchema
 {
     /// <summary>The ordinary messaging schema version.</summary>
     public const int Version = 2;
@@ -26,10 +26,15 @@ public static class PostgreSqlMessagingSchema
     private static string ReadSql(string script, string schema)
     {
         string selected = PostgreSqlMessagingSettings.SchemaName(schema);
+        return ReadResource(script).Replace("__CIS_MESSAGING_SCHEMA__", $"\"{selected}\"", StringComparison.Ordinal);
+    }
+
+    private static string ReadResource(string script)
+    {
         using Stream resource = typeof(PostgreSqlMessagingSchema).Assembly.GetManifestResourceStream($"CIS.Messaging.PostgreSql.{script}")
             ?? throw new InvalidOperationException("The Core package is missing its messaging installation SQL.");
         using var reader = new StreamReader(resource);
-        return reader.ReadToEnd().Replace("__CIS_MESSAGING_SCHEMA__", $"\"{selected}\"", StringComparison.Ordinal);
+        return reader.ReadToEnd();
     }
 
     /// <summary>Deliberately installs through a deployment-owned participant; the caller still owns commit and cleanup.</summary>

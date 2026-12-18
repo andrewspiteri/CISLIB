@@ -45,6 +45,72 @@ The whole-solution command includes Compatibility, so its ApiCompat tool and
 passive package tests remain available without Docker. An unfiltered run or IDE
 Run All also selects service, native Node, performance and extended stress cases.
 
+## Logging intake benchmarks
+
+From `implementations/csharp`, use the standalone BenchmarkDotNet project with
+the pinned SDK and runtime. It uses the public `CIS.Core` APIs and has its own
+locked dependency set.
+
+```powershell
+dotnet restore tests/CIS.Core.Benchmarks/CIS.Core.Benchmarks.csproj --locked-mode
+dotnet run --project tests/CIS.Core.Benchmarks/CIS.Core.Benchmarks.csproj -c Release --no-restore -- --filter '*Logging*' --job Short --artifacts ../../.artifacts/benchmarks/logging
+```
+
+Use `--job Dry` to verify setup and cleanup. The filtered cases time disabled
+calls individually. Enabled cases time 128 calls from one producer against the
+default 1,024-slot ring. Unsaturated batches start empty and flush after timing.
+Saturated batches hold the incoming worker at a known event and verify one
+eviction per measured call. They cover prebuilt and lazy events, interpolation,
+long Unicode input, critical severity and structured `ILogger` with one scope
+per batch.
+
+Reports include per-call mean time and managed process allocations. Enabled
+samples are batch timings normalized per call. Their distribution describes
+batch averages. The timing ends when the caller returns. Flush and the
+saturation gate run outside that interval. In the unsaturated case, background
+allocations can overlap the benchmark's allocation sample.
+
+## Metrics recording benchmarks
+
+Run the standalone Metrics benchmark executable from `implementations/csharp`.
+It uses the same BenchmarkDotNet runner and its own locked dependency set for
+the optional OpenTelemetry integration.
+
+```powershell
+dotnet restore tests/CIS.Metrics.Benchmarks/CIS.Metrics.Benchmarks.csproj --locked-mode
+dotnet run --project tests/CIS.Metrics.Benchmarks/CIS.Metrics.Benchmarks.csproj -c Release --no-restore -- --filter '*MetricsRecordingBenchmarks*' --job Short --artifacts ../../.artifacts/benchmarks/metrics
+```
+
+The cases measure counter additions, histogram recordings and timer start and
+dispose. They compare zero, one and three reused dimensions with three
+dimensions constructed on each call. Every instrument and series is prepared
+before timing. The numeric histogram uses bounds of 1, 4, 16 and 64. The five
+collection modes use the inert facade, a CIS meter with
+no listener, a no-op `MeterListener`, an active OpenTelemetry collector, or the
+same collector under continuous uncached loopback scrapes. Setup verifies that
+the listener receives the expected values and labels and that the collector
+exports each warmed series. The scrape case checks for HTTP request overlap
+across the benchmark workload and joins the client before stopping the host.
+
+Each sample times a batch of 16,384 calls from one producer. BenchmarkDotNet
+normalizes the batch times per call. Managed allocations cover the benchmark
+process, including the loopback scrape workload when active.
+
+Run the optimization comparisons with the same project.
+
+```powershell
+dotnet run --project tests/CIS.Metrics.Benchmarks/CIS.Metrics.Benchmarks.csproj -c Release --no-restore -- --filter '*Metrics*OptimizationBenchmarks*' --job Short --launchCount 2 --warmupCount 10 --iterationCount 16 --outliers DontRemove --artifacts ../../.artifacts/benchmarks/metrics/optimization
+```
+
+The label comparison reuses zero or three fixed labels. It compares the public
+CIS call with a tag array prepared once for the exact same native instrument.
+Setup verifies that both paths increment the same counter series and update the
+same histogram series and buckets. The timer comparison measures a scope with
+fixed labels, the current timer scope, and manual monotonic timing followed by
+one `Record`. Fixed labels are known at start. The manual path assumes one
+caller owns completion. Both comparisons use an idle collector and continuous
+scrapes, and the timer comparison also covers disabled metrics.
+
 ## Native Management fetch integration
 
 `RequiresNode` includes actual default-fetch HTTPS body disconnect, deadline and
@@ -219,3 +285,20 @@ The Type Manager compatibility fixture tests the executing Core against specific
 Positive frozen consumers receive a separate generated runtime configuration for Core's approved .NET/ASP.NET shared frameworks, alongside the supplemental NuGet dependency manifest. Frozen source, binaries, dependency manifests and runtime configuration remain unchanged. Separate negative cases omit the NuGet deployment and the shared-framework configuration respectively, preserving complete-or-fail discovery checks. Passing these consumers establishes behavior with current approved dependencies, not unchanged historical deployment prerequisites.
 
 [Native quality checks](../verification/mutation/README.md) describe coverage and mutation commands and the accepted release thresholds. Complete current release qualification and actual external integrations remain open in [current decisions](../../../planning/decisions.md). A focused pass establishes only its executed scope; performance/stress and platform claims require their actual selected runs.
+
+### Historical migration consumers
+
+The `HistoricalRuntime` PostgreSQL cases archive the pinned CISLIB commit
+`3bf5973e6f42f1aceed37d063149bdbb8b3874bc` from the local Git checkout. The fixture
+builds its unmodified Core sources in an owned temporary directory with the
+pinned SDK and locked dependencies. It materializes the probe project template
+there and runs each legacy consumer in a separate process with the pinned Core
+assembly and the test suite's Npgsql assembly. Repository setup needs the Git
+object, `tar`, the pinned SDK and the normal NuGet cache before the native test.
+The service lane checks out history for that purpose. A missing prerequisite
+fails the selected historical case with a diagnosis.
+
+The Messaging watch records the held-open legacy worker's completed native
+outbox round trips and the preparation interval. The test owns a single isolated
+PostgreSQL service and uses independent logins in the same schema. The recorded
+timings characterize those fixture operations.

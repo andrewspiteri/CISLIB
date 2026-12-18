@@ -55,13 +55,20 @@ internal sealed partial class PostgreSqlOperationRetentionMaintenance(IServicePr
                 throw new InvalidOperationException("The maintenance owner must use the registered authoritative database and ReadCommitted isolation.");
             }
             BatchResult batch;
-            if (journalAdapter.SupportsLifecycleRetention)
+            bool lifecycle = await owner.Context.UseAdoNetAsync((connection, transaction, token) =>
+                journalAdapter.CheckLifecycleScopeAsync(connection, transaction, target.Application, target.Environment,
+                    scope.Scope, token), cancellationToken).ConfigureAwait(false);
+            if (lifecycle)
             {
                 batch = await LifecycleBatchAsync(owner.Context, target, definition.Name, scope, request, cancellationToken)
                     .ConfigureAwait(false);
             }
             else
             {
+                if (request.Continuation is not null)
+                {
+                    throw new ArgumentException("The resolved operation scope does not support a lifecycle continuation.", nameof(request));
+                }
                 (int cleared, int deleted) = await BatchAsync(owner.Context, definition.Name, scope.Scope,
                     request.MaximumRows, cancellationToken).ConfigureAwait(false);
                 batch = new(cleared, deleted);
@@ -100,7 +107,6 @@ internal sealed partial class PostgreSqlOperationRetentionMaintenance(IServicePr
     private Task<(int Cleared, int Deleted)> BatchAsync(ILocalTransactionContext context, string operation, string scope,
         int maximum, CancellationToken cancellationToken) => context.UseAdoNetAsync(async (connection, transaction, token) =>
     {
-        await journalAdapter.CheckVersionAsync(connection, transaction, token).ConfigureAwait(false);
         await using DbCommand command = journalAdapter.Command(connection, transaction, $"""
             WITH observation AS MATERIALIZED (SELECT clock_timestamp() AS observed_at),
             selected AS MATERIALIZED

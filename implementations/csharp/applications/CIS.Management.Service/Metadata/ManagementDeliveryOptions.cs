@@ -19,6 +19,10 @@ public sealed class ManagementDeliveryOptions
     public const string AuditRoute = "management-audit";
     public const string RuleEngineAuditRoute = "rule-engine-audit";
     public const string BrokerScheme = "management-broker";
+    internal const string StoreAlias = "management";
+    internal const string ExpiryMaintenanceCapability = "management.messaging.maintain";
+    internal static readonly MessageDeliveryExpiryMaintenance ExpiryMaintenance = new(
+        TimeSpan.FromSeconds(5), 64, TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
 
     public ManagementDeliveryOptions(RabbitMqOptions broker, bool requireLiveBrokerForReadiness = false,
         long maximumRetainedEnvelopeBytes = 64L * 1024 * 1024)
@@ -61,14 +65,21 @@ public sealed class ManagementDeliveryOptions
         get;
     }
 
-    public IReadOnlyList<ManagementRuleEngineAuditSource> RuleEngineAuditSources { get; }
+    public IReadOnlyList<ManagementRuleEngineAuditSource> RuleEngineAuditSources
+    {
+        get;
+    }
 
     public AuditOptions CreateAuditOptions() => new(AuditRoute);
 
-    public MessagingOptions CreateMessagingOptions() => new()
+    public MessagingOptions CreateMessagingOptions() => CreateMessagingOptions(enforceExpiry: false);
+
+    internal MessagingOptions CreateMessagingOptions(bool enforceExpiry) => new()
     {
-        StoreAlias = "management",
-        RequireLiveBrokerForReadiness = RequireLiveBrokerForReadiness
+        StoreAlias = StoreAlias,
+        RequireLiveBrokerForReadiness = RequireLiveBrokerForReadiness,
+        DeliveryExpiryMaintenance = enforceExpiry ? ExpiryMaintenance : null,
+        MaintenanceCapabilities = enforceExpiry ? [ExpiryMaintenanceCapability] : []
     };
 
     /// <summary>The same finite delivery graph used by explicit topology provisioning and ordinary runtime validation.</summary>

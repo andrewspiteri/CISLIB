@@ -6,8 +6,20 @@ public sealed class PostgreSqlMessagingOptions
     /// <summary>Gets or sets the separately installed messaging schema.</summary>
     public string Schema { get; set; } = "cis_messaging";
 
-    /// <summary>Gets or sets the explicitly installed messaging schema version. Existing applications select version two.</summary>
+    /// <summary>Gets or sets the version for explicit historical installers.</summary>
     public int SchemaVersion { get; set; } = PostgreSqlMessagingSchema.Version;
+
+    /// <summary>Gets or sets whether to admit the prepared ordinary Messaging contract on supported physical layouts.</summary>
+    public bool UsePreparedContract
+    {
+        get; set;
+    }
+
+    /// <summary>Gets or sets enforcement of persisted finite obligations, including when no production binding is selected.</summary>
+    public bool EnforceDeliveryExpiry
+    {
+        get; set;
+    }
 
     /// <summary>Gets or sets trusted finite delivery policy bindings for this selected store.</summary>
     public IReadOnlyList<MessageDeliveryExpiryBinding> DeliveryExpiryBindings { get; set; } = [];
@@ -36,10 +48,12 @@ internal sealed class PostgreSqlMessagingSettings
             throw new ArgumentOutOfRangeException(nameof(options.SchemaVersion));
         }
 
+        UsePreparedContract = options.UsePreparedContract;
+        EnforceDeliveryExpiry = options.EnforceDeliveryExpiry || SchemaVersion == PostgreSqlMessagingSchema.DeliveryExpiryVersion;
         DeliveryExpiryBindings = MessageDeliveryExpiryBinding.Capture(options.DeliveryExpiryBindings);
-        if (DeliveryExpiryBindings.Count > 0 && SchemaVersion != PostgreSqlMessagingSchema.DeliveryExpiryVersion)
+        if (DeliveryExpiryBindings.Count > 0 && !EnforceDeliveryExpiry)
         {
-            throw new ArgumentException("Finite source expiry requires schema version three.",
+            throw new ArgumentException("Finite source expiry requires expiry enforcement.",
                 nameof(options.DeliveryExpiryBindings));
         }
 
@@ -57,6 +71,14 @@ internal sealed class PostgreSqlMessagingSettings
         get;
     }
     internal int SchemaVersion
+    {
+        get;
+    }
+    internal bool UsePreparedContract
+    {
+        get;
+    }
+    internal bool EnforceDeliveryExpiry
     {
         get;
     }

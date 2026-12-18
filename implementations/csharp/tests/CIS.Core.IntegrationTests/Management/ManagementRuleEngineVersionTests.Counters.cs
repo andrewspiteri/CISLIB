@@ -194,6 +194,11 @@ public sealed partial class ManagementRuleEngineVersionTests
         await ProjectConcurrently();
         await State("2", "1", "2");
 
+        // Start an independently admitted writer before taking the reset's basis.
+        // Its insert below uses the historical column list and the native edit order.
+        await using NpgsqlDataSource legacySource = NpgsqlDataSource.Create(fixture.Options.ConnectionString);
+        await using NpgsqlConnection legacyWriter = await legacySource.OpenConnectionAsync();
+        await using NpgsqlTransaction legacyEdit = await legacyWriter.BeginTransactionAsync();
         const string all = "counter-reset-all";
         JsonElement allResult = await ReadCounterReset(actor, application, all, "all", [], applied: "3", rejected: "0");
         string finalReset = ReadText(allResult, "resetAtUtc");
@@ -201,6 +206,26 @@ public sealed partial class ManagementRuleEngineVersionTests
         foreach (string ruleId in new[] { primary, test, retained })
         {
             Assert.AreEqual(finalReset, ReadText(allCleared[ruleId], "lastResetAtUtc"));
+        }
+        await using (NpgsqlCommand save = legacyWriter.CreateCommand())
+        {
+            save.Transaction = legacyEdit;
+            save.CommandText = $"""
+                SELECT ruleset_key FROM "{tableSchema}".rule_engine_ruleset FOR UPDATE;
+                INSERT INTO "{tableSchema}".rule_engine_identity(ruleset_key,rule_id)
+                    SELECT ruleset_key,'introduced-after-reset' FROM "{tableSchema}".rule_engine_ruleset;
+                UPDATE "{tableSchema}".rule_engine_ruleset SET edit_revision=edit_revision+1;
+                """;
+            await save.ExecuteNonQueryAsync();
+        }
+        await legacyEdit.CommitAsync();
+        await using (NpgsqlCommand verify = fixture.Source.CreateCommand($"""
+            SELECT i.counter_visible_from_revision=r.basis_revision+1
+            FROM "{tableSchema}".rule_engine_identity i JOIN "{tableSchema}".rule_engine_counter_reset r USING(ruleset_key)
+            WHERE i.rule_id='introduced-after-reset' AND r.selection='all'
+            """))
+        {
+            Assert.AreEqual(true, await verify.ExecuteScalarAsync());
         }
         string outcomeRoute = RuleRoute(application, "counter-reset-operations/" + all + "/outcomes") + "&pageSize=1";
         string outcomePage = outcomeRoute;

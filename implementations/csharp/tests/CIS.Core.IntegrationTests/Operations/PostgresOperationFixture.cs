@@ -24,7 +24,7 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
 
     private PostgresOperationFixture(NpgsqlDataSource source, OwnedPostgresService database, IDisposable serviceLease,
         int commandTimeout, OperationRetentionPolicy? retention, bool nativeCommitBoundary, bool maintenanceEnabled,
-        string? existingSchema, OperationLifecycleFixtureOptions? lifecycle)
+        string? existingSchema, OperationLifecycleFixtureOptions? lifecycle, bool prepared = false)
     {
         this.database = database;
         this.serviceLease = serviceLease;
@@ -36,7 +36,8 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
         {
             Schema = Schema,
             CommandTimeoutSeconds = commandTimeout,
-            SchemaVersion = lifecycle is null ? PostgreSqlOperationSchema.Version : PostgreSqlOperationSchema.LifecycleVersion
+            SchemaVersion = prepared || lifecycle is null ? PostgreSqlOperationSchema.Version : PostgreSqlOperationSchema.LifecycleVersion,
+            UsePreparedSchema = prepared
         });
         var services = new ServiceCollection();
         services.AddCisAdoNetDatabase("Ledger", _ => (DbDataSource?)CommitBoundary ?? Source, new()
@@ -125,6 +126,19 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
         replacement.schemaCreated = true;
         previous.schemaCreated = false;
         return replacement;
+    }
+
+    internal PostgresOperationFixture OpenClient(string login, string password, OperationRetentionPolicy? retention = null,
+        OperationLifecycleFixtureOptions? lifecycle = null, bool prepared = false)
+    {
+        var connection = new NpgsqlConnectionStringBuilder(database.CreateConnectionString(1))
+        {
+            Username = login,
+            Password = password,
+            Pooling = false
+        };
+        return new(NpgsqlDataSource.Create(connection.ConnectionString), database, database.AcquireClientLease(),
+            15, retention, false, true, Schema, lifecycle, prepared);
     }
 
     private static async Task<PostgresOperationFixture> CreateOwnedAsync(OwnedPostgresService database, int commandTimeout,
