@@ -83,6 +83,41 @@ deadline. At the deadline the source is expired. A repeated or uncertain
 admission grants no additional send. Publication occurs outside SQL and keeps
 borrowed bytes through actual native completion.
 
+For PostgreSQL, the body reader, admission owner and outcome writer each
+check the installed schema in the same statement that locks the source.
+The installed version gates the lock. A missing or incompatible version
+fails the operation even when no source record exists. On a supported
+schema, the database samples time after acquiring the lock. The body reader
+then checks the reservation and deadline before fetching any envelope bytes.
+
+For example, one ordinary confirmed event uses two store commands per
+owner after reservation. The body reader locks and then fetches the body.
+Admission locks and then records permission to send. Settlement locks and
+then records the confirmation. This count excludes host ordering checks,
+shared batch work and transaction control. An expiry or a stale lease can
+end the sequence earlier.
+
+The PostgreSQL body reader opts into `IsPublicationBodyReadOnly`. Its
+dedicated owner releases the shared row lock with an explicit rollback
+after copying the bytes. This avoids a synchronous commit flush for the
+lock. Acquiring the lock can still generate WAL. The publisher preserves
+the actual `NotCommitted` read completion and requires confirmed rollback,
+no rollback-only mark, no primary or cleanup errors and no cancellation
+before proceeding. The committed reservation stays intact.
+
+Expect a `not_committed` transaction metric for each clean read release.
+For example, a confirmed publication can have a `RollbackRequested` read
+completion and committed admission and outcome transactions. Use the
+publication outcome to count confirmations. Investigate rollback errors,
+unconfirmed releases and ageing reservations separately. A failed release
+blocks the send and leaves the reservation for lease recovery.
+
+Stores and decorators that stage any change while reading must keep the
+default value of false. For example, a store that records a read receipt
+must commit the read before using the bytes. Both paths require fresh
+admission in a separate transaction. The read never authorizes sending.
+Admission and recording the broker outcome still require their own commits.
+
 A deadline does not recall bytes already sent or guarantee that previously
 admitted work cannot transmit late. Confirmation, rejection and uncertainty
 describe actual attempts. Fresh settlement changes scheduling only through

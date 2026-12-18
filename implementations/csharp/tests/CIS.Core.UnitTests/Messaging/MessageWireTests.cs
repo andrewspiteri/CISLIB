@@ -120,6 +120,41 @@ public sealed class MessageWireTests
     }
 
     [TestMethod]
+    public void LargeUnescapedBase64ValidationAvoidsASecondPayloadSizedAllocation()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("\"" + Convert.ToBase64String(new byte[48 * 1024]) + "\"");
+        Assert.IsTrue(MessageWire.ValidateJson(payload, 2));
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        bool valid = MessageWire.ValidateJson(payload, 2);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.IsTrue(valid);
+        // A decoded UTF-16 copy of this ASCII token alone would take twice its encoded size.
+        Assert.IsLessThan((long)payload.Length, allocated);
+    }
+
+    [TestMethod]
+    public void RawUnicodeAndEscapedSurrogatePairsRoundTripWithoutChangingTheWireOrDigest()
+    {
+        byte[] payload = """["€","𐐷","\uD801\uDC37","\\","\""]"""u8.ToArray();
+        EncodedMessage encoded = MessageWire.Encode(Event(payload));
+        Assert.IsTrue(MessageWire.TryDecode(encoded.CopyBytes(), out EncodedMessage? decoded, out MessageWireFailure failure));
+        Assert.IsNotNull(decoded);
+        Assert.AreEqual(MessageWireFailure.None, failure);
+        CollectionAssert.AreEqual(payload, decoded.Envelope.CopyPayload());
+        CollectionAssert.AreEqual(encoded.CopyBytes(), decoded.CopyBytes());
+        Assert.AreEqual(encoded.Digest, decoded.Digest);
+    }
+
+    [TestMethod]
+    public void RawValuesDoNotBypassStrictUtf8EscapesOrDuplicatePropertyValidation()
+    {
+        Assert.IsFalse(MessageWire.ValidateJson("""["raw","\uD800"]"""u8, 2));
+        Assert.IsFalse(MessageWire.ValidateJson("""{"id":"raw","\u0069d":"other"}"""u8, 2));
+        byte[] malformed = [.. "[\"raw\",\""u8, 0xC0, 0xAF, .. "\"]"u8];
+        Assert.IsFalse(MessageWire.ValidateJson(malformed, 2));
+    }
+
+    [TestMethod]
     public void WhitespaceWithoutAJsonValueIsRejectedAtConstructionAndDecoding()
     {
         Assert.ThrowsExactly<ArgumentException>(() => Event(" \t\r\n"u8.ToArray()));

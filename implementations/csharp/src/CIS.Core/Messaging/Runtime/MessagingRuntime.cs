@@ -181,6 +181,16 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
                 {
                     await ObserveStoreAsync(token).ConfigureAwait(false);
                     UpdateReadiness();
+                    // A full, durably confirmed grant justifies checking for more work. The next
+                    // pump must sample fresh credit before reserving any further finite records.
+                    // Yield even for synchronous adapters so startup and shutdown can make progress.
+                    if (pumped.FilledBatch && pumped.Confirmed == pumped.Reserved
+                        && pumped.Attempts.All(attempt => attempt.UpdatePrepared
+                            && attempt.SettlementCompletion?.Outcome == TransactionOutcome.Committed))
+                    {
+                        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+                        continue;
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

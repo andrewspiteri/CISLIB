@@ -115,8 +115,9 @@ or Processed.
 
 Core retains encoded-body admission through actual native settlement. This
 adapter borrows immutable encoded bytes without a second module working copy.
-Consumer buffers remain native-borrowed until the awaited callback returns;
-Core admits owned bytes before copying/decoding. The native body maximum is
+Consumer buffers remain native-borrowed until the awaited callback returns
+or the ordered handoff described below. Core admits owned bytes before copying
+or decoding. The native body maximum is
 one MiB plus 16 KiB metadata, matching broker acceptance. Thus bodies larger
 than a smaller selected Core limit can reach bounded quarantine. The broker
 rejects bodies above that maximum before accepting them.
@@ -126,6 +127,63 @@ Prefetch sixteen at sixteen subscriptions can retain 256 supported-size native
 bodies, plus bounded frames/confirmation metadata. Validate deployment memory
 accordingly. The adapter requests at most 64 channels and has no unbounded
 publisher waiting queue. Consumer concurrency/prefetch use the validated snapshot.
+
+### Pressure on a single local event queue
+
+When a snapshot has one route, one finite delivery binding and one local
+subscription, the publisher reads that queue's ready count before opening
+the reservation transaction. A dedicated passive channel keeps this read
+separate from delivery acknowledgements and publisher confirms. The publisher
+leaves a margin equal to the smaller of prefetch and one quarter of the queue
+limit, rounded down. It caps the next claim at the remaining room and the
+configured batch size. For example, with a 64-message limit, prefetch eight
+and 48 ready messages, at most eight more rows are claimed.
+
+At 56 ready in that example, the ordinary reservation path can still service
+non-finite work. Finite rows wait in PostgreSQL for the next poll or wake.
+They acquire no new lease or attempt, and their original deadlines keep running.
+The host must continue expiry maintenance even when the receiver stops.
+
+Ready depth excludes unacknowledged messages. It cannot predict external
+publishers, remote fan-out queues or the broker's byte limit. A failed
+observation or a one-second observation timeout falls back to the configured
+batch bound. Caller cancellation still propagates. Multiple routes or
+subscriptions retain ordinary scheduling. In all cases the original broker
+limits, confirmations, retry policy and inbox idempotency remain necessary.
+See the [capacity boundary tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/RabbitMqOrderingBoundaryTests.Capacity.cs).
+
+### Ordered event subscriptions
+
+For events that require local ordering within a group, supply an ordering key
+selector on the passive RabbitMQ options before registration. For example,
+`options.OrderedSubscriptions.Add("balances", envelope => ReadValidatedGroup(envelope))`
+enables ordering for the registered `balances` event subscription. Its
+`MessageSubscriptionOptions` could set `Concurrency = 2` and `Prefetch = 8`.
+Unlisted subscriptions retain their existing behavior. A selector must be pure,
+bounded and deterministic. Derive a stable group key from the supported payload
+and check the intended store. Do not route a malformed record to a default
+group. The key must be nonblank text of at most 256 UTF-8 bytes with no controls.
+An invalid selector result or exception stops the consumer without an ACK.
+
+Native ingress runs serially. After acquiring process-wide work and byte leases,
+Core validates the wire and owns its immutable copy. The adapter assigns a turn,
+clears the borrowed body and allows the broker callback to return. No selector
+grants authority. Native evidence, authentication and transactional disposition
+still run on the original delivery. A waiting turn retains both leases until
+dispatch returns. Size prefetch against the process limits across all consumers.
+A long run of one key can fill the lookahead window. Among admitted messages the
+oldest eligible key runs next. Equal keys are compared ordinally and cannot
+overlap through native settlement.
+
+Shutdown joins entered turns and leaves skipped work unacknowledged. A native
+requeue stops this ordered consumer to prevent prefetched successors overtaking
+the returned delivery. Investigate the failure before restarting it. A native
+connection loss invalidates old delivery tags. These guarantees cover one
+transport instance and a single ordered ingress, not competing consumer replicas
+or broker redelivery order. Retain durable idempotency and reconcile missing
+revisions before applying successors. A custom dispatch callback outside Core
+must honor the admission and lifetime requirements of `IOrderedMessageDelivery`.
+The standard Core dispatcher already performs this handoff.
 
 Native automatic recovery alone owns reconnect/topology recovery. Initial
 connection failure fails startup; permanent channel/configuration faults remain

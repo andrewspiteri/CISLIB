@@ -15,7 +15,7 @@ namespace CIS.Tests.IntegrationTests.Messaging;
 [TestCategory("RequiresDocker")]
 [TestCategory("PostgreSql")]
 [DoNotParallelize]
-public sealed class PostgresMessageDeliveryExpiryTests
+public sealed partial class PostgresMessageDeliveryExpiryTests
 {
     private const string Application = PostgresMessageFixture.Application;
     private const string Environment = PostgresMessageFixture.EnvironmentName;
@@ -159,6 +159,24 @@ public sealed class PostgresMessageDeliveryExpiryTests
         Assert.AreEqual(0L, await fixture.CountAsync("outbox"));
     }
 
+    /// <summary>A body read which waited beyond its deadline must never expose the retained envelope.</summary>
+    [TestMethod]
+    public async Task BodyReadWaitsForShareLockAndRefusesTheEnvelopeAtExpiry()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromSeconds(3))]);
+        MessageStageReceipt receipt = await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessageReservation reservation = await ReserveCommittedAsync(fixture);
+
+        await using ILocalTransaction reader = await fixture.Factory.BeginAsync("Messaging");
+        MessagePublicationBodyRead body = await CrossDeadlineUnderLockAsync(fixture, receipt, reader.Context,
+            () => fixture.Store.ReadReservedPublicationAsync(reader.Context, reservation));
+        Assert.AreEqual(MessagePublicationBodyDisposition.Expired, body.Disposition);
+        Assert.IsNull(body.Body);
+        Assert.AreEqual(TransactionOutcome.Committed, (await reader.CommitAsync()).Outcome);
+        Assert.IsTrue((await ReadAsync(fixture, fixture.Store, receipt)).DeliveryExpiry!.HasPayload);
+    }
+
     [TestMethod]
     public async Task AdmissionWaitsOnNativeRowLockAndSamplesTimeOnlyAfterThatWait()
     {
@@ -167,6 +185,110 @@ public sealed class PostgresMessageDeliveryExpiryTests
         MessageStageReceipt receipt = await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
         MessageReservation reservation = await ReserveCommittedAsync(fixture);
 
+        await using ILocalTransaction contender = await fixture.Factory.BeginAsync("Messaging");
+        MessagePublicationAdmissionResult refused = await CrossDeadlineUnderLockAsync(fixture, receipt, contender.Context,
+            () => fixture.Store.TryAdmitPublicationAsync(contender.Context, reservation));
+        Assert.AreEqual(MessagePublicationAdmissionDisposition.Expired, refused.Disposition);
+        Assert.IsNull(refused.Admission);
+        Assert.AreEqual(TransactionOutcome.Committed, (await contender.CommitAsync()).Outcome);
+        MessageDeliveryExpiryInspection retained = (await ReadAsync(fixture, fixture.Store, receipt)).DeliveryExpiry!;
+        Assert.AreEqual(0L, retained.AdmissionSequence);
+        Assert.IsTrue(retained.ExpiryRecordedAtUtc >= receipt.DeliveryExpiry!.DeadlineUtc);
+    }
+
+    /// <summary>Neither waiting for the locked row nor recording an expired attempt may require the caller's context to resume.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AdmissionWaitsForNativeExpiryWorkWithoutPostingBackToTheCaller(bool delayExpiryWrite)
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromSeconds(3))]);
+        MessageStageReceipt receipt = await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessageReservation reservation = await ReserveCommittedAsync(fixture);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging", limit.Token);
+        var caller = new ExpiryCallerContext();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        SynchronizationContext? suspendedOn = null;
+
+        // Only the chosen provider operation suspends. The guarded lock and expiry write use the real owner.
+        fixture.Boundary.ExecuteScalarOverride = (command, token) =>
+            delayExpiryWrite && command.CommandText.StartsWith("UPDATE ", StringComparison.Ordinal)
+                ? DelayAsync(() => command.ExecuteScalarAsync(token), token)
+                : Task.FromResult(command.ExecuteScalar());
+        fixture.Boundary.ExecuteReaderOverride = (command, behavior, token) =>
+            delayExpiryWrite
+                ? Task.FromResult(command.ExecuteReader(behavior))
+                : DelayAsync(() => command.ExecuteReaderAsync(behavior, token), token);
+
+        await fixture.WaitForDatabaseTimeAsync(receipt.DeliveryExpiry!.DeadlineUtc);
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        Task<MessagePublicationAdmissionResult> pending;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(caller);
+            pending = fixture.Store.TryAdmitPublicationAsync(owner.Context, reservation, limit.Token);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+            release.TrySetResult();
+        }
+
+        Assert.AreEqual(MessagePublicationAdmissionDisposition.Expired, (await pending).Disposition);
+        Assert.AreEqual(TransactionOutcome.Committed, (await owner.CommitAsync()).Outcome);
+        Assert.AreSame(caller, suspendedOn);
+        Assert.AreEqual(0, caller.Posts);
+
+        async Task<T> DelayAsync<T>(Func<Task<T>> execute, CancellationToken token)
+        {
+            suspendedOn = SynchronizationContext.Current;
+            await release.Task.WaitAsync(token).ConfigureAwait(false);
+            return await execute().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Records callbacks without blocking them, so an accidental capture fails deterministically instead of deadlocking.</summary>
+    private sealed class ExpiryCallerContext : SynchronizationContext
+    {
+        private int posts;
+
+        internal int Posts => Volatile.Read(ref posts);
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            Interlocked.Increment(ref posts);
+            base.Post(callback, state);
+        }
+    }
+
+    /// <summary>A broker result which waits beyond the cutoff is retained as evidence without reopening publication.</summary>
+    [TestMethod]
+    public async Task SettlementWaitingPastExpiryRetainsTheConfirmationWithoutUpdatingScheduling()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromSeconds(3))]);
+        MessageStageReceipt receipt = await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessagePublicationAdmission admission = await AdmitCommittedAsync(fixture, await ReserveCommittedAsync(fixture));
+        var update = new MessagePublicationOutcomeUpdate(admission, new(MessagePublicationDisposition.Confirmed));
+
+        await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging");
+        MessagePublicationOutcomeResult settlement = await CrossDeadlineUnderLockAsync(fixture, receipt, owner.Context,
+            () => fixture.Store.RecordPublicationOutcomeAsync(owner.Context, update));
+        Assert.AreEqual(MessagePublicationSchedulingDisposition.Expired, settlement.Scheduling);
+        Assert.AreEqual(MessagePublicationEvidenceDisposition.Recorded, settlement.Evidence);
+        Assert.AreEqual(TransactionOutcome.Committed, (await owner.CommitAsync()).Outcome);
+        MessageDeliveryExpiryInspection retained = (await ReadAsync(fixture, fixture.Store, receipt)).DeliveryExpiry!;
+        Assert.IsTrue(retained.ConfirmationObserved);
+        Assert.IsTrue(retained.ExpiryRecordedAtUtc >= receipt.DeliveryExpiry!.DeadlineUtc);
+        Assert.AreEqual(receipt.DeliveryExpiry.DeadlineUtc, retained.DeadlineUtc);
+    }
+
+    /// <summary>Proves the decision actually waited in PostgreSQL before releasing the row at its database deadline.</summary>
+    private static async Task<T> CrossDeadlineUnderLockAsync<T>(PostgresMessageFixture fixture, MessageStageReceipt receipt,
+        ILocalTransactionContext contender, Func<Task<T>> decide)
+    {
         await using ILocalTransaction blocker = await fixture.Factory.BeginAsync("Messaging");
         await blocker.Context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
@@ -180,9 +302,8 @@ public sealed class PostgresMessageDeliveryExpiryTests
             Assert.AreEqual(receipt.RecordId, (Guid)(await command.ExecuteScalarAsync(token))!);
         });
 
-        await using ILocalTransaction contender = await fixture.Factory.BeginAsync("Messaging");
-        int backend = await fixture.BackendAsync(contender.Context);
-        Task<MessagePublicationAdmissionResult> pending = fixture.Store.TryAdmitPublicationAsync(contender.Context, reservation);
+        int backend = await fixture.BackendAsync(contender);
+        Task<T> pending = decide();
         try
         {
             await fixture.WaitForLockAsync(backend);
@@ -194,11 +315,130 @@ public sealed class PostgresMessageDeliveryExpiryTests
             await blocker.RollbackAsync();
         }
 
-        MessagePublicationAdmissionResult refused = await pending.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.AreEqual(MessagePublicationAdmissionDisposition.Expired, refused.Disposition);
-        Assert.IsNull(refused.Admission);
-        Assert.AreEqual(TransactionOutcome.Committed, (await contender.CommitAsync()).Outcome);
+        return await pending.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>Missing rows, mismatched identities and a displaced lease cannot expose a body or authorize publication.</summary>
+    [TestMethod]
+    public async Task APostLockObservationMustStillMatchTheRetainedIdentityAndReservationOwner()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromMinutes(1))]);
+        MessageStageReceipt receipt = await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessageReservation reservation = await ReserveCommittedAsync(fixture);
+        var cases = new[]
+        {
+            (reservation with { RecordId = Guid.NewGuid() }, MessagePublicationBodyDisposition.ContentUnavailable,
+                MessagePublicationAdmissionDisposition.ContentUnavailable),
+            (reservation with { MessageId = Guid.NewGuid() }, MessagePublicationBodyDisposition.StaleFence,
+                MessagePublicationAdmissionDisposition.Conflict),
+            (reservation with { Owner = Guid.NewGuid() }, MessagePublicationBodyDisposition.StaleFence,
+                MessagePublicationAdmissionDisposition.StaleFence)
+        };
+        foreach (var (claim, expectedBody, expectedAdmission) in cases)
+        {
+            await using (ILocalTransaction read = await fixture.Factory.BeginAsync("Messaging"))
+            {
+                MessagePublicationBodyRead body = await fixture.Store.ReadReservedPublicationAsync(read.Context, claim);
+                Assert.AreEqual(expectedBody, body.Disposition);
+                Assert.IsNull(body.Body);
+                Assert.AreEqual(TransactionOutcome.Committed, (await read.CommitAsync()).Outcome);
+            }
+
+            await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging");
+            MessagePublicationAdmissionResult result = await fixture.Store.TryAdmitPublicationAsync(owner.Context, claim);
+            Assert.AreEqual(expectedAdmission, result.Disposition);
+            Assert.IsNull(result.Admission);
+            Assert.AreEqual(TransactionOutcome.Committed, (await owner.CommitAsync()).Outcome);
+        }
+
         Assert.AreEqual(0L, (await ReadAsync(fixture, fixture.Store, receipt)).DeliveryExpiry!.AdmissionSequence);
+        Assert.AreEqual(1L, (await AdmitCommittedAsync(fixture, reservation)).Sequence);
+    }
+
+    /// <summary>Only the genuine admission can settle its reservation. Later evidence cannot reverse a confirmed publication.</summary>
+    [TestMethod]
+    public async Task SettlementChecksTheAdmissionTimestampAndPreservesConfirmationAcrossDuplicateAndConflictingResults()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromMinutes(1))]);
+        MessageStageReceipt receipt = await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessageReservation reservation = await ReserveCommittedAsync(fixture);
+        MessagePublicationAdmission admission = await AdmitCommittedAsync(fixture, reservation);
+        var confirmation = new MessagePublicationResult(MessagePublicationDisposition.Confirmed);
+        MessagePublicationOutcomeResult forged = await RecordCommittedAsync(fixture,
+            admission with
+            {
+                AdmittedAtUtc = admission.AdmittedAtUtc.AddMicroseconds(-1)
+            }, confirmation);
+        Assert.AreEqual(MessagePublicationSchedulingDisposition.StaleFence, forged.Scheduling);
+        Assert.AreEqual(MessagePublicationEvidenceDisposition.Conflict, forged.Evidence);
+        Assert.IsFalse((await ReadAsync(fixture, fixture.Store, receipt)).DeliveryExpiry!.ConfirmationObserved);
+
+        MessagePublicationOutcomeResult accepted = await RecordCommittedAsync(fixture, admission, confirmation);
+        Assert.AreEqual(MessagePublicationSchedulingDisposition.Updated, accepted.Scheduling);
+        Assert.AreEqual(MessagePublicationEvidenceDisposition.Recorded, accepted.Evidence);
+        var repeats = new[]
+        {
+            (confirmation, MessagePublicationEvidenceDisposition.AlreadyRecorded),
+            (new MessagePublicationResult(MessagePublicationDisposition.Unknown, MessagePublicationFailure.Transient),
+                MessagePublicationEvidenceDisposition.SummaryOnly),
+            (new MessagePublicationResult(MessagePublicationDisposition.Rejected, MessagePublicationFailure.Transient),
+                MessagePublicationEvidenceDisposition.Conflict)
+        };
+        foreach (var (evidence, expected) in repeats)
+        {
+            MessagePublicationOutcomeResult repeat = await RecordCommittedAsync(fixture, admission, evidence);
+            Assert.AreEqual(MessagePublicationSchedulingDisposition.Closed, repeat.Scheduling);
+            Assert.AreEqual(expected, repeat.Evidence);
+        }
+
+        await using ILocalTransaction next = await fixture.Factory.BeginAsync("Messaging");
+        MessagePublicationAdmissionResult closed = await fixture.Store.TryAdmitPublicationAsync(next.Context,
+            reservation with
+            {
+                Owner = Guid.NewGuid()
+            });
+        Assert.AreEqual(MessagePublicationAdmissionDisposition.AlreadyConfirmed, closed.Disposition);
+        Assert.IsNull(closed.Admission);
+        Assert.AreEqual(TransactionOutcome.Committed, (await next.CommitAsync()).Outcome);
+        MessageDeliveryExpiryInspection retained = (await ReadAsync(fixture, fixture.Store, receipt)).DeliveryExpiry!;
+        Assert.AreEqual(MessagePublicationDisposition.Confirmed, retained.LastPublication);
+        Assert.IsTrue(retained.ConfirmationObserved);
+        Assert.AreEqual(admission.Sequence, retained.AdmissionSequence);
+    }
+
+    /// <summary>A cancelled publication releases its lease once. Repeating the reason cannot reschedule it or replace that evidence.</summary>
+    [TestMethod]
+    public async Task SettlementChecksTheRetainedReasonWhenThePublisherWasNeverInvoked()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromMinutes(1))]);
+        MessageStageReceipt receipt = await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessagePublicationAdmission admission = await AdmitCommittedAsync(fixture, await ReserveCommittedAsync(fixture));
+        var cases = new[]
+        {
+            (MessagePublicationNotInvokedReason.Cancelled, MessagePublicationSchedulingDisposition.Updated,
+                MessagePublicationEvidenceDisposition.Recorded),
+            (MessagePublicationNotInvokedReason.Cancelled, MessagePublicationSchedulingDisposition.StaleFence,
+                MessagePublicationEvidenceDisposition.AlreadyRecorded),
+            (MessagePublicationNotInvokedReason.StaleFence, MessagePublicationSchedulingDisposition.StaleFence,
+                MessagePublicationEvidenceDisposition.Conflict)
+        };
+        foreach (var (reason, scheduling, evidence) in cases)
+        {
+            await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging");
+            MessagePublicationOutcomeResult result = await fixture.Store.RecordPublicationOutcomeAsync(owner.Context,
+                new(admission, null, NotInvoked: reason));
+            Assert.AreEqual(scheduling, result.Scheduling);
+            Assert.AreEqual(evidence, result.Evidence);
+            Assert.AreEqual(TransactionOutcome.Committed, (await owner.CommitAsync()).Outcome);
+        }
+
+        MessageDeliveryExpiryInspection retained = (await ReadAsync(fixture, fixture.Store, receipt)).DeliveryExpiry!;
+        Assert.IsFalse(retained.ConfirmationObserved);
+        Assert.AreEqual(admission.Sequence, retained.AdmissionSequence);
+        Assert.AreEqual(receipt.DeliveryExpiry!.DeadlineUtc, retained.DeadlineUtc);
     }
 
     [TestMethod]

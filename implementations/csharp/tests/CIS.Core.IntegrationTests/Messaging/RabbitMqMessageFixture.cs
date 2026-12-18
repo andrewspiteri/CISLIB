@@ -29,7 +29,7 @@ internal sealed class RabbitMqMessageFixture : IAsyncDisposable
         bool safeQuarantine, bool withRequests, bool wrongHost, string? topologyNamespace = null, bool allowNoSubscribers = false,
         SharedTopology? ownership = null, Func<MessagingSnapshot, MessagingSnapshot>? transformSnapshot = null,
         Action<IServiceCollection>? configureServices = null, Action<SecurityOptions>? configureSecurity = null,
-        bool ownsService = false)
+        bool ownsService = false, Func<MessageEnvelope, string>? orderBy = null)
     {
         information = service.CaptureInformation();
         rootPem = service.RootPem;
@@ -41,6 +41,10 @@ internal sealed class RabbitMqMessageFixture : IAsyncDisposable
         Options.Namespace = topologyNamespace ?? information.Namespace + "." + Guid.NewGuid().ToString("N")[..8];
         Options.MaximumQueueMessages = maximumQueueMessages;
         Options.SafeDeadLetteringVerified = safeQuarantine;
+        if (orderBy is not null)
+        {
+            Options.OrderedSubscriptions.Add("A", orderBy);
+        }
         if (wrongHost)
         {
             Options.ServerName = "untrusted.invalid";
@@ -53,7 +57,8 @@ internal sealed class RabbitMqMessageFixture : IAsyncDisposable
         ];
         MessageSubscriptionDefinition[] subscriptions = withSubscription
             ? [new MessageSubscriptionDefinition<int>("A", "Ledger", "events", codec, _ => new IgnoreHandler(),
-                (_, _, _, _) => ValueTask.FromResult(new CapabilityTarget(Local.Application, Local.Environment)), ["fixture.handle"])]
+                (_, _, _, _) => ValueTask.FromResult(new CapabilityTarget(Local.Application, Local.Environment)), ["fixture.handle"],
+                orderBy is null ? null : new() { Concurrency = 2, Prefetch = 8 })]
             : [];
         MessageRequestDefinition[] requests = withRequests
             ? [new MessageRequestDefinition<int, int>("Query", "commands", codec, codec,
@@ -159,7 +164,7 @@ internal sealed class RabbitMqMessageFixture : IAsyncDisposable
         bool safeQuarantine = true, bool withRequests = false, bool wrongHost = false, bool installTopology = true,
         bool allowNoSubscribers = false, Func<MessagingSnapshot, MessagingSnapshot>? transformSnapshot = null,
         Action<IServiceCollection>? configureServices = null, Action<SecurityOptions>? configureSecurity = null,
-        bool dedicatedBroker = false)
+        bool dedicatedBroker = false, Func<MessageEnvelope, string>? orderBy = null)
     {
         OwnedRabbitService service = dedicatedBroker ? await OwnedRabbitService.CreateDedicatedAsync()
             : await IntegrationServices.GetRabbitAsync();
@@ -168,7 +173,7 @@ internal sealed class RabbitMqMessageFixture : IAsyncDisposable
         {
             fixture = new RabbitMqMessageFixture(service, withSubscription, maximumQueueMessages, safeQuarantine,
                 withRequests, wrongHost, allowNoSubscribers: allowNoSubscribers, transformSnapshot: transformSnapshot,
-                configureServices: configureServices, configureSecurity: configureSecurity, ownsService: dedicatedBroker);
+                configureServices: configureServices, configureSecurity: configureSecurity, ownsService: dedicatedBroker, orderBy: orderBy);
             if (installTopology)
             {
                 await RabbitMqTopology.InstallAsync(fixture.SetupOptions, fixture.Snapshot);

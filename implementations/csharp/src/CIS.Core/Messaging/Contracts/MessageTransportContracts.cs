@@ -186,7 +186,7 @@ public sealed class MessageNativeEvidence
     }
 }
 
-/// <summary>One native delivery whose buffer remains borrowed until the awaited dispatch callback returns.</summary>
+/// <summary>One native delivery whose buffer remains borrowed until ordered handoff or the awaited dispatch callback returns.</summary>
 public interface IMessageDelivery : IAsyncDisposable
 {
     /// <summary>Gets borrowed bounded native bytes. Core reserves owned byte capacity before copying or decoding.</summary>
@@ -217,6 +217,17 @@ public interface IMessageDelivery : IAsyncDisposable
     void RequestConsumerStop(string safeCode);
 }
 
+/// <summary>An optional native ingress that orders events before processing, while preserving the original delivery.</summary>
+/// <remarks>Core admits both work and encoded bytes and owns the decoded envelope before calling this hook.
+/// From this point the transport may release the borrowed body. Keep evidence and settlement live until the
+/// entire dispatch returns. Envelope contents have not yet been authenticated and convey no authority.</remarks>
+/// <example>A serial broker callback queues by group and permits another group to run during the first commit.</example>
+public interface IOrderedMessageDelivery : IMessageDelivery
+{
+    /// <summary>Waits for the assigned turn. Return false only when stopping without starting this delivery.</summary>
+    ValueTask<bool> EnterTurnAsync(MessageEnvelope envelope);
+}
+
 /// <summary>One selected adapter lifetime with bounded native channels and one recovery owner.</summary>
 public interface IMessageTransport : IMessagePublisher, IAsyncDisposable
 {
@@ -236,4 +247,14 @@ public interface IMessageTransport : IMessagePublisher, IAsyncDisposable
     Task StopConsumersAsync();
     /// <summary>Joins native publication and connection cleanup after consumers settle.</summary>
     Task StopAsync();
+}
+
+/// <summary>Supplies an advisory bound before a finite outbox can claim its next batch.</summary>
+/// <remarks>Only a transport that can identify the sole finite route may restrict it. This is
+/// neither a reservation nor evidence that a broker accepted or delivered an event.</remarks>
+internal interface IMessagePublicationCapacity
+{
+    /// <summary>Returns the current nonnegative allowance for a single pump, without a store transaction.</summary>
+    /// <example>Zero leaves finite messages unclaimed while ordinary control work can still run.</example>
+    ValueTask<int> GetFiniteCapacityAsync(CancellationToken cancellationToken);
 }

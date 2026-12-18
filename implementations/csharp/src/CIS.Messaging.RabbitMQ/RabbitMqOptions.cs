@@ -16,11 +16,20 @@ public sealed record RabbitMqEndpointNamespace
     }
 
     /// <summary>Gets the actual application identity.</summary>
-    public string Application { get; }
+    public string Application
+    {
+        get;
+    }
     /// <summary>Gets the actual environment identity.</summary>
-    public string Environment { get; }
+    public string Environment
+    {
+        get;
+    }
     /// <summary>Gets the explicitly selected ASCII namespace alias.</summary>
-    public string Alias { get; }
+    public string Alias
+    {
+        get;
+    }
 }
 
 /// <summary>Passive startup input. Credentials are application owned and must never be logged.</summary>
@@ -41,7 +50,10 @@ public sealed class RabbitMqOptions
     /// <summary>Gets or sets application-owned secret input, never diagnostic data.</summary>
     public string Password { get; set; } = "";
     /// <summary>Gets or sets an optional bounded public PEM root; null selects ordinary system trust.</summary>
-    public string? TrustedRootCertificatePem { get; set; }
+    public string? TrustedRootCertificatePem
+    {
+        get; set;
+    }
     /// <summary>Gets or sets the Native/Inbound profile using the private broker evidence projector.</summary>
     public string SecurityProfile { get; set; } = "MessagingBroker";
     /// <summary>Gets or sets the trusted broker-domain alias; capture qualifies it with the actual virtual host.</summary>
@@ -56,9 +68,25 @@ public sealed class RabbitMqOptions
     public int MaximumQueueMessages { get; set; } = 10_000;
     /// <summary>Gets or sets verified deployment selection of quorum at-least-once dead lettering.</summary>
     /// <remarks>Explicit setup and actual deployment validation establish this prerequisite; passive existence checks do not prove it.</remarks>
-    public bool SafeDeadLetteringVerified { get; set; }
+    public bool SafeDeadLetteringVerified
+    {
+        get; set;
+    }
     /// <summary>Gets or sets explicit startup equivalence checks using narrow configure rights on owned resources.</summary>
     public bool ValidateTopologyEquivalence { get; set; } = true;
+    /// <summary>Maps opt-in subscription aliases to stable ordering keys for independent deliveries.</summary>
+    /// <remarks>Selectors run on untrusted, bounded envelopes before authentication. Use only a pure, bounded
+    /// selector. An invalid or missing key stops that consumer without acknowledging the delivery.
+    /// This orders local dispatch through settlement, not redelivery or processing on other replicas.
+    /// Configure one active consumer for a queue and reconcile revision gaps in the application.</remarks>
+    /// <example><c>options.OrderedSubscriptions.Add("balances", envelope => ReadGroup(envelope));</c>
+    /// Set concurrency to 2 and prefetch to 8 on that subscription to overlap two different groups.</example>
+    public IDictionary<string, Func<MessageEnvelope, string>> OrderedSubscriptions
+    {
+        get;
+    } =
+        new Dictionary<string, Func<MessageEnvelope, string>>(StringComparer.Ordinal);
+
     /// <summary>Copies finite setup without opening a connection or reading files.</summary>
     public RabbitMqSettings Capture() => new(this);
 }
@@ -115,38 +143,93 @@ public sealed class RabbitMqSettings
         EndpointNamespaces = Array.AsReadOnly(namespaces);
         SafeDeadLetteringVerified = options.SafeDeadLetteringVerified;
         ValidateTopologyEquivalence = options.ValidateTopologyEquivalence;
+        OrderedSubscriptions = options.OrderedSubscriptions.ToDictionary(
+            pair => RabbitMqText.Name(pair.Key, nameof(options.OrderedSubscriptions), 64),
+            pair => pair.Value ?? throw new ArgumentException("Supply an ordering key selector."), StringComparer.Ordinal);
     }
 
     /// <summary>Gets the finite broker alias.</summary>
-    public string BrokerAlias { get; }
+    public string BrokerAlias
+    {
+        get;
+    }
     /// <summary>Gets the configured trusted host.</summary>
-    public string HostName { get; }
+    public string HostName
+    {
+        get;
+    }
     /// <summary>Gets its TLS port.</summary>
-    public int Port { get; }
+    public int Port
+    {
+        get;
+    }
     /// <summary>Gets the expected TLS hostname.</summary>
-    public string ServerName { get; }
+    public string ServerName
+    {
+        get;
+    }
     /// <summary>Gets the exact virtual host.</summary>
-    public string VirtualHost { get; }
+    public string VirtualHost
+    {
+        get;
+    }
     /// <summary>Gets the configured principal name.</summary>
-    public string UserName { get; }
+    public string UserName
+    {
+        get;
+    }
     /// <summary>Gets the selected Native/Inbound profile.</summary>
-    public string SecurityProfile { get; }
+    public string SecurityProfile
+    {
+        get;
+    }
     /// <summary>Gets the configured broker/vhost-qualified issuer.</summary>
-    public string SubjectIssuer { get; }
+    public string SubjectIssuer
+    {
+        get;
+    }
     /// <summary>Gets the bounded physical resource prefix.</summary>
-    public string Namespace { get; }
+    public string Namespace
+    {
+        get;
+    }
     /// <summary>Gets the immutable recipient namespace allowlist.</summary>
-    public IReadOnlyList<RabbitMqEndpointNamespace> EndpointNamespaces { get; }
+    public IReadOnlyList<RabbitMqEndpointNamespace> EndpointNamespaces
+    {
+        get;
+    }
     /// <summary>Gets the queue byte bound.</summary>
-    public long MaximumQueueBytes { get; }
+    public long MaximumQueueBytes
+    {
+        get;
+    }
     /// <summary>Gets the queue record bound.</summary>
-    public int MaximumQueueMessages { get; }
+    public int MaximumQueueMessages
+    {
+        get;
+    }
     /// <summary>Gets verified safe native quarantine selection.</summary>
-    public bool SafeDeadLetteringVerified { get; }
+    public bool SafeDeadLetteringVerified
+    {
+        get;
+    }
     /// <summary>Gets explicit startup equivalence selection.</summary>
-    public bool ValidateTopologyEquivalence { get; }
-    internal string Password { get; }
-    internal string? TrustedRootCertificatePem { get; }
+    public bool ValidateTopologyEquivalence
+    {
+        get;
+    }
+    internal string Password
+    {
+        get;
+    }
+    internal IReadOnlyDictionary<string, Func<MessageEnvelope, string>> OrderedSubscriptions
+    {
+        get;
+    }
+    internal string? TrustedRootCertificatePem
+    {
+        get;
+    }
 
     internal RabbitMqEndpointNamespace GetNamespace(string application, string environment)
         => EndpointNamespaces.SingleOrDefault(item => item.Application == application && item.Environment == environment)

@@ -26,6 +26,10 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
     public bool SupportsDeliveryExpiry => settings.SchemaVersion == PostgreSqlMessagingSchema.DeliveryExpiryVersion;
 
     /// <inheritdoc />
+    /// <remarks>The finite body read takes a shared row lock and copies bytes without staging a change.</remarks>
+    public bool IsPublicationBodyReadOnly => true;
+
+    /// <inheritdoc />
     public IReadOnlyList<MessageDeliveryExpiryBinding> DeliveryExpiryBindings => settings.DeliveryExpiryBindings;
 
     private string Outbox => settings.Table("outbox");
@@ -230,25 +234,41 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
     private static Guid? NullableId(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetGuid(ordinal);
     private static string? NullableText(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
+    /// <summary>Validates an owner's immutable budget mode or establishes it on first use in the current transaction.</summary>
     private async Task InitializeBudgetAsync(DbConnection connection, DbTransaction transaction, string application, string environment, CancellationToken token)
     {
-        await using (DbCommand insert = Command(connection, transaction, $"""
-            INSERT INTO {Budget}(application, environment, maximum_bytes) VALUES (@application, @environment, @maximum)
-            ON CONFLICT (application, environment) DO NOTHING
-            """))
+        object? matches = await ReadBudgetMatchAsync(connection, transaction, application, environment, token).ConfigureAwait(false);
+        if (matches is null)
         {
+            await using DbCommand insert = Command(connection, transaction, $"""
+                INSERT INTO {Budget}(application, environment, maximum_bytes) VALUES (@application, @environment, @maximum)
+                ON CONFLICT (application, environment) DO NOTHING
+                RETURNING maximum_bytes IS NOT DISTINCT FROM @maximum
+                """);
             AddOwner(insert, application, environment);
             Parameter(insert, "maximum", DbType.Int64, settings.MaximumRetainedEnvelopeBytes);
-            await insert.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            matches = await insert.ExecuteScalarAsync(token).ConfigureAwait(false);
+
+            // A concurrent insert can win after our first statement's snapshot. Read its committed row in a new statement.
+            matches ??= await ReadBudgetMatchAsync(connection, transaction, application, environment, token).ConfigureAwait(false);
         }
-        await using DbCommand check = Command(connection, transaction, $"SELECT maximum_bytes FROM {Budget} WHERE application=@application AND environment=@environment");
-        AddOwner(check, application, environment);
-        object? value = await check.ExecuteScalarAsync(token).ConfigureAwait(false);
-        long? persisted = value is long maximum ? maximum : null;
-        if (persisted != settings.MaximumRetainedEnvelopeBytes)
+
+        if (matches is not true)
         {
             throw new InvalidOperationException("Messaging storage capacity mode differs from the owner's immutable deployed mode.");
         }
+    }
+
+    /// <summary>Checks exact mode equality, including two SQL nulls for unlimited storage, and returns no value for an absent owner.</summary>
+    private async Task<object?> ReadBudgetMatchAsync(DbConnection connection, DbTransaction transaction, string application, string environment, CancellationToken token)
+    {
+        await using DbCommand check = Command(connection, transaction, $"""
+            SELECT maximum_bytes IS NOT DISTINCT FROM @maximum FROM {Budget}
+            WHERE application=@application AND environment=@environment
+            """);
+        AddOwner(check, application, environment);
+        Parameter(check, "maximum", DbType.Int64, settings.MaximumRetainedEnvelopeBytes);
+        return await check.ExecuteScalarAsync(token).ConfigureAwait(false);
     }
 
     private async Task AccountAsync(DbConnection connection, DbTransaction transaction, string application, string environment, long delta, CancellationToken token)
@@ -285,6 +305,12 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
         {
             return null;
         }
+        return DecodeProcessingRow(reader, key);
+    }
+
+    /// <summary>Decodes the same persisted projection for a successful insert and a later read.</summary>
+    private static ProcessingRow DecodeProcessingRow(DbDataReader reader, MessageProcessingKey key)
+    {
         var record = new MessageProcessingRecord(key, new(reader.GetFieldValue<byte[]>(0)), ReadJson<MessageProvenance>(reader.GetString(1)),
             reader.GetInt32(2), (MessageProcessingDisposition)reader.GetInt16(3), reader.GetInt64(4), reader.GetInt32(5), Time(reader, 6),
             NullableId(reader, 7), NullableId(reader, 8), reader.IsDBNull(9) ? null : ReadJson<MessageOperationBinding>(reader.GetString(9)),

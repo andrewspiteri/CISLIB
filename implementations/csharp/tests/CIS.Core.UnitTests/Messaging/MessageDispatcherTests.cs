@@ -226,9 +226,11 @@ public sealed class MessageDispatcherTests
         await using var fixture = new DispatchUnitFixture();
         fixture.Transactions.Enqueue();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.OnHandle = async (context, _, _) =>
+        fixture.OnHandle = async (context, _, token) =>
         {
+            using var registration = token.Register(() => cancellationObserved.TrySetResult());
             entered.TrySetResult();
             await release.Task;
             Assert.IsFalse(fixture.Scopes.Single().Disposed);
@@ -247,6 +249,8 @@ public sealed class MessageDispatcherTests
         Task stop = fixture.Dispatcher.StopAsync();
         try
         {
+            // StopAsync requests cooperative cancellation. Hold the handler until its linked token observes it.
+            await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.IsFalse(stop.IsCompleted);
             Assert.IsFalse(dispatch.IsCompleted);
             Assert.IsFalse(fixture.Scopes.Single().Disposed);

@@ -17,6 +17,9 @@ internal sealed class NativeCommitBoundarySource(DbDataSource inner) : DbDataSou
     internal int TransactionDisposals;
     internal int ConnectionDisposals;
 
+    internal Func<DbCommand, CancellationToken, Task<object?>>? ExecuteScalarOverride { get; set; }
+    internal Func<DbCommand, CommandBehavior, CancellationToken, Task<DbDataReader>>? ExecuteReaderOverride { get; set; }
+
     internal void FailAfterNextCommit() => Interlocked.Exchange(ref failCommit, 1);
 
     internal void FailAfterNextTransactionDisposal() => Interlocked.Exchange(ref failDisposal, 1);
@@ -61,7 +64,7 @@ internal sealed class NativeCommitBoundaryConnection(DbConnection inner, NativeC
     public override void Open() => inner.Open();
     public override Task OpenAsync(CancellationToken cancellationToken) => inner.OpenAsync(cancellationToken);
 
-    protected override DbCommand CreateDbCommand() => new NativeCommitBoundaryCommand(inner.CreateCommand(), this);
+    protected override DbCommand CreateDbCommand() => new NativeCommitBoundaryCommand(inner.CreateCommand(), this, boundary);
 
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
         => new NativeCommitBoundaryTransaction(inner.BeginTransaction(isolationLevel), this, boundary);
@@ -154,7 +157,8 @@ internal sealed class NativeCommitBoundaryTransaction(DbTransaction inner, Nativ
     }
 }
 
-internal sealed class NativeCommitBoundaryCommand(DbCommand inner, NativeCommitBoundaryConnection connection) : DbCommand
+internal sealed class NativeCommitBoundaryCommand(DbCommand inner, NativeCommitBoundaryConnection connection,
+    NativeCommitBoundarySource boundary) : DbCommand
 {
     private DbTransaction? transaction;
 
@@ -204,10 +208,15 @@ internal sealed class NativeCommitBoundaryCommand(DbCommand inner, NativeCommitB
     public override int ExecuteNonQuery() => inner.ExecuteNonQuery();
     public override object? ExecuteScalar() => inner.ExecuteScalar();
     public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken) => inner.ExecuteNonQueryAsync(cancellationToken);
-    public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken) => inner.ExecuteScalarAsync(cancellationToken);
+    public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
+        => boundary.ExecuteScalarOverride is { } execute
+            ? execute(inner, cancellationToken)
+            : inner.ExecuteScalarAsync(cancellationToken);
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => inner.ExecuteReader(behavior);
     protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
-        => inner.ExecuteReaderAsync(behavior, cancellationToken);
+        => boundary.ExecuteReaderOverride is { } execute
+            ? execute(inner, behavior, cancellationToken)
+            : inner.ExecuteReaderAsync(behavior, cancellationToken);
     protected override void Dispose(bool disposing)
     {
         if (disposing)

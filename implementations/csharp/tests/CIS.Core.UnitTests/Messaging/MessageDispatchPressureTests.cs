@@ -67,11 +67,13 @@ public sealed class MessageDispatchPressureTests
         await using var fixture = new DispatchUnitFixture(requests: true);
         fixture.Transactions.Enqueue();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var requeueEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRequeue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.OnHandle = async (_, _, _) =>
+        fixture.OnHandle = async (_, _, token) =>
         {
+            using var registration = token.Register(() => cancellationObserved.TrySetResult());
             entered.TrySetResult();
             await release.Task;
         };
@@ -96,6 +98,9 @@ public sealed class MessageDispatchPressureTests
             cancellation.Cancel();
             await requeueEntered.Task.WaitAsync(guard.Token);
             stopping = fixture.Dispatcher.StopAsync();
+            // Verify shutdown reached the active handler before releasing it, independently of the test deadline.
+            await cancellationObserved.Task.WaitAsync(guard.Token);
+            guard.Token.ThrowIfCancellationRequested();
             Assert.IsFalse(stopping.IsCompleted);
             Assert.IsFalse(waiting.IsCompleted, "Actual native requeue remains owned until it settles.");
             Assert.IsFalse(first.IsCompleted);

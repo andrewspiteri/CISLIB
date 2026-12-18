@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using CIS.Transactions;
+using CIS.Transactions.AdoNet;
 
 namespace CIS.Messaging.PostgreSql;
 
@@ -20,7 +21,8 @@ public sealed partial class PostgreSqlMessagingStore
                 : new(MessagePublicationBodyDisposition.Available, legacy);
         }
 
-        return await RunAsync(context, async (connection, transaction, token) =>
+        ValidateContext(context);
+        return await context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
             FinitePublicationRow? row = await LockFinitePublicationAsync(connection, transaction, reservation, "FOR SHARE", token).ConfigureAwait(false);
             if (row is null)
@@ -32,7 +34,7 @@ public sealed partial class PostgreSqlMessagingStore
                 return new MessagePublicationBodyRead(MessagePublicationBodyDisposition.StaleFence);
             }
 
-            DateTimeOffset now = await ObserveExpiryTimeAsync(connection, transaction, token).ConfigureAwait(false);
+            DateTimeOffset now = row.ObservedAt;
             if (row.IsExpired(now))
             {
                 return new MessagePublicationBodyRead(MessagePublicationBodyDisposition.Expired);
@@ -77,7 +79,8 @@ public sealed partial class PostgreSqlMessagingStore
             throw new ArgumentException("Final expiry admission requires a finite delivery reservation.", nameof(reservation));
         }
 
-        return RunAsync(context, async (connection, transaction, token) =>
+        ValidateContext(context);
+        return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
             FinitePublicationRow? row = await LockFinitePublicationAsync(connection, transaction, reservation, "FOR UPDATE", token).ConfigureAwait(false);
             if (row is null)
@@ -89,7 +92,7 @@ public sealed partial class PostgreSqlMessagingStore
                 return new MessagePublicationAdmissionResult(MessagePublicationAdmissionDisposition.Conflict);
             }
 
-            DateTimeOffset now = await ObserveExpiryTimeAsync(connection, transaction, token).ConfigureAwait(false);
+            DateTimeOffset now = row.ObservedAt;
             if (row.IsExpired(now) && row.ExpiryRecordedAt is null)
             {
                 await MaterializeFiniteExpiryAsync(connection, transaction, reservation, now, token).ConfigureAwait(false);
@@ -179,23 +182,41 @@ public sealed partial class PostgreSqlMessagingStore
 
     private static DateTimeOffset? ExpiryTime(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : Time(reader, ordinal);
 
+    /// <summary>Checks the installed schema, locks one finite source and samples database time in one round trip.</summary>
+    /// <remarks>Each owner checks its own snapshot. The installed version gates the lock, and the outer
+    /// projection samples time only after the materialized lock returns. Keep the payload out of this query.</remarks>
+    /// <example>A deleted record on a supported schema returns no source. A missing version fails even for that record.</example>
     private async Task<FinitePublicationRow?> LockFinitePublicationAsync(DbConnection connection, DbTransaction transaction,
         MessageReservation reservation, string lockClause, CancellationToken token)
     {
         await using DbCommand command = Command(connection, transaction, $"""
-            SELECT outgoing.message_id,outgoing.route_alias,outgoing.digest,outgoing.encoded_length,outgoing.state,
-                outgoing.reservation_owner,outgoing.reservation_version,outgoing.reserved_until,outgoing.envelope IS NOT NULL,
-                outgoing.expiry_recorded_at,outgoing.expiry_admission_sequence,outgoing.expiry_admitted_owner,outgoing.expiry_admitted_version,
-                outgoing.expiry_admitted_at,outgoing.expiry_last_disposition,outgoing.expiry_last_not_invoked_reason,outgoing.expiry_last_outcome_at,
-                outgoing.expiry_confirmation_observed,outgoing.expiry_uncertainty_observed,{DeliveryExpiryColumns("outgoing")}
-            FROM {Outbox} AS outgoing
-            WHERE outgoing.record_id=@id AND outgoing.application=@application AND outgoing.environment=@environment
-                AND outgoing.expiry_policy_id IS NOT NULL
-            {lockClause}
+            WITH installed AS MATERIALIZED
+            (
+                SELECT (SELECT version FROM {settings.Table("schema_version")} WHERE singleton) AS version
+            ), locked AS MATERIALIZED
+            (
+                SELECT outgoing.message_id,outgoing.route_alias,outgoing.digest,outgoing.encoded_length,outgoing.state,
+                    outgoing.reservation_owner,outgoing.reservation_version,outgoing.reserved_until,outgoing.envelope IS NOT NULL AS has_payload,
+                    outgoing.expiry_recorded_at,outgoing.expiry_admission_sequence,outgoing.expiry_admitted_owner,outgoing.expiry_admitted_version,
+                    outgoing.expiry_admitted_at,outgoing.expiry_last_disposition,outgoing.expiry_last_not_invoked_reason,outgoing.expiry_last_outcome_at,
+                    outgoing.expiry_confirmation_observed,outgoing.expiry_uncertainty_observed,{DeliveryExpiryColumns("outgoing")}
+                FROM {Outbox} AS outgoing
+                WHERE outgoing.record_id=@id AND outgoing.application=@application AND outgoing.environment=@environment
+                    AND outgoing.expiry_policy_id IS NOT NULL
+                    AND (SELECT version FROM installed)=@schema_version
+                {lockClause}
+            )
+            SELECT locked.*,clock_timestamp() AS observed_at,installed.version
+            FROM installed LEFT JOIN locked ON true
             """);
         AddFiniteIdentity(command, reservation);
-        await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-        if (!await reader.ReadAsync(token).ConfigureAwait(false))
+        Parameter(command, "schema_version", DbType.Int32, settings.SchemaVersion);
+        await using DbDataReader reader = await ExecuteFiniteLockAsync(command, token).ConfigureAwait(false);
+        if (!await reader.ReadAsync(token).ConfigureAwait(false) || reader.IsDBNull(32) || reader.GetInt32(32) != settings.SchemaVersion)
+        {
+            throw new InvalidOperationException("The selected messaging schema version is unsupported.");
+        }
+        if (reader.IsDBNull(0))
         {
             return null;
         }
@@ -206,19 +227,23 @@ public sealed partial class PostgreSqlMessagingStore
             ExpiryTime(reader, 13), reader.IsDBNull(14) ? null : (MessagePublicationDisposition)reader.GetInt16(14),
             reader.IsDBNull(15) ? null : (MessagePublicationNotInvokedReason)reader.GetInt16(15), ExpiryTime(reader, 16),
             reader.GetBoolean(17), reader.GetBoolean(18),
-            ReadDeliveryExpiry(reader, 19) ?? throw new InvalidDataException("Retained finite source metadata is unavailable."));
+            ReadDeliveryExpiry(reader, 19) ?? throw new InvalidDataException("Retained finite source metadata is unavailable."),
+            Time(reader, 31));
     }
 
-    private async Task<DateTimeOffset> ObserveExpiryTimeAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
+    /// <summary>Reports a pre-expiry schema that PostgreSQL rejects while parsing the guarded lock.</summary>
+    /// <remarks>Older outbox tables lack the finite delivery columns. Preserve the provider error as the
+    /// cause and never retry in the aborted transaction.</remarks>
+    private static async Task<DbDataReader> ExecuteFiniteLockAsync(DbCommand command, CancellationToken token)
     {
-        await using DbCommand command = Command(connection, transaction, "SELECT clock_timestamp()");
-        await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-        if (!await reader.ReadAsync(token).ConfigureAwait(false))
+        try
         {
-            throw new InvalidOperationException("The database returned no time for a locked finite delivery decision.");
+            return await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         }
-
-        return Time(reader, 0);
+        catch (DbException error) when (error.SqlState == "42703")
+        {
+            throw new InvalidOperationException("The selected messaging schema version is unsupported.", error);
+        }
     }
 
     private async Task MaterializeFiniteExpiryAsync(DbConnection connection, DbTransaction transaction,
@@ -255,7 +280,7 @@ public sealed partial class PostgreSqlMessagingStore
         MessageOutboxState State, Guid? Owner, long Version, DateTimeOffset? ReservedUntil, bool HasPayload, DateTimeOffset? ExpiryRecordedAt,
         long Sequence, Guid? AdmittedOwner, long? AdmittedVersion, DateTimeOffset? AdmittedAt, MessagePublicationDisposition? LastDisposition,
         MessagePublicationNotInvokedReason? LastNotInvoked, DateTimeOffset? LastOutcomeAt,
-        bool ConfirmationObserved, bool UncertaintyObserved, MessageDeliveryExpiry Expiry)
+        bool ConfirmationObserved, bool UncertaintyObserved, MessageDeliveryExpiry Expiry, DateTimeOffset ObservedAt)
     {
         internal bool Matches(MessageReservation reservation)
             => MessageId == reservation.MessageId && Route == reservation.Destination.RouteAlias && Digest.Equals(reservation.Digest)
