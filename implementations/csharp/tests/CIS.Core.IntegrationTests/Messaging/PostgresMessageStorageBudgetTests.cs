@@ -140,7 +140,13 @@ public sealed class PostgresMessageStorageBudgetTests
         var releaseQuery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callerContext = new ObservedCallerContext();
         int budgetQueries = 0;
-        // Complete the earlier commands synchronously so the test controls exactly which budget await can suspend.
+        // The layout check reads both the version and the migration guard. Finish that reader
+        // synchronously so only the selected storage-budget command suspends under the caller context.
+        fixture.Boundary.ExecuteReaderOverride = (command, behavior, cancellationToken) =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(command.ExecuteReader(behavior));
+        };
         fixture.Boundary.ExecuteScalarOverride = (command, cancellationToken) =>
         {
             cancellationToken.ThrowIfCancellationRequested();

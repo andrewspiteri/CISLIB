@@ -61,56 +61,119 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
         ValidateContext(context);
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await using DbCommand check = Command(connection, transaction, $"""
-                SELECT version, pg_catalog.to_regclass(@guard) IS NOT NULL
-                FROM {settings.Table("schema_version")} WHERE singleton
+            var contract = await PrepareContractAsync(connection, transaction, token).ConfigureAwait(false);
+            bool expiryInstalled = contract.Guarded || contract.Version == PostgreSqlMessagingSchema.DeliveryExpiryVersion;
+            return await work(connection, transaction, expiryInstalled, token).ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
+    /// <summary>Reads the physical layout and installs the transaction-local permissions for a migrated store.</summary>
+    /// <example>An enforcing client can use the expanded v2 layout only after its guard has been installed.</example>
+    private async Task<(int Version, bool Guarded)> PrepareContractAsync(DbConnection connection, DbTransaction transaction,
+        CancellationToken token, bool inline = false)
+    {
+        await using DbCommand check = Command(connection, transaction, $"""
+            SELECT version, pg_catalog.to_regclass(@guard) IS NOT NULL
+            FROM {settings.Table("schema_version")} WHERE singleton
+            """);
+        Parameter(check, "guard", DbType.String, settings.Table("delivery_expiry_activation"));
+        bool guardInstalled;
+        int version;
+        await using (DbDataReader reader = await check.ExecuteReaderAsync(token).ConfigureAwait(false))
+        {
+            if (!await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException(inline
+                    ? "The selected messaging schema version is unsupported."
+                    : "The selected Messaging schema has no version marker.");
+            }
+            version = reader.GetInt32(0);
+            guardInstalled = reader.GetBoolean(1);
+        }
+
+        bool supported = version switch
+        {
+            PostgreSqlMessagingSchema.Version => !SupportsDeliveryExpiry || guardInstalled,
+            PostgreSqlMessagingSchema.DeliveryExpiryVersion => SupportsDeliveryExpiry || settings.UsePreparedContract,
+            _ => false
+        };
+        if (!supported)
+        {
+            throw new InvalidOperationException("The selected messaging schema version is unsupported.");
+        }
+
+        if (guardInstalled && SupportsDeliveryExpiry)
+        {
+            await using DbCommand authorize = Command(connection, transaction,
+                """
+                SELECT pg_catalog.set_config('cis.messaging_expiry_xid',pg_catalog.pg_current_xact_id()::text,true),
+                       pg_catalog.set_config('cis.messaging_ordinary_only','no',true)
                 """);
-            Parameter(check, "guard", DbType.String, settings.Table("delivery_expiry_activation"));
-            bool guardInstalled;
-            int version;
-            await using (DbDataReader reader = await check.ExecuteReaderAsync(token).ConfigureAwait(false))
+            await authorize.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        else if (guardInstalled)
+        {
+            await using DbCommand ordinary = Command(connection, transaction,
+                """
+                SELECT pg_catalog.set_config('cis.messaging_expiry_xid','',true),
+                       pg_catalog.set_config('cis.messaging_ordinary_only','yes',true)
+                """);
+            await ordinary.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        return (version, guardInstalled);
+    }
+
+    /// <summary>Gates the write or lock on the guard state and physical version validated for this statement.</summary>
+    /// <remarks>An unexpected guard returns no marker. No financial row can be locked or changed by that attempt.</remarks>
+    private string InlineVersionSql => $"""
+        (SELECT version FROM {settings.Table("schema_version")} WHERE singleton
+         AND (pg_catalog.to_regclass(@activation) IS NOT NULL) = @guarded)
+        """;
+
+    /// <summary>Opens a positioned result for an inline operation, retaining the normal single-command path.</summary>
+    /// <remarks>Each statement returns the installed marker even on a miss. A mismatch gates all work in SQL.
+    /// Only then can we validate the migration contract, establish role-scoped access and retry once on the same
+    /// transaction. A second layout change fails closed. Never cache authorization across owner transactions.</remarks>
+    /// <example>An ordinary prepared consumer can still claim an inbox row on a v3 store.</example>
+    private async Task<DbDataReader> ExecuteContractReaderAsync(DbConnection connection, DbTransaction transaction,
+        DbCommand command, int versionOrdinal, CancellationToken token, bool finite = false)
+    {
+        int expected = SupportsDeliveryExpiry ? PostgreSqlMessagingSchema.DeliveryExpiryVersion : PostgreSqlMessagingSchema.Version;
+        Parameter(command, "activation", DbType.String, settings.Table("delivery_expiry_activation"));
+        Parameter(command, "guarded", DbType.Boolean, false);
+        Parameter(command, "schema_version", DbType.Int32, expected);
+        for (int attempt = 0; ; attempt++)
+        {
+            DbDataReader reader = finite
+                ? await ExecuteFiniteLockAsync(command, token).ConfigureAwait(false)
+                : await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+            try
             {
                 if (!await reader.ReadAsync(token).ConfigureAwait(false))
                 {
-                    throw new InvalidOperationException("The selected Messaging schema has no version marker.");
+                    throw new InvalidOperationException("The selected messaging schema version is unsupported.");
                 }
-                version = reader.GetInt32(0);
-                guardInstalled = reader.GetBoolean(1);
+                if (!reader.IsDBNull(versionOrdinal) && reader.GetInt32(versionOrdinal) == expected)
+                {
+                    return reader;
+                }
+            }
+            catch
+            {
+                await reader.DisposeAsync().ConfigureAwait(false);
+                throw;
             }
 
-            bool expiryInstalled = guardInstalled || version == PostgreSqlMessagingSchema.DeliveryExpiryVersion;
-            bool supported = version switch
-            {
-                PostgreSqlMessagingSchema.Version => !SupportsDeliveryExpiry || guardInstalled,
-                PostgreSqlMessagingSchema.DeliveryExpiryVersion => SupportsDeliveryExpiry || settings.UsePreparedContract,
-                _ => false
-            };
-            if (!supported)
+            await reader.DisposeAsync().ConfigureAwait(false);
+            if (attempt != 0)
             {
                 throw new InvalidOperationException("The selected messaging schema version is unsupported.");
             }
-
-            if (guardInstalled && SupportsDeliveryExpiry)
-            {
-                await using DbCommand authorize = Command(connection, transaction,
-                    """
-                    SELECT pg_catalog.set_config('cis.messaging_expiry_xid',pg_catalog.pg_current_xact_id()::text,true),
-                           pg_catalog.set_config('cis.messaging_ordinary_only','no',true)
-                    """);
-                await authorize.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            }
-            else if (guardInstalled)
-            {
-                await using DbCommand ordinary = Command(connection, transaction,
-                    """
-                    SELECT pg_catalog.set_config('cis.messaging_expiry_xid','',true),
-                           pg_catalog.set_config('cis.messaging_ordinary_only','yes',true)
-                    """);
-                await ordinary.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            }
-
-            return await work(connection, transaction, expiryInstalled, token).ConfigureAwait(false);
-        }, cancellationToken);
+            var contract = await PrepareContractAsync(connection, transaction, token, inline: true).ConfigureAwait(false);
+            expected = contract.Version;
+            command.Parameters["schema_version"].Value = expected;
+            command.Parameters["guarded"].Value = contract.Guarded;
+        }
     }
 
     private DbCommand Command(DbConnection connection, DbTransaction transaction, string sql)

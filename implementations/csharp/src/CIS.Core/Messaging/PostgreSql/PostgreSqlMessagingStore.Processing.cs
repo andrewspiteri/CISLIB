@@ -105,7 +105,7 @@ public sealed partial class PostgreSqlMessagingStore
 
     private readonly record struct ProcessingInsert(ProcessingRow? Row, bool Corrupt);
 
-    /// <summary>Claims an original delivery in one command for an established owner.</summary>
+    /// <summary>Claims an original delivery in one command for an established owner on a fresh layout.</summary>
     /// <remarks>Only a missing budget needs initialization. If another transaction creates it first,
     /// initialization checks the winner and a fresh statement rechecks both guards before inserting.</remarks>
     private async Task<ProcessingInsert> InsertClaimAsync(DbConnection connection, DbTransaction transaction,
@@ -139,7 +139,7 @@ public sealed partial class PostgreSqlMessagingStore
             await using DbCommand command = Command(connection, transaction, $"""
                 WITH deployment AS MATERIALIZED
                 (
-                    SELECT (SELECT version FROM {settings.Table("schema_version")} WHERE singleton) AS installed,
+                    SELECT {InlineVersionSql} AS installed,
                         (SELECT maximum_bytes IS NOT DISTINCT FROM @maximum FROM {Budget}
                          WHERE application=@application AND environment=@environment) AS matches
                 ), claimed AS
@@ -150,13 +150,8 @@ public sealed partial class PostgreSqlMessagingStore
                 FROM deployment LEFT JOIN claimed ON true
                 """);
             BindProcessingInsert(command, attempt);
-            Parameter(command, "schema_version", DbType.Int32, settings.SchemaVersion);
             Parameter(command, "maximum", DbType.Int64, settings.MaximumRetainedEnvelopeBytes);
-            await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-            if (!await reader.ReadAsync(token).ConfigureAwait(false) || reader.IsDBNull(15) || reader.GetInt32(15) != settings.SchemaVersion)
-            {
-                throw new InvalidOperationException("The selected messaging schema version is unsupported.");
-            }
+            await using DbDataReader reader = await ExecuteContractReaderAsync(connection, transaction, command, 15, token).ConfigureAwait(false);
             if (reader.IsDBNull(16))
             {
                 return null;
@@ -299,7 +294,7 @@ public sealed partial class PostgreSqlMessagingStore
             await using DbCommand command = Command(connection, transaction, $"""
                 WITH installed AS MATERIALIZED
                 (
-                    SELECT (SELECT version FROM {settings.Table("schema_version")} WHERE singleton) AS version
+                    SELECT {InlineVersionSql} AS version
                 ), completed AS
                 (
                     UPDATE {Processing} SET state=1, reply_id=@reply, version=version+1, updated_at=clock_timestamp(),
@@ -326,12 +321,7 @@ public sealed partial class PostgreSqlMessagingStore
             Parameter(command, "ordinal", DbType.Int32, completion.ExpectedOrdinal);
             Parameter(command, "generation", DbType.Int32, completion.Generation);
             Parameter(command, "binding", DbType.String, completion.OperationBinding is null ? null : Json(completion.OperationBinding));
-            Parameter(command, "schema_version", DbType.Int32, settings.SchemaVersion);
-            await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-            if (!await reader.ReadAsync(token).ConfigureAwait(false) || reader.IsDBNull(0) || reader.GetInt32(0) != settings.SchemaVersion)
-            {
-                throw new InvalidOperationException("The selected messaging schema version is unsupported.");
-            }
+            await using DbDataReader reader = await ExecuteContractReaderAsync(connection, transaction, command, 0, token).ConfigureAwait(false);
             return !reader.IsDBNull(1) && reader.GetBoolean(1);
         }, cancellationToken);
     }

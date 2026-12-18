@@ -182,7 +182,7 @@ public sealed partial class PostgreSqlMessagingStore
 
     private static DateTimeOffset? ExpiryTime(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : Time(reader, ordinal);
 
-    /// <summary>Checks the installed schema, locks one finite source and samples database time in one round trip.</summary>
+    /// <summary>Checks the installed schema, locks one finite source and samples time in one round trip for a fresh layout.</summary>
     /// <remarks>Each owner checks its own snapshot. The installed version gates the lock, and the outer
     /// projection samples time only after the materialized lock returns. Keep the payload out of this query.</remarks>
     /// <example>A deleted record on a supported schema returns no source. A missing version fails even for that record.</example>
@@ -192,7 +192,7 @@ public sealed partial class PostgreSqlMessagingStore
         await using DbCommand command = Command(connection, transaction, $"""
             WITH installed AS MATERIALIZED
             (
-                SELECT (SELECT version FROM {settings.Table("schema_version")} WHERE singleton) AS version
+                SELECT {InlineVersionSql} AS version
             ), locked AS MATERIALIZED
             (
                 SELECT outgoing.message_id,outgoing.route_alias,outgoing.digest,outgoing.encoded_length,outgoing.state,
@@ -210,12 +210,7 @@ public sealed partial class PostgreSqlMessagingStore
             FROM installed LEFT JOIN locked ON true
             """);
         AddFiniteIdentity(command, reservation);
-        Parameter(command, "schema_version", DbType.Int32, settings.SchemaVersion);
-        await using DbDataReader reader = await ExecuteFiniteLockAsync(command, token).ConfigureAwait(false);
-        if (!await reader.ReadAsync(token).ConfigureAwait(false) || reader.IsDBNull(32) || reader.GetInt32(32) != settings.SchemaVersion)
-        {
-            throw new InvalidOperationException("The selected messaging schema version is unsupported.");
-        }
+        await using DbDataReader reader = await ExecuteContractReaderAsync(connection, transaction, command, 32, token, finite: true).ConfigureAwait(false);
         if (reader.IsDBNull(0))
         {
             return null;
