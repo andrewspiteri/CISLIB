@@ -38,6 +38,13 @@ internal sealed record MessagePublicationAttempt(Guid RecordId, bool Published, 
 internal sealed record MessagePumpResult(int Reserved, TransactionCompletion? ReservationCompletion,
     IReadOnlyList<MessagePublicationAttempt> Attempts, bool Unavailable = false)
 {
+    /// <summary>Whether this committed batch filled its effective limit without a zero-credit fallback.</summary>
+    /// <example>Two reserved rows fill a grant of two even when the configured maximum is 32.</example>
+    internal bool FilledBatch
+    {
+        get; init;
+    }
+
     internal int Attempted => Attempts.Count(item => item.Published);
     internal int Confirmed => Attempts.Count(item => item.Published && item.Result?.Disposition == MessagePublicationDisposition.Confirmed);
     internal int Rejected => Attempts.Count(item => item.Published && item.Result?.Disposition == MessagePublicationDisposition.Rejected);
@@ -205,18 +212,32 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
 
     private async Task<MessagePumpResult> PumpCoreAsync(CancellationToken cancellationToken)
     {
+        // Observe downstream pressure before taking a connection, a lease or an attempt.
+        // At zero credit the ordinary reservation path still services non-finite work.
+        int maximum = snapshot.Settings.PublisherBatchSize;
+        bool includeFinite = finiteStore is not null;
+        if (includeFinite && publisher is IMessagePublicationCapacity capacity)
+        {
+            int allowance = await capacity.GetFiniteCapacityAsync(cancellationToken).ConfigureAwait(false);
+            ArgumentOutOfRangeException.ThrowIfNegative(allowance);
+            includeFinite = allowance > 0;
+            if (includeFinite)
+            {
+                maximum = Math.Min(maximum, allowance);
+            }
+        }
         (IReadOnlyList<MessageReservation> Rows, TransactionCompletion Completion) reserved = await UseAsync(async owner =>
         {
             var request = new MessageReservationRequest(identity.Application, identity.Environment, reservationOwner,
-                snapshot.Settings.PublisherBatchSize, snapshot.Settings.ReservationDuration);
-            IReadOnlyList<MessageReservation> rows = finiteStore is { } finite
+                maximum, snapshot.Settings.ReservationDuration);
+            IReadOnlyList<MessageReservation> rows = includeFinite && finiteStore is { } finite
                 ? await finite.ReserveForPublicationAsync(owner.Context, request with
                 {
                     StoreAlias = snapshot.Settings.StoreAlias
                 },
                     cancellationToken).ConfigureAwait(false)
                 : await store.ReserveAsync(owner.Context, request, cancellationToken).ConfigureAwait(false);
-            if (rows.Count > snapshot.Settings.PublisherBatchSize)
+            if (rows.Count > maximum)
             {
                 throw new InvalidOperationException("The store exceeded its bounded metadata reservation batch.");
             }
@@ -226,7 +247,7 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
                 if (row.RecordId == Guid.Empty || row.MessageId == Guid.Empty || row.Owner != reservationOwner
                     || row.Version < 1 || row.Application != identity.Application || row.Environment != identity.Environment
                     || row.Digest is null || !ids.Add(row.RecordId)
-                    || (row.DeliveryExpiry is { } expiry && !ValidFiniteReservation(row, expiry)))
+                    || (row.DeliveryExpiry is { } expiry && (!includeFinite || !ValidFiniteReservation(row, expiry))))
                 {
                     throw new InvalidOperationException("The store returned inconsistent reservation ownership or immutable metadata.");
                 }
@@ -243,7 +264,10 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         Task[] workers = Enumerable.Range(0, Math.Min(snapshot.Settings.PublisherConcurrency, reserved.Rows.Count))
             .Select(_ => WorkAsync()).ToArray();
         await Task.WhenAll(workers).ConfigureAwait(false);
-        return new(reserved.Rows.Count, reserved.Completion, Array.AsReadOnly(results));
+        return new(reserved.Rows.Count, reserved.Completion, Array.AsReadOnly(results))
+        {
+            FilledBatch = reserved.Rows.Count == maximum && (includeFinite || finiteStore is null)
+        };
 
         async Task WorkAsync()
         {
@@ -323,24 +347,38 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
     {
         IMessageDeliveryExpiryStore finite = finiteStore
             ?? throw new InvalidOperationException("No finite publication path is configured for the reservation.");
-        (MessagePublicationBodyRead Read, TransactionCompletion Completion) loaded = await UseAsync(async owner =>
+        (MessagePublicationBodyRead Read, TransactionCompletion Completion, bool Usable) loaded = await UseAsync(async owner =>
         {
-            MessagePublicationBodyRead read = await finite.ReadReservedPublicationAsync(owner.Context, reservation, cancellationToken)
+            ILocalTransactionContext context = owner.Context;
+            MessagePublicationBodyRead read = await finite.ReadReservedPublicationAsync(context, reservation, cancellationToken)
                 .ConfigureAwait(false) ?? throw new InvalidOperationException("The store returned no finite body observation.");
             if (!Enum.IsDefined(read.Disposition) || (read.Disposition == MessagePublicationBodyDisposition.Available) != (read.Body is not null))
             {
                 throw new InvalidOperationException("The store returned inconsistent finite body evidence.");
             }
 
+            if (finite.IsPublicationBodyReadOnly)
+            {
+                // Releasing just the read lock avoids a synchronous WAL flush. An explicit rollback
+                // can still report success when the participant marked the owner rollback-only.
+                TransactionCompletion release = await owner.RollbackAsync().ConfigureAwait(false);
+                bool usable = release is
+                {
+                    Outcome: TransactionOutcome.NotCommitted, EndReason: TransactionEndReason.RollbackRequested,
+                    RollbackConfirmed: true, Error: null, CleanupErrors.Count: 0
+                } && !context.IsRollbackOnly;
+                return (read, release, usable);
+            }
+
             TransactionCompletion completion = await owner.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return (read, completion);
+            return (read, completion, completion.Outcome == TransactionOutcome.Committed);
         }, cancellationToken).ConfigureAwait(false);
         var attempt = new MessagePublicationAttempt(reservation.RecordId, false, false,
             loaded.Read.Disposition == MessagePublicationBodyDisposition.StaleFence, ReadCompletion: loaded.Completion)
         {
             BodyDisposition = loaded.Read.Disposition
         };
-        if (loaded.Read.Body is not { } body || loaded.Completion.Outcome != TransactionOutcome.Committed)
+        if (loaded.Read.Body is not { } body || !loaded.Usable || cancellationToken.IsCancellationRequested)
         {
             return attempt;
         }

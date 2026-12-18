@@ -428,6 +428,13 @@ public sealed record MessagePublicationOutcomeResult(MessagePublicationSchedulin
 /// <summary>Explicit store capability required for finite expiry without changing legacy store contracts.</summary>
 public interface IMessageDeliveryExpiryStore
 {
+    /// <summary>Gets whether a finite body read can release its dedicated owner by explicit rollback.</summary>
+    /// <remarks>Opt in only if the read and every decorator make no changes that need to persist,
+    /// and the copied body remains valid after release. The publisher still requires separate
+    /// committed reservation, admission and outcome owners. The default retains commit on read.</remarks>
+    /// <example>A store that writes a read receipt must leave this false. A fenced SELECT can opt in.</example>
+    bool IsPublicationBodyReadOnly => false;
+
     /// <summary>Gets whether the selected persistent schema enforces finite lifetimes, including already captured rows.</summary>
     bool SupportsDeliveryExpiry
     {

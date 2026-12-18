@@ -26,6 +26,10 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
     public bool SupportsDeliveryExpiry => settings.EnforceDeliveryExpiry;
 
     /// <inheritdoc />
+    /// <remarks>The finite body read takes a shared row lock and copies bytes without staging a change.</remarks>
+    public bool IsPublicationBodyReadOnly => true;
+
+    /// <inheritdoc />
     public IReadOnlyList<MessageDeliveryExpiryBinding> DeliveryExpiryBindings => settings.DeliveryExpiryBindings;
 
     private string Outbox => settings.Table("outbox");
@@ -57,56 +61,119 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
         ValidateContext(context);
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            await using DbCommand check = Command(connection, transaction, $"""
-                SELECT version, pg_catalog.to_regclass(@guard) IS NOT NULL
-                FROM {settings.Table("schema_version")} WHERE singleton
+            var contract = await PrepareContractAsync(connection, transaction, token).ConfigureAwait(false);
+            bool expiryInstalled = contract.Guarded || contract.Version == PostgreSqlMessagingSchema.DeliveryExpiryVersion;
+            return await work(connection, transaction, expiryInstalled, token).ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
+    /// <summary>Reads the physical layout and installs the transaction-local permissions for a migrated store.</summary>
+    /// <example>An enforcing client can use the expanded v2 layout only after its guard has been installed.</example>
+    private async Task<(int Version, bool Guarded)> PrepareContractAsync(DbConnection connection, DbTransaction transaction,
+        CancellationToken token, bool inline = false)
+    {
+        await using DbCommand check = Command(connection, transaction, $"""
+            SELECT version, pg_catalog.to_regclass(@guard) IS NOT NULL
+            FROM {settings.Table("schema_version")} WHERE singleton
+            """);
+        Parameter(check, "guard", DbType.String, settings.Table("delivery_expiry_activation"));
+        bool guardInstalled;
+        int version;
+        await using (DbDataReader reader = await check.ExecuteReaderAsync(token).ConfigureAwait(false))
+        {
+            if (!await reader.ReadAsync(token).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException(inline
+                    ? "The selected messaging schema version is unsupported."
+                    : "The selected Messaging schema has no version marker.");
+            }
+            version = reader.GetInt32(0);
+            guardInstalled = reader.GetBoolean(1);
+        }
+
+        bool supported = version switch
+        {
+            PostgreSqlMessagingSchema.Version => !SupportsDeliveryExpiry || guardInstalled,
+            PostgreSqlMessagingSchema.DeliveryExpiryVersion => SupportsDeliveryExpiry || settings.UsePreparedContract,
+            _ => false
+        };
+        if (!supported)
+        {
+            throw new InvalidOperationException("The selected messaging schema version is unsupported.");
+        }
+
+        if (guardInstalled && SupportsDeliveryExpiry)
+        {
+            await using DbCommand authorize = Command(connection, transaction,
+                """
+                SELECT pg_catalog.set_config('cis.messaging_expiry_xid',pg_catalog.pg_current_xact_id()::text,true),
+                       pg_catalog.set_config('cis.messaging_ordinary_only','no',true)
                 """);
-            Parameter(check, "guard", DbType.String, settings.Table("delivery_expiry_activation"));
-            bool guardInstalled;
-            int version;
-            await using (DbDataReader reader = await check.ExecuteReaderAsync(token).ConfigureAwait(false))
+            await authorize.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        else if (guardInstalled)
+        {
+            await using DbCommand ordinary = Command(connection, transaction,
+                """
+                SELECT pg_catalog.set_config('cis.messaging_expiry_xid','',true),
+                       pg_catalog.set_config('cis.messaging_ordinary_only','yes',true)
+                """);
+            await ordinary.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        return (version, guardInstalled);
+    }
+
+    /// <summary>Gates the write or lock on the guard state and physical version validated for this statement.</summary>
+    /// <remarks>An unexpected guard returns no marker. No financial row can be locked or changed by that attempt.</remarks>
+    private string InlineVersionSql => $"""
+        (SELECT version FROM {settings.Table("schema_version")} WHERE singleton
+         AND (pg_catalog.to_regclass(@activation) IS NOT NULL) = @guarded)
+        """;
+
+    /// <summary>Opens a positioned result for an inline operation, retaining the normal single-command path.</summary>
+    /// <remarks>Each statement returns the installed marker even on a miss. A mismatch gates all work in SQL.
+    /// Only then can we validate the migration contract, establish role-scoped access and retry once on the same
+    /// transaction. A second layout change fails closed. Never cache authorization across owner transactions.</remarks>
+    /// <example>An ordinary prepared consumer can still claim an inbox row on a v3 store.</example>
+    private async Task<DbDataReader> ExecuteContractReaderAsync(DbConnection connection, DbTransaction transaction,
+        DbCommand command, int versionOrdinal, CancellationToken token, bool finite = false)
+    {
+        int expected = SupportsDeliveryExpiry ? PostgreSqlMessagingSchema.DeliveryExpiryVersion : PostgreSqlMessagingSchema.Version;
+        Parameter(command, "activation", DbType.String, settings.Table("delivery_expiry_activation"));
+        Parameter(command, "guarded", DbType.Boolean, false);
+        Parameter(command, "schema_version", DbType.Int32, expected);
+        for (int attempt = 0; ; attempt++)
+        {
+            DbDataReader reader = finite
+                ? await ExecuteFiniteLockAsync(command, token).ConfigureAwait(false)
+                : await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+            try
             {
                 if (!await reader.ReadAsync(token).ConfigureAwait(false))
                 {
-                    throw new InvalidOperationException("The selected Messaging schema has no version marker.");
+                    throw new InvalidOperationException("The selected messaging schema version is unsupported.");
                 }
-                version = reader.GetInt32(0);
-                guardInstalled = reader.GetBoolean(1);
+                if (!reader.IsDBNull(versionOrdinal) && reader.GetInt32(versionOrdinal) == expected)
+                {
+                    return reader;
+                }
+            }
+            catch
+            {
+                await reader.DisposeAsync().ConfigureAwait(false);
+                throw;
             }
 
-            bool expiryInstalled = guardInstalled || version == PostgreSqlMessagingSchema.DeliveryExpiryVersion;
-            bool supported = version switch
-            {
-                PostgreSqlMessagingSchema.Version => !SupportsDeliveryExpiry || guardInstalled,
-                PostgreSqlMessagingSchema.DeliveryExpiryVersion => SupportsDeliveryExpiry || settings.UsePreparedContract,
-                _ => false
-            };
-            if (!supported)
+            await reader.DisposeAsync().ConfigureAwait(false);
+            if (attempt != 0)
             {
                 throw new InvalidOperationException("The selected messaging schema version is unsupported.");
             }
-
-            if (guardInstalled && SupportsDeliveryExpiry)
-            {
-                await using DbCommand authorize = Command(connection, transaction,
-                    """
-                    SELECT pg_catalog.set_config('cis.messaging_expiry_xid',pg_catalog.pg_current_xact_id()::text,true),
-                           pg_catalog.set_config('cis.messaging_ordinary_only','no',true)
-                    """);
-                await authorize.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            }
-            else if (guardInstalled)
-            {
-                await using DbCommand ordinary = Command(connection, transaction,
-                    """
-                    SELECT pg_catalog.set_config('cis.messaging_expiry_xid','',true),
-                           pg_catalog.set_config('cis.messaging_ordinary_only','yes',true)
-                    """);
-                await ordinary.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            }
-
-            return await work(connection, transaction, expiryInstalled, token).ConfigureAwait(false);
-        }, cancellationToken);
+            var contract = await PrepareContractAsync(connection, transaction, token, inline: true).ConfigureAwait(false);
+            expected = contract.Version;
+            command.Parameters["schema_version"].Value = expected;
+            command.Parameters["guarded"].Value = contract.Guarded;
+        }
     }
 
     private DbCommand Command(DbConnection connection, DbTransaction transaction, string sql)
@@ -277,25 +344,41 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
     private static Guid? NullableId(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetGuid(ordinal);
     private static string? NullableText(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
+    /// <summary>Validates an owner's immutable budget mode or establishes it on first use in the current transaction.</summary>
     private async Task InitializeBudgetAsync(DbConnection connection, DbTransaction transaction, string application, string environment, CancellationToken token)
     {
-        await using (DbCommand insert = Command(connection, transaction, $"""
-            INSERT INTO {Budget}(application, environment, maximum_bytes) VALUES (@application, @environment, @maximum)
-            ON CONFLICT (application, environment) DO NOTHING
-            """))
+        object? matches = await ReadBudgetMatchAsync(connection, transaction, application, environment, token).ConfigureAwait(false);
+        if (matches is null)
         {
+            await using DbCommand insert = Command(connection, transaction, $"""
+                INSERT INTO {Budget}(application, environment, maximum_bytes) VALUES (@application, @environment, @maximum)
+                ON CONFLICT (application, environment) DO NOTHING
+                RETURNING maximum_bytes IS NOT DISTINCT FROM @maximum
+                """);
             AddOwner(insert, application, environment);
             Parameter(insert, "maximum", DbType.Int64, settings.MaximumRetainedEnvelopeBytes);
-            await insert.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            matches = await insert.ExecuteScalarAsync(token).ConfigureAwait(false);
+
+            // A concurrent insert can win after our first statement's snapshot. Read its committed row in a new statement.
+            matches ??= await ReadBudgetMatchAsync(connection, transaction, application, environment, token).ConfigureAwait(false);
         }
-        await using DbCommand check = Command(connection, transaction, $"SELECT maximum_bytes FROM {Budget} WHERE application=@application AND environment=@environment");
-        AddOwner(check, application, environment);
-        object? value = await check.ExecuteScalarAsync(token).ConfigureAwait(false);
-        long? persisted = value is long maximum ? maximum : null;
-        if (persisted != settings.MaximumRetainedEnvelopeBytes)
+
+        if (matches is not true)
         {
             throw new InvalidOperationException("Messaging storage capacity mode differs from the owner's immutable deployed mode.");
         }
+    }
+
+    /// <summary>Checks exact mode equality, including two SQL nulls for unlimited storage, and returns no value for an absent owner.</summary>
+    private async Task<object?> ReadBudgetMatchAsync(DbConnection connection, DbTransaction transaction, string application, string environment, CancellationToken token)
+    {
+        await using DbCommand check = Command(connection, transaction, $"""
+            SELECT maximum_bytes IS NOT DISTINCT FROM @maximum FROM {Budget}
+            WHERE application=@application AND environment=@environment
+            """);
+        AddOwner(check, application, environment);
+        Parameter(check, "maximum", DbType.Int64, settings.MaximumRetainedEnvelopeBytes);
+        return await check.ExecuteScalarAsync(token).ConfigureAwait(false);
     }
 
     private async Task AccountAsync(DbConnection connection, DbTransaction transaction, string application, string environment, long delta, CancellationToken token)
@@ -332,6 +415,12 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
         {
             return null;
         }
+        return DecodeProcessingRow(reader, key);
+    }
+
+    /// <summary>Decodes the same persisted projection for a successful insert and a later read.</summary>
+    private static ProcessingRow DecodeProcessingRow(DbDataReader reader, MessageProcessingKey key)
+    {
         var record = new MessageProcessingRecord(key, new(reader.GetFieldValue<byte[]>(0)), ReadJson<MessageProvenance>(reader.GetString(1)),
             reader.GetInt32(2), (MessageProcessingDisposition)reader.GetInt16(3), reader.GetInt64(4), reader.GetInt32(5), Time(reader, 6),
             NullableId(reader, 7), NullableId(reader, 8), reader.IsDBNull(9) ? null : ReadJson<MessageOperationBinding>(reader.GetString(9)),

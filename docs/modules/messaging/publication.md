@@ -48,6 +48,17 @@ bounded batch and starts no background loop in its constructor. Its default idle
 wait is one second, with a coalesced wake signal and one owned idle wait per
 publisher. Normal polling emits no success log.
 
+When a finite transport reports capacity, the publisher requests at most the
+smaller of that positive allowance and the configured batch size. A full
+reservation can prompt another poll after every send is confirmed, every
+fenced settlement is prepared and committed, and the store observation
+succeeds. The host yields before polling and requests fresh capacity each
+time. For example, a grant of two against a maximum of 32 can trigger another
+poll after two successful publications. A grant of zero keeps finite work
+unclaimed while ordinary records can still run. That fallback, an empty or
+partial batch, or an unsuccessful publication uses the normal idle wait and
+wake signal. Existing retry deadlines continue to govern eligibility.
+
 1. Open a fresh short ReadCommitted owner, reserve at most 32 **metadata-only**
    rows with database-time fencing, and inspect actual reservation completion.
 2. Start no body read or broker operation unless that reservation is known

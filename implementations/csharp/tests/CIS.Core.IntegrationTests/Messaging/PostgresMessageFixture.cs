@@ -77,7 +77,8 @@ internal sealed class PostgresMessageFixture : IAsyncDisposable
     internal const string EnvironmentName = "test";
 
     internal static async Task<PostgresMessageFixture> CreateAsync(MessageRetentionPolicy? retention = null, long? capacity = null,
-        bool deliveryExpirySchema = false, IReadOnlyList<MessageDeliveryExpiryBinding>? expiryBindings = null)
+        bool deliveryExpirySchema = false, IReadOnlyList<MessageDeliveryExpiryBinding>? expiryBindings = null,
+        Action<string>? observeCommand = null)
     {
         OwnedPostgresService service = await IntegrationServices.GetPostgresAsync();
         IDisposable lease = service.AcquireClientLease();
@@ -87,7 +88,13 @@ internal sealed class PostgresMessageFixture : IAsyncDisposable
         {
             string schema = "cis_rm04_" + Guid.NewGuid().ToString("N");
             var connectionOptions = new NpgsqlConnectionStringBuilder(service.CreateConnectionString(6)) { ApplicationName = schema };
-            source = NpgsqlDataSource.Create(connectionOptions.ConnectionString);
+            var builder = new NpgsqlDataSourceBuilder(connectionOptions.ConnectionString);
+            if (observeCommand is not null)
+            {
+                builder.ConfigureTracing(tracing => tracing.ConfigureCommandEnrichmentCallback(
+                    (_, command) => observeCommand(command.CommandText)));
+            }
+            source = builder.Build();
             fixture = new(connectionOptions.ConnectionString, schema, source, lease, retention, capacity, deliveryExpirySchema, expiryBindings);
             fixture.ownsSchema = true;
             await using ILocalTransaction install = await fixture.Factory.BeginAsync("Messaging");

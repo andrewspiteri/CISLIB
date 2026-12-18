@@ -161,6 +161,11 @@ internal sealed class MessageDispatcher : IAsyncDisposable
             {
                 return await QuarantineAsync(delivery, "messaging.envelope_invalid").ConfigureAwait(false);
             }
+            if (delivery is IOrderedMessageDelivery ordered && !await ordered.EnterTurnAsync(message!.Envelope).ConfigureAwait(false))
+            {
+                return new(MessageDispatchOutcome.Cancelled, "messaging.stopping");
+            }
+
             MessageResponseAdmission? response = null;
             if (message!.Envelope.Kind == MessageKind.Request && reserveResponse)
             {

@@ -262,7 +262,9 @@ public static class MessageWire
                         return false;
                     }
                 }
-                else if (reader.TokenType == JsonTokenType.String)
+                // The strict UTF-8 scan already covered raw strings, including large base64 payloads.
+                // Escapes still need decoding to reject unpaired Unicode surrogates.
+                else if (reader.TokenType == JsonTokenType.String && reader.ValueIsEscaped)
                 {
                     _ = MessageText.Utf8.GetByteCount(reader.GetString()!);
                 }

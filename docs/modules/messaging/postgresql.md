@@ -81,6 +81,23 @@ Digest, original evidence and operation scope/resource comparisons occur under
 that lock. Unknown commit never proves rollback; reacquisition arbitrates against
 any earlier transaction that can still commit.
 
+On a first application delivery, the insert checks the installed schema
+version and the owner's immutable storage limit in the same statement.
+A mismatch prevents insertion. If the owner has no budget record yet, the
+store initializes it and repeats both checks in a fresh statement, including
+when another transaction won the initialization race. Only a successful
+insert consumes the corresponding storage capacity.
+
+PostgreSQL returns the inserted row to its
+owning transaction. The store checks the claim identity and decodes that row
+with the same decoder used for a redelivery. For example, if two consumers
+race to insert the same key, only the winner can use the returned row. The
+other must still read and lock the winner in a fresh statement. Completion
+checks the installed schema version within the guarded update. A missing or
+unsupported version throws, and a stale claim cannot complete. The subscriber
+must still verify completion and commit before acknowledging delivery.
+See the [claim and completion tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageClaimReturnTests.cs).
+
 Each immutable envelope is stored as exact bytes with SHA-256 and length. The
 outbox and inbox may each retain their own physical envelope cell. Metadata
 reservation returns no body. The publisher must admit encoded byte capacity
@@ -187,6 +204,13 @@ schema. This envelope quota excludes metadata, indexes, WAL and engine overhead;
 applications still own physical database headroom monitoring. Never delete accepted
 responsibility to satisfy a quota. Capacity failure is `MessageStorageCapacityException`,
 which the client maps to explicit overload after settling the poisoned owner.
+
+The store reads the owner's configured limit in the participating transaction.
+For example, an unlimited owner matches an existing row with a null limit.
+Only a missing row triggers initialization. If another transaction creates the
+row first, a fresh statement checks the winner's limit. An absent winner or a
+different limit fails the operation. No process cache can carry a rolled-back
+initialization into the next transaction. See the [budget tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageStorageBudgetTests.cs).
 
 The [SQL fixture/tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageStoreTests.cs)
 reuse ordinary MSTest, existing test-only Npgsql and the existing narrow real-commit

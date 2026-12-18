@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using CIS.Transactions;
+using CIS.Transactions.AdoNet;
 
 namespace CIS.Messaging.PostgreSql;
 
@@ -24,7 +25,8 @@ public sealed partial class PostgreSqlMessagingStore
             throw new ArgumentException("Record one native observation or a not-invoked reason for an exact finite admission.", nameof(update));
         }
 
-        return RunAsync(context, async (connection, transaction, token) =>
+        ValidateContext(context);
+        return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
             FinitePublicationRow? row = await LockFinitePublicationAsync(connection, transaction, reservation, "FOR UPDATE", token).ConfigureAwait(false);
             if (row is null)
@@ -41,7 +43,7 @@ public sealed partial class PostgreSqlMessagingStore
                     MessagePublicationEvidenceDisposition.Conflict);
             }
 
-            DateTimeOffset now = await ObserveExpiryTimeAsync(connection, transaction, token).ConfigureAwait(false);
+            DateTimeOffset now = row.ObservedAt;
             MessagePublicationEvidenceDisposition evidence = ClassifyEvidence(row, update, latest);
             bool expired = row.IsExpired(now);
             bool retire = expired && row.ExpiryRecordedAt is null;

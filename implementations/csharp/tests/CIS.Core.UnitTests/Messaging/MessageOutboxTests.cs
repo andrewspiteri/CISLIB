@@ -171,7 +171,7 @@ internal sealed class PublicationUnitFixture : IAsyncDisposable
 {
     internal const int ByteCapacity = 1_000_000;
     internal readonly PublicationNumberCodec Codec = new();
-    internal readonly PublicationStore Store = new();
+    internal readonly PublicationStore Store;
     internal readonly PublicationBroker Broker = new();
     internal readonly ScriptedLocalTransactionFactory Transactions = new(32, 32);
     internal readonly ManualTimeProvider Clock = new(DateTimeOffset.UnixEpoch);
@@ -183,8 +183,10 @@ internal sealed class PublicationUnitFixture : IAsyncDisposable
     internal readonly MessageOutboxPublisher Publisher;
     internal int Wakes;
 
-    internal PublicationUnitFixture(bool finite = false)
+    internal PublicationUnitFixture(bool finite = false, Action<MessagingOptions>? configure = null, PublicationStore? store = null)
     {
+        Store = store ?? new PublicationStore();
+
         var options = new MessagingOptions
         {
             MaximumPayloadBytes = 16,
@@ -193,6 +195,7 @@ internal sealed class PublicationUnitFixture : IAsyncDisposable
             MaximumConcurrentDeliveries = 2,
             MaximumOutstandingRequests = 4
         };
+        configure?.Invoke(options);
         if (finite)
         {
             var policy = new MessageDeliveryExpiryPolicy("source", 1, TimeSpan.FromSeconds(5));
@@ -278,7 +281,7 @@ internal sealed class PublicationBroker : IMessageDeliveryExpiryPublisher, IMess
     }
 }
 
-internal sealed class PublicationStore : IMessagingStore, IMessageDeliveryExpiryStore
+internal class PublicationStore : IMessagingStore, IMessageDeliveryExpiryStore
 {
     public Task<bool> AttachReplyAsync(ILocalTransactionContext context, MessageReplyAttachment attachment,
         CancellationToken cancellationToken = default)
@@ -306,6 +309,7 @@ internal sealed class PublicationStore : IMessagingStore, IMessageDeliveryExpiry
     internal Exception? FiniteSettlementFault;
     internal Func<MessagePublicationOutcomeUpdate, CancellationToken, Task<MessagePublicationOutcomeResult>>? OnFiniteSettlement;
     internal Func<MessageReservationRequest, IReadOnlyList<MessageReservation>>? OnReserve;
+    internal Task<IReadOnlyList<MessageReservation>>? PendingReservation;
     internal Func<MessageObservationRequest, CancellationToken, Task<MessageStoreObservation>>? OnObserve;
 
     public bool SupportsDeliveryExpiry
@@ -335,7 +339,8 @@ internal sealed class PublicationStore : IMessagingStore, IMessageDeliveryExpiry
         };
     }
     public Task<IReadOnlyList<MessageReservation>> ReserveAsync(ILocalTransactionContext context, MessageReservationRequest request, CancellationToken cancellationToken = default)
-        => Task.FromResult<IReadOnlyList<MessageReservation>>((OnReserve?.Invoke(request) ?? Rows).Select(row => row with { Owner = request.Owner }).ToArray());
+        => PendingReservation ?? Task.FromResult<IReadOnlyList<MessageReservation>>(
+            (OnReserve?.Invoke(request) ?? Rows).Select(row => row with { Owner = request.Owner }).ToArray());
     public Task<EncodedMessage?> ReadReservedMessageAsync(ILocalTransactionContext context, MessageReservation reservation, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref ReadCalls);

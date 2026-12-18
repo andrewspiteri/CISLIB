@@ -16,6 +16,7 @@ public sealed partial class RabbitMqTransport
         private readonly string route;
         private readonly bool reply;
         private readonly Func<IMessageDelivery, CancellationToken, Task> dispatch;
+        private readonly RabbitMqOrderedDispatch? ordered;
         private readonly SemaphoreSlim nativeGate = new(1, 1);
         private readonly TaskCompletionSource initialRegistration = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private string? tag;
@@ -26,7 +27,7 @@ public sealed partial class RabbitMqTransport
         private int registered;
 
         internal ConsumerOwner(RabbitMqTransport transport, IChannel channel, string alias, string route, bool reply,
-            Func<IMessageDelivery, CancellationToken, Task> dispatch)
+            Func<IMessageDelivery, CancellationToken, Task> dispatch, RabbitMqOrderedDispatch? ordered)
         {
             this.transport = transport;
             this.channel = channel;
@@ -34,6 +35,7 @@ public sealed partial class RabbitMqTransport
             this.route = route;
             this.reply = reply;
             this.dispatch = dispatch;
+            this.ordered = ordered;
         }
 
         internal bool IsStopped => Volatile.Read(ref stopped) != 0;
@@ -71,20 +73,45 @@ public sealed partial class RabbitMqTransport
             }
         }
 
-        internal async Task ReceiveAsync(object sender, BasicDeliverEventArgs args)
+        internal Task ReceiveAsync(object sender, BasicDeliverEventArgs args)
         {
             lock (gate)
             {
                 if (IsStopped)
                 {
-                    return;
+                    return Task.CompletedTask;
                 }
                 active++;
             }
-            await using var delivery = new NativeDelivery(this, args);
+
+            if (ordered is null)
+            {
+                return DispatchAsync(new NativeDelivery(this, args));
+            }
+
+            // Count the entire dispatch as active. Only release the borrowed buffer early, after Core
+            // has acquired process-wide admission, decoded its own copy and assigned the delivery a turn.
+            var delivery = new OrderedDelivery(this, args, ordered);
+            _ = DispatchAsync(delivery);
+            return delivery.Owned.Task;
+        }
+
+        private async Task DispatchAsync(NativeDelivery delivery)
+        {
+            bool reserved = false;
             try
             {
                 await transport.dispatchReady.Task.ConfigureAwait(false);
+                if (ordered is not null)
+                {
+                    await ordered.ReserveAsync().ConfigureAwait(false);
+                    reserved = true;
+                    if (IsStopped || delivery.HasLostConnection())
+                    {
+                        return;
+                    }
+                }
+
                 await dispatch(delivery, transport.lifetime.Token).ConfigureAwait(false);
                 if (!delivery.IsSettled && !IsStopped)
                 {
@@ -108,10 +135,23 @@ public sealed partial class RabbitMqTransport
             {
                 transport.RecordCallbackFault(error);
                 RequestStop("messaging.dispatch.failed");
-                throw;
+                if (ordered is null)
+                {
+                    throw;
+                }
             }
             finally
             {
+                await delivery.DisposeAsync().ConfigureAwait(false);
+                if (delivery is OrderedDelivery admitted)
+                {
+                    if (reserved)
+                    {
+                        ordered!.Exit(admitted.Key);
+                    }
+                    admitted.Owned.TrySetResult();
+                }
+
                 lock (gate)
                 {
                     active--;
@@ -243,10 +283,35 @@ public sealed partial class RabbitMqTransport
             return RabbitMqText.Text(text, name, maximum);
         }
 
-        private sealed class NativeDelivery : IMessageDelivery
+        private sealed class OrderedDelivery(ConsumerOwner consumer, BasicDeliverEventArgs delivery,
+            RabbitMqOrderedDispatch scheduler) : NativeDelivery(consumer, delivery), IOrderedMessageDelivery
+        {
+            internal TaskCompletionSource Owned { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            internal string? Key
+            {
+                get; private set;
+            }
+
+            public async ValueTask<bool> EnterTurnAsync(MessageEnvelope envelope)
+            {
+                Task ready = scheduler.Enter(envelope, out string key);
+                Key = key;
+                Body = default;
+                Owned.SetResult();
+                await ready.ConfigureAwait(false);
+                if (HasLostConnection())
+                {
+                    throw new DeliveryConnectionLostException();
+                }
+                return !Stopped;
+            }
+        }
+
+        private class NativeDelivery : IMessageDelivery
         {
             private readonly ConsumerOwner owner;
-            private readonly BasicDeliverEventArgs args;
+            private readonly ulong tag;
+            private readonly string? userId;
             private readonly long generation;
             private readonly object gate = new();
             private RabbitMqEvidenceRegistry.IssuedEvidence? issued;
@@ -257,14 +322,23 @@ public sealed partial class RabbitMqTransport
             internal NativeDelivery(ConsumerOwner owner, BasicDeliverEventArgs args)
             {
                 this.owner = owner;
-                this.args = args;
+                tag = args.DeliveryTag;
+                userId = args.BasicProperties.UserId;
+                Body = args.Body;
                 generation = Volatile.Read(ref owner.transport.connectionGeneration);
                 Metadata = owner.Metadata(args);
             }
 
-            public ReadOnlyMemory<byte> Body => args.Body;
+            public ReadOnlyMemory<byte> Body
+            {
+                get; protected set;
+            }
+            protected bool Stopped => owner.IsStopped;
             public string SubscriptionAlias => owner.alias;
-            public MessageDeliveryMetadata Metadata { get; }
+            public MessageDeliveryMetadata Metadata
+            {
+                get;
+            }
             internal bool IsSettled => Volatile.Read(ref settled) != 0;
 
             public ValueTask<MessageNativeEvidence?> GetNativeEvidenceAsync(CancellationToken cancellationToken = default)
@@ -275,7 +349,7 @@ public sealed partial class RabbitMqTransport
                     ObjectDisposedException.ThrowIf(disposed, this);
                     if (!evidenceRead)
                     {
-                        issued = owner.transport.evidence.Issue(args.BasicProperties.UserId);
+                        issued = owner.transport.evidence.Issue(userId);
                         evidenceRead = true;
                     }
                     return ValueTask.FromResult(issued?.Evidence);
@@ -320,11 +394,16 @@ public sealed partial class RabbitMqTransport
                         }
                         if (negative)
                         {
-                            await owner.channel.BasicNackAsync(args.DeliveryTag, false, requeue, cancellationToken).ConfigureAwait(false);
+                            await owner.channel.BasicNackAsync(tag, false, requeue, cancellationToken).ConfigureAwait(false);
+                            if (requeue && owner.ordered is not null)
+                            {
+                                // Do not let a prefetched successor overtake the returned delivery.
+                                owner.RequestStop("messaging.ordered.requeued");
+                            }
                         }
                         else
                         {
-                            await owner.channel.BasicAckAsync(args.DeliveryTag, false, cancellationToken).ConfigureAwait(false);
+                            await owner.channel.BasicAckAsync(tag, false, cancellationToken).ConfigureAwait(false);
                         }
                     }
                     finally
@@ -347,7 +426,7 @@ public sealed partial class RabbitMqTransport
                 }
             }
 
-            private bool HasLostConnection() => generation != Volatile.Read(ref owner.transport.connectionGeneration)
+            internal bool HasLostConnection() => generation != Volatile.Read(ref owner.transport.connectionGeneration)
                 || owner.transport.connection?.IsOpen != true;
 
             public ValueTask DisposeAsync()

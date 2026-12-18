@@ -62,6 +62,13 @@ public sealed partial class RabbitMqTransport : IMessageTransport, IMessageDeliv
         {
             throw new ArgumentException("The provider reply callback alias is reserved.");
         }
+        foreach (string alias in settings.OrderedSubscriptions.Keys)
+        {
+            if (!snapshot.Subscriptions.Any(item => item.Alias == alias && snapshot.GetRoute(item.RouteAlias).Kind == MessageKind.Event))
+            {
+                throw new ArgumentException("Ordering requires a registered event subscription.");
+            }
+        }
         available = new(snapshot.Settings.PublisherConcurrency, snapshot.Settings.PublisherConcurrency);
     }
 
@@ -192,9 +199,13 @@ public sealed partial class RabbitMqTransport : IMessageTransport, IMessageDeliv
     private async Task StartConsumerAsync(string alias, string route, string queue, int concurrency, int prefetch,
         bool reply, Func<IMessageDelivery, CancellationToken, Task> dispatch, CancellationToken cancellationToken)
     {
+        // RabbitMQ dispatches callbacks in parallel when configured above one. Ordered ingress must assign
+        // positions serially before independent groups can use the configured handler concurrency.
+        var ordered = settings.OrderedSubscriptions.TryGetValue(alias, out var selector)
+            ? new RabbitMqOrderedDispatch(concurrency, prefetch, selector) : null;
         IChannel channel = await connection!.CreateChannelAsync(new CreateChannelOptions(false, false,
-            consumerDispatchConcurrency: checked((ushort)concurrency)), cancellationToken).ConfigureAwait(false);
-        var owner = new ConsumerOwner(this, channel, alias, route, reply, dispatch);
+            consumerDispatchConcurrency: checked((ushort)(ordered is null ? concurrency : 1))), cancellationToken).ConfigureAwait(false);
+        var owner = new ConsumerOwner(this, channel, alias, route, reply, dispatch, ordered);
         consumers.Add(owner);
         await channel.BasicQosAsync(0, checked((ushort)prefetch), false, cancellationToken).ConfigureAwait(false);
         var consumer = new NativeConsumer(channel, owner);
@@ -292,15 +303,21 @@ public sealed partial class RabbitMqTransport : IMessageTransport, IMessageDeliv
         }
         finally
         {
-            lock (gate)
-            {
-                activePublications--;
-                if (activePublications == 0)
-                {
-                    publicationDrain?.TrySetResult();
-                }
-            }
+            ExitPublication();
             available.Release();
+        }
+    }
+
+    /// <summary>Releases one native send or pre-reservation observation before closing its channel.</summary>
+    private void ExitPublication()
+    {
+        lock (gate)
+        {
+            activePublications--;
+            if (activePublications == 0)
+            {
+                publicationDrain?.TrySetResult();
+            }
         }
     }
 
@@ -447,6 +464,18 @@ public sealed partial class RabbitMqTransport : IMessageTransport, IMessageDeliv
             try
             {
                 await publisher.Channel.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                failures.Add(error);
+            }
+        }
+        if (capacityProbe is { } probe)
+        {
+            capacityProbe = null;
+            try
+            {
+                await probe.DisposeAsync().ConfigureAwait(false);
             }
             catch (Exception error)
             {

@@ -146,28 +146,30 @@ public sealed partial class PostgreSqlMessagingStore
     private async Task<MessageExpiryBacklogObservation> ObserveExpiryAsync(DbConnection connection, DbTransaction transaction,
         MessageObservationRequest request, CancellationToken token)
     {
+        // Scalar bounds let PostgreSQL stop at the first future deadline on ordered index scans.
+        // The payload queue also includes recorded expiry, even if the clock has moved back.
         await using DbCommand command = Command(connection, transaction, $"""
             WITH observation AS MATERIALIZED (SELECT clock_timestamp() AS at),
             retirement AS MATERIALIZED
             (
-                SELECT expiry_deadline AS due FROM {Outbox} CROSS JOIN observation
+                SELECT expiry_deadline AS due FROM {Outbox}
                 WHERE application=@application AND environment=@environment AND expiry_policy_id IS NOT NULL
                     AND (@expiry_store::text IS NULL OR expiry_store_alias=@expiry_store)
-                    AND state NOT IN (2,4) AND expiry_recorded_at IS NULL AND expiry_deadline<=observation.at
+                    AND state NOT IN (2,4) AND expiry_recorded_at IS NULL AND expiry_deadline<=(SELECT at FROM observation)
                 ORDER BY expiry_deadline,record_id LIMIT @witness
             ), payloads AS MATERIALIZED
             (
-                SELECT expiry_deadline AS due FROM {Outbox} CROSS JOIN observation
+                SELECT expiry_deadline AS due FROM {Outbox}
                 WHERE application=@application AND environment=@environment AND expiry_policy_id IS NOT NULL
                     AND (@expiry_store::text IS NULL OR expiry_store_alias=@expiry_store) AND envelope IS NOT NULL
-                    AND (expiry_recorded_at IS NOT NULL OR expiry_deadline<=observation.at)
+                    AND (expiry_recorded_at IS NOT NULL OR expiry_deadline<=(SELECT at FROM observation))
                 ORDER BY expiry_deadline,record_id LIMIT @witness
             ), metadata AS MATERIALIZED
             (
-                SELECT expiry_metadata_deadline AS due FROM {Outbox} CROSS JOIN observation
+                SELECT expiry_metadata_deadline AS due FROM {Outbox}
                 WHERE application=@application AND environment=@environment AND expiry_policy_id IS NOT NULL
                     AND (@expiry_store::text IS NULL OR expiry_store_alias=@expiry_store)
-                    AND expiry_metadata_deadline<=observation.at
+                    AND expiry_metadata_deadline<=(SELECT at FROM observation)
                 ORDER BY expiry_metadata_deadline,record_id LIMIT @witness
             )
             SELECT observation.at,budget.last_expiry_maintenance_at,
