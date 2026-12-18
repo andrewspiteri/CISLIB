@@ -237,7 +237,11 @@ public sealed partial class RabbitMqOrderingBoundaryTests
             MessageSubscriptionDefinition<int> Subscription(string alias) => new(alias, "Ledger", "events", codec,
                 _ => throw new InvalidOperationException(), (_, _, _, _) =>
                     ValueTask.FromResult(new CapabilityTarget(local.Application, local.Environment)),
-                ["fixture.handle"], new() { Prefetch = prefetch, Concurrency = 1 });
+                ["fixture.handle"], new()
+                {
+                    Prefetch = prefetch,
+                    Concurrency = 1
+                });
             List<MessageRouteDefinition> routes = [new MessageRouteDefinition<int>("events", MessageKind.Event, codec,
                 allowNoSubscribers: false, allowsFiniteDeliveryExpiry: true)];
             if (profile == "two-routes")
@@ -284,7 +288,8 @@ public sealed partial class RabbitMqOrderingBoundaryTests
             {
                 switch (name)
                 {
-                    case "get_IsOpen": return ChannelOpen;
+                    case "get_IsOpen":
+                        return ChannelOpen;
                     case "DisposeAsync":
                         Disposed++;
                         return DisposeFault is null ? new ValueTask(Disposing ?? Task.CompletedTask) : ValueTask.FromException(DisposeFault);
@@ -292,7 +297,8 @@ public sealed partial class RabbitMqOrderingBoundaryTests
                         Assert.AreEqual(queue, args[0]);
                         Reads++;
                         return Read?.Invoke((CancellationToken)args[1]!) ?? Task.FromResult(Depth);
-                    default: throw new InvalidOperationException(name);
+                    default:
+                        throw new InvalidOperationException(name);
                 }
             });
         }

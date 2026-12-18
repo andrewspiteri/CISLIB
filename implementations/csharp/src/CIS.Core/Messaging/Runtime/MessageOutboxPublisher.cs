@@ -40,7 +40,10 @@ internal sealed record MessagePumpResult(int Reserved, TransactionCompletion? Re
 {
     /// <summary>Whether this committed batch filled its effective limit without a zero-credit fallback.</summary>
     /// <example>Two reserved rows fill a grant of two even when the configured maximum is 32.</example>
-    internal bool FilledBatch { get; init; }
+    internal bool FilledBatch
+    {
+        get; init;
+    }
 
     internal int Attempted => Attempts.Count(item => item.Published);
     internal int Confirmed => Attempts.Count(item => item.Published && item.Result?.Disposition == MessagePublicationDisposition.Confirmed);

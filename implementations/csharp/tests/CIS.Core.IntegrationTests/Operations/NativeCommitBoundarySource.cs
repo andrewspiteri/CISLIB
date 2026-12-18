@@ -17,8 +17,14 @@ internal sealed class NativeCommitBoundarySource(DbDataSource inner) : DbDataSou
     internal int TransactionDisposals;
     internal int ConnectionDisposals;
 
-    internal Func<DbCommand, CancellationToken, Task<object?>>? ExecuteScalarOverride { get; set; }
-    internal Func<DbCommand, CommandBehavior, CancellationToken, Task<DbDataReader>>? ExecuteReaderOverride { get; set; }
+    internal Func<DbCommand, CancellationToken, Task<object?>>? ExecuteScalarOverride
+    {
+        get; set;
+    }
+    internal Func<DbCommand, CommandBehavior, CancellationToken, Task<DbDataReader>>? ExecuteReaderOverride
+    {
+        get; set;
+    }
 
     internal void FailAfterNextCommit() => Interlocked.Exchange(ref failCommit, 1);
 
