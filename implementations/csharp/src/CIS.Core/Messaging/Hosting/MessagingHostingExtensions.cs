@@ -92,7 +92,8 @@ public static class MessagingHostingExtensions
             root.GetRequiredService<MessagingResourceBudget>(), root.GetRequiredService<MessageOutbox>(),
             root.GetRequiredService<MessageOutboxPublisher>(), root.GetRequiredService<MessageDispatcher>(),
             root.GetRequiredService<MessagingInstrumentation>(), root.GetRequiredService<LocalApplicationIdentity>(),
-                root.GetService<IHealthMonitorFactory>(), root.GetService<ILogger<MessagingRuntime>>(), root.GetService<TimeProvider>());
+                root.GetService<IHealthMonitorFactory>(), root.GetService<ILogger<MessagingRuntime>>(), root.GetService<TimeProvider>(),
+                root.GetServices<IMessagePublicationSchedule>().SingleOrDefault());
             if (root.GetService<MessageRequestCoordinator>() is { } coordinator)
             {
                 root.GetRequiredService<MessageOutbox>().BindRequests(coordinator);

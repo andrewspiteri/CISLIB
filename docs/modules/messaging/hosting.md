@@ -1,3 +1,13 @@
+---
+title: "Messaging hosting and actual drain"
+type: document
+status: draft
+owner: CISLIB
+review_cadence: on change
+cis:
+  stable_id: cislib.document.modules.messaging.hosting
+---
+
 # Messaging hosting and actual drain
 
 When [Audit](../audit/README.md) is selected, configure its definition before
@@ -83,11 +93,50 @@ unexpected background faults and shutdown still make Messaging unready for eithe
 option value. Native automatic recovery remains the sole reconnect/topology owner.
 There is no second consumer registration loop.
 
-Each pump refreshes a bounded store observation outside scrape callbacks. A store
+By default each pump refreshes a bounded store observation outside scrape callbacks. A store
 failure invalidates the retained observation and readiness. Normal polling emits
 no success log. Repeated failures share an eight-message lifetime diagnostic
 budget and a monotonic 30-second spacing; diagnostics contain a fixed safe code.
 An unexpected background fault remains visible and is preserved at actual stop.
+
+### Optional publisher scheduling
+
+Applications sharing one outbox across independently supervised publishers and
+staging hosts can register one singleton [IMessagePublicationSchedule](../../../implementations/csharp/src/CIS.Core/Messaging/Contracts/IMessagePublicationSchedule.cs)
+before calling `AddCisMessaging()`. Use the same singleton in the store and the
+runtime. For example, a staging-only replica with another process responsible
+for **every** outgoing route can register the following policy.
+
+```csharp
+services.AddSingleton<IMessagePublicationSchedule>(new PassivePublisher());
+
+sealed class PassivePublisher : IMessagePublicationSchedule
+{
+    public TimeSpan? Delay => null;
+    public TimeSpan ObservationInterval => TimeSpan.FromSeconds(1);
+    public event Action? Changed { add { } remove { } }
+}
+```
+
+The runtime checks the local delay before broker credit and before opening a
+reservation transaction. Null means passive, zero means due and a positive
+value up to one second requests a timed recheck. Store pending work locally
+before raising `Changed`. The existing coalesced wake interrupts the wait.
+Sample the remaining time against a monotonic clock and consume a pending hint
+only in the search. Recheck authorization and fencing in the normal reservation.
+Plan a bounded fallback even if every hint is lost. No callback may block on a
+broker or database. A full confirmed batch can drain immediately.
+
+The runtime continues startup, broker supervision and one independent store
+observation at a time on all participants. Choose an observation interval from
+10 ms to one second and budget one connection for that work during a publication.
+Readiness requires a successful observation within five seconds. A read started
+before a publication failure cannot clear the new fault. The host joins both
+loops and removes the subscription on stop. See the [runtime tests](../../../implementations/csharp/tests/CIS.Core.UnitTests/Messaging/MessagePublisherTests.Schedule.cs)
+for interruption, stale health and blocked broker examples. No scheduler is
+registered automatically.
+
+### Shutdown
 
 Shutdown first closes caller and dispatcher admission, cancels local request
 waits and admitted dispatch cooperatively, and stops native consumer admission.
