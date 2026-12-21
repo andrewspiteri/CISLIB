@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CIS.Healthcheck;
 using CIS.Messaging;
 using CIS.Transactions;
 using Microsoft.Extensions.DependencyInjection;
@@ -283,7 +284,8 @@ public sealed partial class MessagePublisherTests
             return Task.CompletedTask;
         };
 
-        await using var runtime = host.CreateRuntime(schedule, host.Fixture.Clock);
+        var health = new ScheduleHealth();
+        await using var runtime = host.CreateRuntime(schedule, host.Fixture.Clock, health);
         try
         {
             await runtime.StartAsync(CancellationToken.None).WaitAsync(ScheduleTimeout);
@@ -291,8 +293,11 @@ public sealed partial class MessagePublisherTests
             await observing.Task.WaitAsync(ScheduleTimeout);
             host.Fixture.Clock.Advance(TimeSpan.FromSeconds(4));
             Assert.IsTrue(runtime.IsReady);
-            host.Fixture.Clock.Advance(TimeSpan.FromTicks(1));
+            Assert.IsFalse(health.Flagged);
+            host.Fixture.Clock.Advance(TimeSpan.FromMilliseconds(1));
             Assert.IsFalse(runtime.IsReady);
+            await health.Expired.Task.WaitAsync(ScheduleTimeout);
+            Assert.IsTrue(health.Flagged);
             Assert.AreEqual(2, host.Observations);
         }
         finally
@@ -301,7 +306,7 @@ public sealed partial class MessagePublisherTests
         }
 
         using var timeout = new CancellationTokenSource(ScheduleTimeout);
-        while (!runtime.IsReady)
+        while (!runtime.IsReady || health.Flagged)
         {
             await Task.Delay(10, timeout.Token);
         }
@@ -364,8 +369,27 @@ public sealed partial class MessagePublisherTests
         }
 
         Assert.IsFalse(await next.Task.WaitAsync(ScheduleTimeout));
+        using var recovery = new CancellationTokenSource(ScheduleTimeout);
+        while (Volatile.Read(ref host.Observations) < 5)
+        {
+            await Task.Delay(10, recovery.Token);
+        }
+
+        Assert.IsFalse(runtime.IsReady, "Observations cannot clear a broken reservation path.");
+        host.Fixture.Store.OnReserve = _ =>
+        {
+            Volatile.Write(ref due, 0);
+            return [];
+        };
+        Volatile.Write(ref due, 1);
+        schedule.Signal();
+        while (!runtime.IsReady)
+        {
+            await Task.Delay(10, recovery.Token);
+        }
+
         await runtime.StopAsync().WaitAsync(ScheduleTimeout);
-        Assert.AreEqual(1, host.Probes);
+        Assert.AreEqual(2, host.Probes);
         Assert.AreEqual(0, host.Fixture.Broker.Calls);
     }
 
@@ -565,10 +589,11 @@ public sealed partial class MessagePublisherTests
             };
         }
 
-        internal MessagingRuntime CreateRuntime(IMessagePublicationSchedule schedule, TimeProvider? clock = null) =>
+        internal MessagingRuntime CreateRuntime(IMessagePublicationSchedule schedule, TimeProvider? clock = null,
+            IHealthMonitorFactory? health = null) =>
             new(Fixture.Snapshot, new(Fixture.Snapshot), Fixture.Store, Fixture.Transactions, Fixture.Broker,
                 Fixture.Resources, Fixture.Outbox, publisher, dispatcher, new(Fixture.Snapshot), Fixture.Identity,
-                timeProvider: clock, schedule: schedule);
+                health: health, timeProvider: clock, schedule: schedule);
 
         public async ValueTask DisposeAsync()
         {
@@ -577,6 +602,34 @@ public sealed partial class MessagePublisherTests
             await Fixture.DisposeAsync();
             await services.DisposeAsync();
         }
+    }
+
+    /// <summary>Exposes the condition visible to the host while the store observation is held.</summary>
+    private sealed class ScheduleHealth : IHealthMonitorFactory, IConditionMonitor
+    {
+        internal readonly TaskCompletionSource Expired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal volatile bool Flagged;
+        public Guid MonitorId { get; } = Guid.NewGuid();
+        public string Name => "Messaging";
+        public bool IsCritical => true;
+        public IConditionMonitor CreateCondition(ConditionMonitorOptions options)
+        {
+            Flagged = options.InitiallyFlagged;
+            return this;
+        }
+        public void Flag(HealthDiagnostic? diagnostic = null)
+        {
+            Flagged = true;
+            Expired.TrySetResult();
+        }
+        public void Clear() => Flagged = false;
+        public void Withdraw() { }
+        public Task WaitForDisposalAsync(CancellationToken waitCancellation = default) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public void ReportMeasurement(HealthMeasurement measurement) => throw new NotSupportedException();
+        public IConsecutiveFailureMonitor CreateConsecutiveFailures(ConsecutiveFailureMonitorOptions options) => throw new NotSupportedException();
+        public INumericThresholdMonitor CreateNumericThreshold(NumericThresholdMonitorOptions options) => throw new NotSupportedException();
+        public IAvailabilityMonitor CreateAvailability(AvailabilityMonitorOptions options) => throw new NotSupportedException();
     }
 
     /// <summary>Supplies one delayed, passive or due decision per sample and exposes the actual subscription lifetime.</summary>

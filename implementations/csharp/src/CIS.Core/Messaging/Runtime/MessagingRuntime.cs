@@ -13,6 +13,7 @@ namespace CIS.Messaging;
 internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
 {
     private readonly object gate = new();
+    private readonly object readinessUpdates = new();
     private readonly MessagingSnapshot snapshot;
     private readonly IMessagingStore store;
     private readonly ILocalTransactionFactory transactions;
@@ -41,6 +42,7 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
     private bool closing;
     private bool started;
     private bool storeAvailable;
+    private bool publicationFailed;
     private long? lastDiagnostic;
     private int diagnosticsRemaining = 8;
 
@@ -91,7 +93,7 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
             lock (gate)
             {
                 return started && !closing && storeAvailable && loopFault is null
-                    && (schedule is null || clock.GetElapsedTime(lastObservation) <= TimeSpan.FromSeconds(5))
+                    && (schedule is null || clock.GetElapsedTime(lastObservation) <= HealthLifetime)
                     && (!requireTransport || transport.IsReady);
             }
         }
@@ -192,7 +194,7 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
                 MessagePumpResult pumped = await publisher.PumpAsync(token).ConfigureAwait(false);
                 if (pumped.Attempts.Any(attempt => attempt.SettlementFault is not null))
                 {
-                    SetStoreUnavailable();
+                    SetStoreUnavailable(publication: true);
                     ReportFailure("messaging.store_unavailable");
                 }
                 else
@@ -201,6 +203,19 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
                     {
                         await ObserveStoreAsync(token).ConfigureAwait(false);
                         UpdateReadiness();
+                    }
+                    else if (pumped.ReservationCompletion?.Outcome == TransactionOutcome.Committed)
+                    {
+                        lock (gate)
+                        {
+                            // A health read alone cannot prove the reservation path recovered.
+                            // Require an observation begun after this successful pump as well.
+                            if (publicationFailed)
+                            {
+                                publicationFailed = false;
+                                storeFailureVersion++;
+                            }
+                        }
                     }
                     // A full, durably confirmed grant justifies checking for more work. The next
                     // pump must sample fresh credit before reserving any further finite records.
@@ -226,7 +241,7 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
             }
             catch (DbException)
             {
-                SetStoreUnavailable();
+                SetStoreUnavailable(publication: true);
                 ReportFailure("messaging.store_unavailable");
             }
             catch (Exception error)
@@ -275,7 +290,7 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
         }).ConfigureAwait(false);
         lock (gate)
         {
-            if (observedVersion != storeFailureVersion)
+            if (publicationFailed || observedVersion != storeFailureVersion)
             {
                 return;
             }
@@ -290,11 +305,12 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
         observations.Observe(observed);
     }
 
-    private void SetStoreUnavailable()
+    private void SetStoreUnavailable(bool publication = false)
     {
         lock (gate)
         {
             storeFailureVersion++;
+            publicationFailed |= publication && schedule is not null;
             storeAvailable = false;
         }
         observations.Observe(null);
@@ -303,13 +319,17 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
 
     private void UpdateReadiness()
     {
-        if (IsReady)
+        // Serialize the condition with other writers so a late clear cannot undo a newer fault.
+        lock (readinessUpdates)
         {
-            readiness?.Clear();
-        }
-        else
-        {
-            readiness?.Flag(Diagnostic("messaging.unavailable"));
+            if (IsReady)
+            {
+                readiness?.Clear();
+            }
+            else
+            {
+                readiness?.Flag(Diagnostic("messaging.unavailable"));
+            }
         }
     }
 

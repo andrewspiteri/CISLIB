@@ -7,13 +7,14 @@ internal sealed partial class MessagingRuntime
 {
     private static readonly TimeSpan MaximumDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MinimumDelay = TimeSpan.FromMilliseconds(10);
+    private static readonly TimeSpan HealthLifetime = TimeSpan.FromSeconds(5);
     private readonly IMessagePublicationSchedule? schedule;
     private readonly TimeSpan observationInterval;
     private long lastObservation;
     private long storeFailureVersion;
 
     /// <summary>Subscribes before the first decision. A missed signal has a bounded fallback.
-    /// Both tasks belong to the runtime and settle before the transport is released.</summary>
+    /// All tasks belong to the runtime and settle before the transport is released.</summary>
     private async Task RunScheduledAsync(IMessagePublicationSchedule policy)
     {
         try
@@ -21,10 +22,11 @@ internal sealed partial class MessagingRuntime
             policy.Changed += publisher.Wake;
             try
             {
+                Task freshness = MonitorFreshnessAsync(loopStopping.Token);
                 Task refresh = RefreshStoreAsync(loopStopping.Token);
                 Task publish = RunPublisherAsync();
-                await Task.WhenAny(refresh, publish).ConfigureAwait(false);
-                await Task.WhenAll(refresh, publish, loopStopping.CancelAsync()).ConfigureAwait(false);
+                await Task.WhenAny(refresh, publish, freshness).ConfigureAwait(false);
+                await Task.WhenAll(refresh, publish, freshness, loopStopping.CancelAsync()).ConfigureAwait(false);
             }
             finally
             {
@@ -74,6 +76,41 @@ internal sealed partial class MessagingRuntime
         if (clock.GetElapsedTime(began) < MinimumDelay && delay >= MinimumDelay)
         {
             await Task.Delay(MinimumDelay, token).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Withdraws the host condition even when a pending observation cannot report its own
+    /// expiry. For example, a stalled pool checkout must not leave the previous success visible.
+    /// This timer only reads the local clock. It never requests another store transaction.</summary>
+    private async Task MonitorFreshnessAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                TimeSpan remaining;
+                lock (gate)
+                {
+                    remaining = HealthLifetime - clock.GetElapsedTime(lastObservation);
+                }
+
+                if (remaining < TimeSpan.Zero)
+                {
+                    UpdateReadiness();
+                    remaining = HealthLifetime;
+                }
+
+                // The observation remains valid at exactly five seconds. Round beyond the boundary.
+                await Task.Delay(remaining + TimeSpan.FromMilliseconds(1), clock, token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Shutdown owns the condition from this point.
+        }
+        catch (Exception error)
+        {
+            FailPublisher(error);
         }
     }
 

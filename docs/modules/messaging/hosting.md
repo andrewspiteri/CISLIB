@@ -130,9 +130,12 @@ broker or database. A full confirmed batch can drain immediately.
 The runtime continues startup, broker supervision and one independent store
 observation at a time on all participants. Choose an observation interval from
 10 ms to one second and budget one connection for that work during a publication.
-Readiness requires a successful observation within five seconds. A read started
-before a publication failure cannot clear the new fault. The host joins both
-loops and removes the subscription on stop. See the [runtime tests](../../../implementations/csharp/tests/CIS.Core.UnitTests/Messaging/MessagePublisherTests.Schedule.cs)
+Readiness requires a successful observation within five seconds. A separate local
+timer flags the host condition even while the observation waits for a connection.
+After a publication database fault, a committed reservation turn and a new store
+observation must succeed in that order. A passive host can recover a read failure
+through its next successful observation. The host joins all loops and removes
+the subscription on stop. See the [runtime tests](../../../implementations/csharp/tests/CIS.Core.UnitTests/Messaging/MessagePublisherTests.Schedule.cs)
 for interruption, stale health and blocked broker examples. No scheduler is
 registered automatically.
 
