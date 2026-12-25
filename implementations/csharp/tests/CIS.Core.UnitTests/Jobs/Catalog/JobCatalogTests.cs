@@ -12,6 +12,34 @@ namespace CIS.Tests.UnitTests.Jobs.Catalog;
 public sealed class JobCatalogTests
 {
     [TestMethod]
+    public void ModeAndCapabilityListsAreDistinctAndBoundedBeforeRegistration()
+    {
+        const JobExecutionMode continuous = JobExecutionMode.Continuous;
+        const JobExecutionMode scheduled = JobExecutionMode.Scheduled;
+        static JobDefinition Define(JobExecutionMode[] modes, string[] capabilities) =>
+            new("wallet", "compact", "Compaction", "maintenance", modes, capabilities);
+
+        string[] full = Enumerable.Range(1, 8).Select(i => $"jobs.execute{i}").ToArray();
+        Assert.AreEqual(8, Define([continuous, scheduled], full).ExecuteCapabilities.Count);
+        foreach (var modes in new JobExecutionMode[][] { [], [continuous, continuous], [(JobExecutionMode)20], [continuous, scheduled, continuous] })
+        {
+            Assert.Throws<ArgumentException>(() => Define(modes, full));
+        }
+        foreach (var capabilities in new string[][] { [], [full[0], full[0]], [.. full, "jobs.extra"] })
+        {
+            Assert.Throws<ArgumentException>(() => Define([continuous], capabilities));
+        }
+
+        var services = new ServiceCollection();
+        var category = new JobCategoryDefinition("wallet-service", "maintenance", "Maintenance");
+        services.AddCisJobCategory(category);
+        Assert.ThrowsExactly<ArgumentException>(() => services.AddCisJobCategory(category));
+        services.AddCisContinuousJob<WalletJob>(Definition());
+        services.AddCisContinuousJob<WalletJob>(Definition("wallet.other"));
+        Assert.HasCount(1, services.Where(item => item.ServiceType == typeof(WalletJob)).ToArray());
+    }
+
+    [TestMethod]
     public void PortableDefinitionOwnsItsModesCapabilitiesAndOrdinalIdentity()
     {
         JobExecutionMode[] modes = [JobExecutionMode.Continuous];

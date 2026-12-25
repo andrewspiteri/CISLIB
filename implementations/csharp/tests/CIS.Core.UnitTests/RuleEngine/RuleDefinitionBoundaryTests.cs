@@ -7,6 +7,115 @@ namespace CIS.Tests.UnitTests.RuleEngine;
 [TestClass]
 public sealed class RuleDefinitionBoundaryTests
 {
+    [TestMethod]
+    public void SchemaRegistrationRequiresOneRulesetAndDistinctRowlessRevisions()
+    {
+        static RuleDefinition Definition(string id, string revision, RuleRow[]? rows = null) =>
+            new(id, revision, "v1", RuleExecutionMode.FirstMatch,
+                [new("count", "Count", RuleValueKind.Decimal, [RulePresetKind.Decimal], minimumDecimal: 1, maximumDecimal: 10)], rows ?? []);
+        var first = Definition("checks", "r1");
+        var deployed = Definition("checks", "r1", [new("row", 0, RuleState.Enabled, [new("count", RulePresetKind.Any)])]);
+        foreach (var schemas in new RuleDefinition[][]
+        {
+            [], [null!], [first, null!], [first, first], [first, Definition("other", "r2")], [deployed],
+            Enumerable.Repeat(first, 17).ToArray()
+        })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => new Rules(schemas));
+        }
+
+        var rules = new Rules([first, Definition("checks", "r2")]);
+        Assert.AreEqual("checks", rules.RulesetId);
+        Assert.AreEqual("v1", rules.Prepare(deployed).Definition.Version);
+        Assert.ThrowsExactly<ArgumentException>(() => rules.Prepare(Definition("other", "r1")));
+        Assert.ThrowsExactly<ArgumentException>(() => rules.Prepare(Definition("checks", "r3")));
+        Assert.ThrowsExactly<ArgumentException>(() => rules.Prepare(new("checks", "r1", "v2", RuleExecutionMode.FirstMatch, [], [])));
+        Assert.ThrowsExactly<ArgumentException>(() => rules.PrepareSnapshot(null, null));
+        Assert.ThrowsExactly<ArgumentException>(() => rules.PrepareSnapshot(JsonSerializer.SerializeToElement(1), null));
+
+        var decoded = RuleDefinitionCodec.Decode(RuleDefinitionCodec.Encode(deployed));
+        Assert.AreEqual(10m, decoded.Columns.Single().MaximumDecimal);
+        Assert.AreEqual(1m, decoded.Columns.Single().MinimumDecimal);
+    }
+
+    private sealed class Rules(RuleDefinition[] schemas) : RuleEngineConfiguration(schemas);
+
+    [TestMethod]
+    public void CapturedValuesCannotChangeKindOrLoseInvalidInputs()
+    {
+        Assert.AreSame(RuleValue.Null, RuleValue.FromJson(JsonSerializer.SerializeToElement<object?>(null)));
+        Assert.ThrowsExactly<ArgumentException>(() => RuleValue.FromJson(default));
+        Assert.ThrowsExactly<ArgumentException>(() => RuleValue.FromDecimal(""));
+        Assert.ThrowsExactly<ArgumentException>(() => RuleValue.FromDecimal(new string('1', RuleBounds.MaximumDefinitionBytes + 1)));
+        foreach (var read in new Func<object>[]
+        {
+            () => RuleValue.Null.StringValue, () => RuleValue.Null.StringListValue, () => RuleValue.Null.JsonValue,
+            () => RuleValue.Null.DecimalValue, () => RuleValue.Null.DecimalText, () => RuleValue.Null.BooleanValue
+        })
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+            {
+                _ = read();
+            });
+        }
+
+        var entry = KeyValuePair.Create("key", RuleValue.Null);
+        Assert.ThrowsExactly<ArgumentException>(() => new RuleInputSnapshot([entry, entry]));
+        Assert.ThrowsExactly<ArgumentException>(() => new RuleInputSnapshot([new("key", null!)]));
+        Assert.ThrowsExactly<ArgumentException>(() => new RuleInputSnapshot([new("", RuleValue.Null)]));
+        using var deepest = JsonDocument.Parse(new string('[', RuleBounds.MaximumJsonDepth) + "0" + new string(']', RuleBounds.MaximumJsonDepth));
+        var json = RuleValue.FromJson(deepest.RootElement);
+        Assert.ThrowsExactly<ArgumentException>(() => new RuleInputSnapshot([new("nested", json)]));
+    }
+
+    [TestMethod]
+    public void WildcardsEnforceScalarAndEncodedByteLimitsIndependently()
+    {
+        string maximum = new('é', RuleBounds.MaximumStringBytes / 2);
+        Assert.IsTrue(RuleWildcard.Compile(maximum).IsMatch(maximum));
+        var all = RuleWildcard.Compile("*");
+        foreach (string invalid in new[] { maximum + "x", "\ud800", new string('a', RuleBounds.MaximumStringBytes + 1) })
+        {
+            Assert.ThrowsExactly<FormatException>(() => RuleWildcard.Compile(invalid));
+            Assert.ThrowsExactly<ArgumentException>(() => all.IsMatch(invalid));
+        }
+    }
+
+    [TestMethod]
+    public void UnsettledOrInvalidExecutionsCannotExposeMatches()
+    {
+        var row = new RuleRow("one", 0, RuleState.Enabled, [new("field", RulePresetKind.Any)]);
+        Assert.ThrowsExactly<ArgumentException>(() => new RuleEvaluationResult(Guid.Empty, "test", null, RuleExecutionStatus.Completed));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RuleEvaluationResult(Guid.NewGuid(), "test", null, (RuleExecutionStatus)100));
+        Assert.ThrowsExactly<ArgumentException>(() => new RuleEvaluationResult(Guid.NewGuid(), "test", "v1", RuleExecutionStatus.Cancelled, [row]));
+        Assert.Throws<ArgumentException>(() => RuleDefinitionValidator.Validate(new("checks", "v1", "version", RuleExecutionMode.FirstMatch, [], [row])));
+    }
+
+    [TestMethod]
+    public void RuleWireRejectsInvalidContainersAndNonIntegerColumnBounds()
+    {
+        var column = new RuleColumn("field", "Field", RuleValueKind.String, [RulePresetKind.String], 1, 8, 2);
+        var definition = Check(column);
+        var bytes = RuleDefinitionCodec.Encode(definition);
+        var roundTrip = RuleDefinitionCodec.Decode(bytes);
+        Assert.AreEqual(2, roundTrip.Columns.Single().ExactScalarCount);
+        Assert.AreEqual(1, roundTrip.Columns.Single().MinimumUtf8Bytes);
+        Assert.AreEqual(8, roundTrip.Columns.Single().MaximumUtf8Bytes);
+        foreach (string replacement in new[] { "false", "1.5", "2147483648" })
+        {
+            var root = System.Text.Json.Nodes.JsonNode.Parse(bytes)!;
+            root["columns"]![0]!["minimumUtf8Bytes"] = System.Text.Json.Nodes.JsonNode.Parse(replacement);
+            Assert.Throws<ArgumentException>(() => RuleDefinitionCodec.Decode(JsonSerializer.SerializeToUtf8Bytes(root)));
+        }
+        foreach (var field in new[] { "rows", "columns" })
+        {
+            var root = System.Text.Json.Nodes.JsonNode.Parse(bytes)!;
+            root[field] = new System.Text.Json.Nodes.JsonObject();
+            Assert.Throws<ArgumentException>(() => RuleDefinitionCodec.Decode(JsonSerializer.SerializeToUtf8Bytes(root)));
+        }
+        Assert.Throws<ArgumentException>(() => RuleDefinitionCodec.Decode("[]"u8));
+    }
+
     private static RuleDefinition Check(RuleColumn column, RuleMetadataShape? shape = null, JsonElement? metadata = null) =>
         RuleDefinitionValidator.Validate(new("checks", "schema", "v1", RuleExecutionMode.FirstMatch, [column],
             [new("one", 0, RuleState.Enabled, [new(column.Id, RulePresetKind.Any)], metadata: metadata)], metadataShape: shape));

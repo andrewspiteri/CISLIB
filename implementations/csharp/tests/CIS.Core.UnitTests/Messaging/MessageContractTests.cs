@@ -10,6 +10,50 @@ namespace CIS.Tests.UnitTests.Messaging;
 public sealed class MessageContractTests
 {
     [TestMethod]
+    public void TextContractsDistinguishAliasesContractNamesAndBoundedUnicode()
+    {
+        const string legal = "0Aa9._-";
+        Assert.AreEqual(legal, MessageText.Alias(legal, "alias"));
+        Assert.AreEqual("/" + legal, MessageText.Contract("/" + legal, "contract"));
+        foreach (string value in new[] { "", ".a", "-a", "_a", "a/b", "a+", "é", new string('a', 65) })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => MessageText.Alias(value, "alias"));
+        }
+        foreach (string value in new[] { "", "a:b", new string('x', 129) })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => MessageText.Contract(value, "contract"));
+        }
+        Assert.AreEqual("éé", MessageText.Unicode("éé", 4, "name"));
+        foreach (string value in new[] { "", "   ", "a\tb", "ééx", "\ud800", "12345" })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => MessageText.Unicode(value, 4, "name"));
+        }
+
+        var digest = new MessageDigest(new byte[32]);
+        Assert.IsTrue(digest.Equals((object)new MessageDigest(new byte[32])));
+        Assert.IsFalse(digest.Equals((object)new MessageDigest(Enumerable.Repeat((byte)1, 32).ToArray())));
+        Assert.IsFalse(digest.Equals(new object()));
+    }
+
+    [TestMethod]
+    public void PayloadBoundsApplyBeforeAnEnvelopeCanBeOwnedOrHandedOff()
+    {
+        var codec = new PublicationNumberCodec();
+        foreach (var bytes in new[] { Array.Empty<byte>(), new byte[MessagingLimits.MaximumSupportedPayloadBytes + 1] })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MessageEnvelope(Guid.NewGuid(), MessageKind.Event,
+                codec.Contract, "app", "test", DateTimeOffset.UnixEpoch, bytes));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new MessageEnvelope(Guid.NewGuid(), MessageKind.Event,
+                codec.Contract, "app", "test", DateTimeOffset.UnixEpoch, bytes, null, null, null, null, null, null, null, false));
+        }
+
+        Assert.ThrowsExactly<ArgumentNullException>(() => new MessageRequestDefinition<int, int>("Query", "commands", null!, codec,
+            MessageRequestMode.Query, "server", "test"));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new MessageRequestDefinition<int, int>("Query", "commands", codec, null!,
+            MessageRequestMode.Query, "server", "test"));
+    }
+
+    [TestMethod]
     public void PortableNamesAndLogicalIdentitiesAreExactAndIndependentOfDeployment()
     {
         var contract = new MessageContract("/Country.Data_v1-update", 1);

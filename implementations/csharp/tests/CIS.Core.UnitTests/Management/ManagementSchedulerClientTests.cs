@@ -248,6 +248,49 @@ public sealed partial class ManagementSchedulerClientTests
     }
 
     [TestMethod]
+    public async Task CatalogPageParticipationAndSourceActionsUseSeparateNativeEndpoints()
+    {
+        var definition = ResponseValue<ManagementCapabilityDefinition>("scheduler-capability-logical-job-definition");
+        var participation = new ManagementCapabilityParticipation(definition.Key, TriggerId, "1",
+            "2026-12-01T04:05:06.0000000Z", "2026-12-01T04:05:07.0000000Z", "available");
+        var paths = new List<string>();
+        await using var server = await RestHttpLocalServer.StartAsync(async context =>
+        {
+            string path = context.Request.Path.Value!;
+            paths.Add(path);
+            context.Response.ContentType = "application/json";
+            byte[] content = paths.Count switch
+            {
+                1 => ManagementSchedulerWire.EncodeResponse(new ManagementPage<ManagementCapabilityDefinition>([definition])),
+                2 => ManagementSchedulerWire.EncodeResponse(new ManagementPage<ManagementCapabilityParticipation>([participation])),
+                _ => ManagementSchedulerWire.EncodeResponse(new ManagementConfigurationActions(paths.Count == 3 ? Source : TaskId,
+                    [new("configuration.assignment.replace", true, false, "security.denied")]))
+            };
+            await context.Response.Body.WriteAsync(content, context.RequestAborted);
+        });
+
+        var options = OptionsFor();
+        var native = NativeFor(options);
+        native.AllowedOrigins.Add(new Uri(server.Address).GetLeftPart(UriPartial.Authority));
+        native.Handlers.Add(new LocalTransport(server.Address));
+        await using var rest = new HttpRestClient(native);
+        var client = new ManagementSchedulerClient(rest, options);
+        var page = await client.GetCapabilityDefinitionsAsync(AppId);
+        Assert.IsTrue(page.Exchange.Success);
+        Assert.AreEqual(definition.Key, page.Exchange.Value!.Items.Single().Key);
+        var reported = await client.GetCapabilityParticipationAsync(AppId);
+        Assert.IsTrue(reported.Exchange.Success);
+        Assert.AreEqual(participation.Key, reported.Exchange.Value!.Items.Single().Key);
+        Assert.IsTrue((await client.GetSourceActionsAsync(Source)).Exchange.Success);
+        Assert.IsFalse((await client.GetSourceActionsAsync(Source)).Exchange.Success);
+        Assert.HasCount(4, paths);
+        StringAssert.EndsWith(paths[0], $"/applications/{AppId}/capability-definitions");
+        StringAssert.EndsWith(paths[1], $"/applications/{AppId}/capability-participation");
+        StringAssert.EndsWith(paths[2], $"/configuration/sources/{Source}/actions");
+        Assert.AreEqual(paths[2], paths[3]);
+    }
+
+    [TestMethod]
     public async Task ExactCapabilityKeysTravelAsQueryValuesAndCompanionsRetainExistingConfigurationRoutes()
     {
         ManagementCapabilityDefinition original = ResponseValue<ManagementCapabilityDefinition>("scheduler-capability-logical-job-definition");

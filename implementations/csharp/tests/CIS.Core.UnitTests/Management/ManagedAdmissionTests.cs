@@ -9,6 +9,55 @@ namespace CIS.Tests.UnitTests.Management;
 [TestClass]
 public sealed class ManagedAdmissionTests
 {
+    [TestMethod]
+    public void InvalidConfirmationsCloseAnOpenGateWithoutAdvancingThePriorRevision()
+    {
+        foreach (var corrupt in new Func<ManagementControlConfirmation, ManagementControlConfirmation>[]
+        {
+            value => value with { AuthorityId = "bad-id" }, value => value with { RegistrationId = Other },
+            value => value with { AttemptId = Other }, value => value with { ControlRevision = "" },
+            value => value with { ControlRevision = new string('a', 257) }, value => value with { ValidForMs = 0 },
+            value => value with { ValidForMs = int.MaxValue }
+        })
+        {
+            var gate = new ManagedWorkAdmission(Clock());
+            gate.BindRegistration(Registration);
+            Confirm(gate, Registration);
+            var attempt = gate.BeginAttempt(Registration, Guid.NewGuid().ToString("D"));
+            Assert.IsFalse(gate.CompleteReconciliation(attempt, corrupt(Confirmation(attempt, "replacement"))));
+            Assert.IsFalse(gate.TryAdmit());
+            Assert.AreEqual("management.control.invalid_confirmation", gate.CaptureSnapshot().ReasonCode);
+            Assert.AreEqual("opaque-v1", gate.CaptureSnapshot().ControlRevision);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true, "management.control.clock_gap")]
+    [DataRow(false, "management.control.expired")]
+    public void ReconciliationCannotRetainFreshnessAcrossTimeLoss(bool gap, string reason)
+    {
+        var clock = Clock();
+        var gate = new ManagedWorkAdmission(clock);
+        gate.BindPrerequisites(() =>
+        {
+            if (gap)
+            {
+                clock.SetUtcNow(clock.GetUtcNow().AddHours(1));
+            }
+            else
+            {
+                clock.Advance(TimeSpan.FromSeconds(15));
+            }
+            return true;
+        });
+        gate.BindRegistration(Registration);
+        var attempt = gate.BeginAttempt(Registration, Guid.NewGuid().ToString("D"));
+        Assert.IsFalse(gate.CompleteReconciliation(attempt, Confirmation(attempt)));
+        var snapshot = gate.CaptureSnapshot();
+        Assert.AreEqual(reason, snapshot.ReasonCode);
+        Assert.IsFalse(snapshot.AdmissionAllowed);
+    }
+
     private const string Authority = "33333333-3333-4333-8333-333333333333";
     private const string Other = "55555555-5555-4555-8555-555555555555";
     private const string Registration = "22222222-2222-4222-8222-222222222222";

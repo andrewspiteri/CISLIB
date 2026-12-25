@@ -300,6 +300,7 @@ internal class PublicationStore : IMessagingStore, IMessageDeliveryExpiryStore
     internal int ReadCalls;
     internal MessagePublicationUpdate? LastUpdate;
     internal CancellationToken SettlementToken;
+    internal MessagePublicationAdmissionResult? AdmissionResult;
     internal int AdmissionCalls;
     internal Action? BeforeAdmissionReturn;
     internal MessagePublicationBodyDisposition FiniteBodyDisposition = MessagePublicationBodyDisposition.Available;
@@ -372,7 +373,7 @@ internal class PublicationStore : IMessagingStore, IMessageDeliveryExpiryStore
     {
         Interlocked.Increment(ref AdmissionCalls);
         BeforeAdmissionReturn?.Invoke();
-        return Task.FromResult(new MessagePublicationAdmissionResult(AdmissionDisposition,
+        return Task.FromResult(AdmissionResult ?? new MessagePublicationAdmissionResult(AdmissionDisposition,
             AdmissionDisposition is MessagePublicationAdmissionDisposition.Prepared or MessagePublicationAdmissionDisposition.AlreadyAdmitted
                 ? new(reservation, 1, DateTimeOffset.UnixEpoch) : null));
     }

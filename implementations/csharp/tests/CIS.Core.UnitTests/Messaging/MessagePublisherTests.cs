@@ -10,6 +10,51 @@ namespace CIS.Tests.UnitTests.Messaging;
 public sealed partial class MessagePublisherTests
 {
     [TestMethod]
+    [DataRow("undefined")]
+    [DataRow("missing")]
+    [DataRow("expired")]
+    [DataRow("foreign")]
+    [DataRow("sequence")]
+    [DataRow("early")]
+    [DataRow("deadline")]
+    [DataRow("lease")]
+    public async Task InconsistentAdmissionNeverReachesThePublisher(string fault)
+    {
+        await using var fixture = new PublicationUnitFixture(finite: true);
+        fixture.Script(TransactionOutcome.Committed, TransactionOutcome.Committed, TransactionOutcome.NotCommitted);
+        MessageReservation row = fixture.Store.Rows.Single();
+        if (fault == "lease")
+        {
+            row = row with
+            {
+                ExpiresAtUtc = DateTimeOffset.UnixEpoch.AddSeconds(1)
+            };
+            fixture.Store.Rows = [row];
+        }
+        var receipt = new MessagePublicationAdmission(row, 1, DateTimeOffset.UnixEpoch);
+        fixture.Store.AdmissionResult = fault switch
+        {
+            "undefined" => new((MessagePublicationAdmissionDisposition)999),
+            "missing" => new(MessagePublicationAdmissionDisposition.Prepared),
+            "expired" => new(MessagePublicationAdmissionDisposition.Expired, receipt),
+            _ => new(MessagePublicationAdmissionDisposition.Prepared, fault switch
+            {
+                "foreign" => receipt with { Reservation = row with { RecordId = Guid.NewGuid() } },
+                "sequence" => receipt with { Sequence = 0 },
+                "early" => receipt with { AdmittedAtUtc = DateTimeOffset.UnixEpoch.AddTicks(-1) },
+                "deadline" => receipt with { AdmittedAtUtc = row.DeliveryExpiry!.DeadlineUtc },
+                _ => receipt with { AdmittedAtUtc = row.ExpiresAtUtc }
+            })
+        };
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Publisher.PumpAsync());
+        Assert.AreEqual(1, fixture.Store.AdmissionCalls);
+        Assert.AreEqual(0, fixture.Broker.Calls);
+        Assert.IsNull(fixture.Store.LastFiniteUpdate);
+        Assert.IsTrue(fixture.Transactions.CreatedTransactions.All(owner => owner.DisposeRequested));
+    }
+
+    [TestMethod]
     [DataRow(TransactionOutcome.Unknown)]
     [DataRow(TransactionOutcome.NotCommitted)]
     public async Task UnconfirmedReservationCommitCannotStartBodyLoadingOrBrokerPublication(TransactionOutcome outcome)
@@ -76,6 +121,10 @@ public sealed partial class MessagePublisherTests
         fixture.Broker.OnPublish = (_, _) => Task.FromResult(new MessagePublicationResult(disposition, failure, "messaging.test"));
         MessagePumpResult result = await fixture.Publisher.PumpAsync();
         Assert.AreEqual(disposition, result.Attempts.Single().Result!.Disposition);
+        Assert.AreEqual(1, result.Attempted);
+        Assert.AreEqual(0, result.Confirmed);
+        Assert.AreEqual(disposition == MessagePublicationDisposition.Rejected ? 1 : 0, result.Rejected);
+        Assert.AreEqual(disposition == MessagePublicationDisposition.Unknown ? 1 : 0, result.Unknown);
         Assert.AreEqual(failure, fixture.Store.LastUpdate!.Result.Failure);
         if (failure == MessagePublicationFailure.Transient)
         {
@@ -171,6 +220,10 @@ public sealed partial class MessagePublisherTests
         MessagePumpResult result = await fixture.Publisher.PumpAsync();
 
         MessagePublicationAttempt attempt = result.Attempts.Single();
+        Assert.AreEqual(0, result.Attempted);
+        Assert.AreEqual(0, result.Rejected);
+        Assert.AreEqual(0, result.Confirmed);
+        Assert.AreEqual(0, result.Unknown);
         Assert.AreEqual(outcome, attempt.AdmissionCompletion!.Outcome);
         Assert.AreEqual(disposition, attempt.AdmissionDisposition);
         Assert.AreEqual(1, fixture.Store.AdmissionCalls);

@@ -15,6 +15,76 @@ namespace CIS.Tests.UnitTests.Management;
 public sealed class ManagementConfigurationStoreTests
 {
     [TestMethod]
+    public async Task BootstrapCannotSupplyRetainedRulesOrAnImplicitLegacyWatch()
+    {
+        var store = new ManagementConfigurationStore(new ScriptedManagementConfigurationClient());
+        var target = new ConfigurationSnapshotTarget(Authority, AppId, "Development", Registration, "ExampleHost", "canary");
+        var enrollment = new ConfigurationEnrollment(typeof(CentralSettings), "sample.settings", "1", ConfigurationUpdateMode.HotReload);
+        Assert.IsNull(await store.ReadRuleVersionAsync(target, enrollment, "pricing", "invalid", default));
+        var error = await Assert.ThrowsExactlyAsync<ManagementRuleWorkloadVersionReadException>(() =>
+            store.ReadRuleVersionAsync(target, enrollment, "pricing", Release, default));
+        Assert.IsFalse(error.InvalidResponse);
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => store.WatchAsync([], _ => { }, default).AsTask());
+        var key = new ConfigurationRecordKey("ExampleHost", Catalog(store).Entries.Single().Identity);
+        Assert.AreEqual(ConfigurationReadKind.Failure, (await store.ReadAsync(key, null, default)).Kind);
+    }
+
+    [TestMethod]
+    [DataRow("exact")]
+    [DataRow("target")]
+    [DataRow("ruleset")]
+    [DataRow("version")]
+    [DataRow("absent")]
+    [DataRow("unknown")]
+    [DataRow("unavailable")]
+    public async Task RetainedRuleLookupDistinguishesAbsenceFromForeignEvidenceAndOutages(string outcome)
+    {
+        var target = new ConfigurationSnapshotTarget(Authority, AppId, "Development", Registration, "ExampleHost", "canary");
+        var enrollment = new ConfigurationEnrollment(typeof(CentralSettings), "sample.settings", "1", ConfigurationUpdateMode.HotReload);
+        int status = outcome switch
+        {
+            "absent" or "unknown" => 404,
+            "unavailable" => 503,
+            _ => 200
+        };
+        string ruleset = outcome == "ruleset" ? "offers" : "pricing";
+        string version = outcome == "version" ? Publication : Release;
+        string definition = $$"""
+            {"rulesetId":"{{ruleset}}","schemaRevision":"r1","version":"{{version}}","mode":"allMatching",
+             "columns":[{"id":"amount","displayName":"Amount","inputKind":"decimal","allowedPresetKinds":["decimal"]}],
+             "rows":[]}
+            """;
+        var expected = new ManagementRuleWorkloadVersion(outcome == "target" ? Target() with
+        {
+            RegistrationId = Source
+        } : Target(),
+            ruleset, version, definition);
+        byte[] body = status == 200 ? ManagementRuleEngineWire.EncodeResponse(expected)
+            : ManagementConfigurationWire.EncodeResponse(new ManagementConfigurationProblem("about:blank", "Unavailable", status,
+                outcome == "absent" ? "management.configuration.not_found" : "management.other"));
+        var options = Options();
+        await using var rest = new HttpRestClient(Native(options, new Handler((_, _) =>
+            ValueTask.FromResult<IRestResponse>(new Response(status, new MemoryStream(body),
+                media: status == 200 ? "application/json" : "application/problem+json")))));
+        var store = new ManagementConfigurationStore(new ScriptedManagementConfigurationClient());
+        store.AdoptHostedClient(new ManagementConfigurationClient(rest, options));
+        Task<ManagementRuleWorkloadVersion?> Read() => store.ReadRuleVersionAsync(target, enrollment, "pricing", Release, default);
+        if (outcome == "exact")
+        {
+            Assert.AreEqual(expected, await Read());
+        }
+        else if (outcome == "absent")
+        {
+            Assert.IsNull(await Read());
+        }
+        else
+        {
+            var failure = await Assert.ThrowsExactlyAsync<ManagementRuleWorkloadVersionReadException>(Read);
+            Assert.AreEqual(status == 200, failure.InvalidResponse);
+        }
+    }
+
+    [TestMethod]
     public async Task ExactWhitespaceAndParsedJsonShareTheOneConfigurationCacheThroughConditionalNative304AndActualStop()
     {
         ManagementConfigurationSnapshot original = Value<ManagementConfigurationSnapshot>("configuration-snapshot-valid");
@@ -120,6 +190,13 @@ public sealed class ManagementConfigurationStoreTests
     [DataRow("configuration.content.invalid", "Configuration.SourceFormat")]
     [DataRow("configuration.content.tooLarge", "Configuration.SourceSize")]
     [DataRow("configuration.content.fetch", "Configuration.SourceFetch")]
+    [DataRow("configuration.integritX", "Configuration.ContentRejected")]
+    [DataRow("configuration.content.schemX", "Configuration.ContentRejected")]
+    [DataRow("configuration.version.unsupporteX", "Configuration.ContentRejected")]
+    [DataRow("configuration.content.scopX", "Configuration.ContentRejected")]
+    [DataRow("configuration.content.invaliX", "Configuration.ContentRejected")]
+    [DataRow("configuration.content.tooLargX", "Configuration.ContentRejected")]
+    [DataRow("configuration.content.fetcX", "Configuration.ContentRejected")]
     [DataRow("future:unrecognized_code", "Configuration.ContentRejected")]
     public async Task IdentifiedContentReasonsHaveFiniteDistinctLocalCodesAndUnknownCodesUseOneSafeFallback(string code, string expected)
     {

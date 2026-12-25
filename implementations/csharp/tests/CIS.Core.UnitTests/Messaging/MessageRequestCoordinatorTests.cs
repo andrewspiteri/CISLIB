@@ -16,6 +16,152 @@ namespace CIS.Tests.UnitTests.Messaging;
 public sealed class MessageRequestCoordinatorTests
 {
     [TestMethod]
+    [DataRow("begin")]
+    [DataRow("stage")]
+    [DataRow("capacity")]
+    [DataRow("permanent")]
+    public async Task StoreFaultsReportOnlyEstablishedSubmissionFactsAndReleaseAdmission(string fault)
+    {
+        await using var fixture = new RequestUnitFixture();
+        Exception error = fault == "capacity" ? new MessageStorageCapacityException() : new StoreFault(fault != "permanent");
+        if (fault == "begin")
+        {
+            fixture.Factory.OnBegin = _ => Task.FromException(error);
+        }
+        else
+        {
+            fixture.Factory.Scripts.Enqueue();
+            fixture.Store.OnStage = (_, _, _) => Task.FromException(error);
+        }
+
+        Task<MessageRequestResult<int>> Send() => fixture.Coordinator.RequestAsync<int, int>(new("Query", 7), CancellationToken.None);
+        if (fault == "permanent")
+        {
+            Assert.AreSame(error, await Assert.ThrowsExactlyAsync<StoreFault>(Send));
+        }
+        else
+        {
+            var result = await Send();
+            Assert.AreEqual(fault == "capacity" ? MessageExchangeOutcome.Overloaded : MessageExchangeOutcome.Unavailable, result.Outcome);
+            Assert.AreEqual(MessageSubmissionOutcome.NotSubmitted, result.Submission.Outcome);
+            Assert.IsNotNull(result.Reference);
+            Assert.IsNull(result.Response);
+            if (fault == "begin")
+            {
+                Assert.IsNull(result.Submission.Completion);
+                Assert.IsEmpty(fixture.Factory.Scripts.CreatedTransactions);
+            }
+            else
+            {
+                Assert.AreEqual(TransactionOutcome.NotCommitted, result.Submission.Completion!.Outcome);
+            }
+        }
+
+        Assert.AreEqual(0, fixture.Wakes);
+        Assert.IsTrue(fixture.Resources.TryAcquireRequest(out var permit));
+        permit!.Dispose();
+        Assert.IsTrue(fixture.Resources.TryAcquireBytes(fixture.NormalCapacity, out var bytes));
+        bytes!.Dispose();
+    }
+
+    [TestMethod]
+    [DataRow("capacity")]
+    [DataRow("fault")]
+    [DataRow("busy")]
+    public async Task ProvisionalRequestFailurePoisonsTheOriginalOwnerAndNeverReturnsATicket(string fault)
+    {
+        await using var fixture = new RequestUnitFixture();
+        fixture.Factory.Scripts.Enqueue();
+        await using var owner = await fixture.Factory.BeginAsync("Ledger");
+        IDisposable? held = null;
+        var error = new StoreFault(false);
+        if (fault == "busy")
+        {
+            Assert.IsTrue(fixture.Resources.TryAcquireRequest(out held));
+        }
+        else
+        {
+            fixture.Store.OnStage = (_, _, _) => Task.FromException(fault == "capacity" ? new MessageStorageCapacityException() : error);
+        }
+
+        using (held)
+        {
+            Task<MessageRequestStage<int>> Stage() => fixture.Coordinator.StageRequestAsync<int, int>(owner.Context, new("Query", 7), CancellationToken.None);
+            if (fault == "fault")
+            {
+                Assert.AreSame(error, await Assert.ThrowsExactlyAsync<StoreFault>(Stage));
+            }
+            else
+            {
+                var stage = await Stage();
+                Assert.AreEqual(MessageStageDisposition.Overloaded, stage.Disposition);
+                Assert.IsNull(stage.Ticket);
+            }
+        }
+
+        Assert.IsTrue(owner.Context.IsRollbackOnly);
+        Assert.AreEqual(TransactionOutcome.NotCommitted, (await owner.RollbackAsync()).Outcome);
+        Assert.IsTrue(fixture.Resources.TryAcquireRequest(out var permit));
+        permit!.Dispose();
+        Assert.AreEqual(0, fixture.Wakes);
+    }
+
+    [TestMethod]
+    public async Task AbsentOrForeignReplyEndpointNeverOpensAWriter()
+    {
+        await using var fixture = new RequestUnitFixture();
+        var transport = fixture.Transport;
+        var endpoint = transport.ReplyEndpoint!;
+        foreach (var (ready, route) in new (bool, MessageReplyRoute?)[]
+        {
+            (false, endpoint), (true, null), (true, new("other", fixture.Local.Environment, Guid.NewGuid())),
+            (true, new(fixture.Local.Application, "Other", Guid.NewGuid()))
+        })
+        {
+            transport.IsReady = ready;
+            transport.ReplyEndpoint = route;
+            var result = await fixture.Coordinator.RequestAsync<int, int>(new("Query", 7), CancellationToken.None);
+            Assert.AreEqual(MessageExchangeOutcome.Unavailable, result.Outcome);
+            Assert.IsNull(result.Reference);
+            Assert.IsNull(result.Submission.Completion);
+        }
+
+        transport.ReplyEndpoint = endpoint;
+        Assert.IsTrue(fixture.Resources.TryAcquireRequest(out var permit));
+        using (permit)
+        {
+            var overloaded = await fixture.Coordinator.RequestAsync<int, int>(new("Query", 7), CancellationToken.None);
+            Assert.AreEqual(MessageExchangeOutcome.Overloaded, overloaded.Outcome);
+        }
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => fixture.Coordinator.RequestAsync<int, string>(new("Query", 7), CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => fixture.Coordinator.RequestAsync<int, int>(
+            new("Query", 7, new("other", "scope", "original")), CancellationToken.None));
+        Assert.IsEmpty(fixture.Factory.Scripts.CreatedTransactions);
+        Assert.IsEmpty(fixture.Store.Staged);
+    }
+
+    [TestMethod]
+    public void EachExchangeOutcomeHasAnIndependentMetricLabel()
+    {
+        foreach (var (outcome, label) in new[]
+        {
+            (MessageExchangeOutcome.ResponseReceived, "response_received"), (MessageExchangeOutcome.TimedOut, "timed_out"),
+            (MessageExchangeOutcome.Cancelled, "cancelled"), (MessageExchangeOutcome.NotSubmitted, "not_submitted"),
+            (MessageExchangeOutcome.SubmissionUnknown, "submission_unknown"), (MessageExchangeOutcome.SubmissionNotConfirmed, "submission_not_confirmed"),
+            (MessageExchangeOutcome.Unavailable, "unavailable"), (MessageExchangeOutcome.Overloaded, "overloaded"),
+            (MessageExchangeOutcome.InvalidResponse, "invalid_response")
+        })
+        {
+            Assert.AreEqual(label, MessageRequestCoordinator.OutcomeName(outcome));
+        }
+    }
+
+    private sealed class StoreFault(bool transient) : System.Data.Common.DbException
+    {
+        public override bool IsTransient => transient;
+    }
+
+    [TestMethod]
     public async Task KnownSubmissionSettlesAndReleasesPreparationBeforeWakeAndTheRemainingReplyWait()
     {
         await using var fixture = new RequestUnitFixture(minimumBytes: true);
@@ -338,6 +484,7 @@ internal sealed class RequestUnitFixture : IAsyncDisposable
     internal readonly MessagingResourceBudget Resources;
     internal readonly MessageRequestCoordinator Coordinator;
     internal readonly MessageOutbox Outbox;
+    internal readonly RequestTransport Transport;
     internal readonly MessageRequestDefinition<int, int> Definition;
     internal readonly MessageRequestDefinition<int, ReadOnlyMemory<byte>> BytesDefinition;
     internal readonly BorrowedResponseCodec BorrowedCodec = new();
@@ -350,8 +497,14 @@ internal sealed class RequestUnitFixture : IAsyncDisposable
 
     internal RequestUnitFixture(bool minimumBytes = false, Exception? timerFault = null, bool holdTimer = false)
     {
-        var options = new MessagingOptions { MaximumPayloadBytes = 1024, MaximumConcurrentDeliveries = 2,
-            MaximumOutstandingRequests = 1, PublisherConcurrency = 1, MaximumEncodedBufferBytes = 1_000_000 };
+        var options = new MessagingOptions
+        {
+            MaximumPayloadBytes = 1024,
+            MaximumConcurrentDeliveries = 2,
+            MaximumOutstandingRequests = 1,
+            PublisherConcurrency = 1,
+            MaximumEncodedBufferBytes = 1_000_000
+        };
         if (minimumBytes)
         {
             options.MaximumEncodedBufferBytes = 12 * new MessagingLimits(1024).MaximumEnvelopeBytes;
@@ -363,9 +516,9 @@ internal sealed class RequestUnitFixture : IAsyncDisposable
         NormalCapacity = checked((int)options.MaximumEncodedBufferBytes - 4 * Snapshot.Settings.Limits.MaximumEnvelopeBytes);
         FaultClock = timerFault is null && !holdTimer ? null : new(Clock, timerFault);
         TimeProvider time = FaultClock is null ? Clock : FaultClock;
-        var transport = new RequestTransport(new(Local.Application, Local.Environment, Guid.NewGuid()));
+        Transport = new RequestTransport(new(Local.Application, Local.Environment, Guid.NewGuid()));
         Outbox = new(Snapshot, Store, Resources, Local, time);
-        Coordinator = new(Snapshot, Store, Factory, transport, Outbox, Resources, Local, time, wake: () =>
+        Coordinator = new(Snapshot, Store, Factory, Transport, Outbox, Resources, Local, time, wake: () =>
         {
             Wakes++;
             OnWake?.Invoke();
@@ -461,8 +614,8 @@ internal sealed class RequestFactory : ILocalTransactionFactory
 
 internal sealed class RequestTransport(MessageReplyRoute endpoint) : IMessageTransport
 {
-    public MessageReplyRoute? ReplyEndpoint => endpoint;
-    public bool IsReady => true;
+    public MessageReplyRoute? ReplyEndpoint { get; set; } = endpoint;
+    public bool IsReady { get; set; } = true;
     public Task StartAsync(Func<IMessageDelivery, CancellationToken, Task> dispatch, CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task StopConsumersAsync() => Task.CompletedTask;
     public Task StopAsync() => Task.CompletedTask;

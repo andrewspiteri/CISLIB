@@ -275,7 +275,14 @@ public sealed class ManagementConfigurationWireTests
             definition with { AllowedValues = ["yes"] }, sequence with { Members = [member] },
             sequence with { AllowedValues = ["yes"] }, dictionary with { Element = null },
             text with { Element = text }, text with { Members = [member] }, text with { AllowedValues = ["red", "red"] },
-            text with { AllowedValues = [] }, text with { Kind = "boolean" }, new ManagementConfigurationShape("map", true)
+            text with { AllowedValues = [] }, text with { Kind = "boolean" }, new ManagementConfigurationShape("map", true),
+            new("objecX", false),
+            new("arraX", false),
+            new("dictionarX", false),
+            new("strinX", false),
+            new("numbeX", false),
+            new("integeX", false),
+            new("booleaX", false)
         })
         {
             Assert.Throws<ArgumentException>(() => ManagementConfigurationWire.EncodeResponse(Page(invalid)));

@@ -8,6 +8,119 @@ namespace CIS.Tests.UnitTests.Management;
 [TestClass]
 public sealed class SchedulerCommandBoundaryTests
 {
+    [TestMethod]
+    public void HistoryRejectsEvenPartialSelectorsFromADifferentView()
+    {
+        const string id = "77777777-7777-4777-8777-777777777777";
+        const string first = "2026-11-25T01:00:00.0000000Z";
+        const string last = "2026-11-25T02:00:00.0000000Z";
+        var task = new ManagementSchedulerHistoryQuery(TaskId: id);
+        var job = new ManagementSchedulerHistoryQuery(ExecutionScope: "wallet", JobId: "compact");
+        var source = new ManagementSchedulerHistoryQuery(EventId: id, TriggerApplicationId: id, TriggerId: id);
+        Accept(task with
+        {
+            FromUtc = first
+        });
+        Accept(job with
+        {
+            UntilUtc = last
+        });
+        Accept(source with
+        {
+            FromUtc = first,
+            UntilUtc = last
+        });
+        Accept(task with
+        {
+            FromUtc = last,
+            UntilUtc = last
+        });
+        foreach (var invalid in new[]
+        {
+            task with { FromUtc = last, UntilUtc = first }, task with { ExecutionScope = "wallet" },
+            task with { JobId = "compact" }, task with { EventId = id }, task with { TriggerApplicationId = id },
+            task with { TriggerId = id }, job with { EventId = id }, job with { TriggerApplicationId = id },
+            job with { TriggerId = id }, source with { ExecutionScope = "wallet" }, source with { JobId = "compact" }
+        })
+        {
+            Reject(invalid);
+        }
+    }
+
+    [TestMethod]
+    public void SchedulerAcceptsOnlyClosedShapeKindsAndCompleteNestedDeclarations()
+    {
+        var text = new ManagementConfigurationShape("string", true, AllowedValues: ["red", "blue"]);
+        var array = new ManagementConfigurationShape("array", false, Element: text);
+        var dictionary = new ManagementConfigurationShape("dictionary", false, Element: array);
+        var shape = new ManagementConfigurationShape("object", false,
+            [new("options", true, dictionary), new("count", true, new("integer", false)),
+                new("scale", false, new("number", true)), new("enabled", true, new("boolean", false))]);
+        Accept(shape);
+        foreach (string kind in new[] { "objectX", "objecT", "arraY", "dictionarY", "strinG", "numbeR", "integeR", "booleaN" })
+        {
+            Reject(new ManagementConfigurationShape(kind, false));
+        }
+        Reject(shape with
+        {
+            Element = text
+        });
+        Reject(shape with
+        {
+            AllowedValues = ["red"]
+        });
+        Reject(shape with
+        {
+            Members = [new("x", true, text), new("x", false, array)]
+        });
+        Reject(array with
+        {
+            Members = []
+        });
+        Reject(dictionary with
+        {
+            AllowedValues = ["red"]
+        });
+        Reject(dictionary with
+        {
+            Element = null
+        });
+        Reject(text with
+        {
+            Element = array
+        });
+        Reject(text with
+        {
+            Members = []
+        });
+        Reject(text with
+        {
+            AllowedValues = ["red", "red"]
+        });
+        Reject(text with
+        {
+            Kind = "boolean"
+        });
+    }
+
+    [TestMethod]
+    public void MappingPathsRequireCompleteJsonPointerEscapesOnBothSides()
+    {
+        var mapping = new ManagementSchedulerInputMapping("/order~1lines/~0id", "field", SourcePath: "/~1/~0");
+        Accept(mapping);
+        foreach (string invalid in new[] { "no-root", "/item~", "/item~2", "/item~~0" })
+        {
+            Reject(mapping with
+            {
+                TargetPath = invalid
+            });
+            Reject(mapping with
+            {
+                SourcePath = invalid
+            });
+        }
+    }
+
     private static void Accept<T>(T value) where T : class
     {
         byte[] bytes = ManagementSchedulerWire.EncodeRequest(value);

@@ -50,7 +50,10 @@ public sealed class MetricsDefinitionTests
         }
         Assert.IsEmpty(runtime.Definitions);
         runtime.CreateCounter(new("app.reserved", allowedDimensionKeys: ["app_scope_name", "operation"]));
-        Assert.AreEqual(1, runtime.Definitions.Count);
+        runtime.CreateCounter(new("app.similar", allowedDimensionKeys: [
+            "applicatio2", "environmen2", "l2", "quantil2", "otel_metric_overflo2",
+            "otel_scope_nam2", "otel_scope_versio2", "otel_scope_schema_ur2"]));
+        Assert.AreEqual(2, runtime.Definitions.Count);
     }
 
     [TestMethod]

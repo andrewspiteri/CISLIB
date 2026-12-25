@@ -311,6 +311,8 @@ public sealed class ConfigurationCentralSessionTests
         Task<bool> oldAttempt = coordinator.ReconcileAsync(entry);
         await entered.Task.WaitAsync(Deadline);
         Task<bool> rebound = coordinator.RebindSnapshotTargetAsync(replacement);
+        Assert.AreSame(rebound, coordinator.RebindSnapshotTargetAsync(replacement));
+        Assert.ThrowsExactly<InvalidOperationException>(() => coordinator.RebindSnapshotTargetAsync(Target()));
         Assert.IsTrue(oldToken.IsCancellationRequested);
         Assert.IsFalse(rebound.IsCompleted, "Actual old provider work remains owned even when it ignores cancellation.");
         Assert.IsFalse(coordinator.CaptureCentralReadiness().IsReady);

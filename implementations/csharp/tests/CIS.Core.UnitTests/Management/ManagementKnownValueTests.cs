@@ -7,6 +7,55 @@ namespace CIS.Tests.UnitTests.Management;
 [TestClass]
 public sealed class ManagementKnownValueTests
 {
+    [TestMethod]
+    public void MetadataKeepsOriginalOutcomeCurrentAttemptAndBusinessRejectionIndependent()
+    {
+        var decision = new ManagementMetadataDecision(1, App, "applied", "accepted", new("Orders"), "1", "tag", At);
+        var receipt = new ManagementMetadataResult(new("metadata", "orders", "key"), "found", decision, "committed", new("unknown", false));
+        Check(value => (receipt with { ResultSource = value }).KnownResultSource, "prepared", "replayed", "found");
+        Check(value => (receipt with { OriginalCompletion = value }).KnownOriginalCompletion, "committed", "notCommitted", "unknown");
+        Check(value => (receipt with { Result = decision with { Decision = value } }).KnownBusinessDecision, "applied", "rejected");
+        Assert.AreEqual(new ManagementKnownValue("unknown", false), (receipt with
+        {
+            Result = null
+        }).KnownBusinessDecision);
+        var refused = receipt with
+        {
+            Result = null,
+            Rejection = new("denied", "Refused")
+        };
+        Assert.AreEqual(new ManagementKnownValue("rejected", true), refused.KnownBusinessDecision);
+        Assert.AreEqual("unknown", refused.AttemptCompletion!.Outcome);
+        Check(intent => new ManagementConfigurationAssignmentCommand(1, intent, Id, [], "approved").KnownIntent, "replace", "promote", "rollback");
+    }
+
+    [TestMethod]
+    public void CalendarTriggerTaskAndEventStatesDoNotInheritEachOthersVocabulary()
+    {
+        var actor = new ManagementSchedulerActor("application", "issuer", "worker");
+        var trigger = new ManagementSchedulerTrigger(App, Id, "1", "tag", new("Refresh", Job), "enabled", actor, At);
+        var draft = new ManagementSchedulerTaskDraft("Refresh", new(App, Id), Job, new("constant", "orders"), [],
+            new(App, "orders", "1", Id, "1"));
+        var task = new ManagementSchedulerTask(App, Id, "1", "1", "tag", draft, "active", actor, At);
+        Check(state => (trigger with { State = state }).KnownState, "disabled", "enabled", "retired", "pending");
+        Check(state => (task with { State = state }).KnownState, "disabled", "pending", "active", "retired");
+        Check(state => new ManagementSchedulerEventReceipt(App, Id, Id, state, At).KnownDisposition, "accepted", "replayed");
+        foreach (string value in new[] { "fixedDelay", "daily", "weekly" })
+        {
+            Assert.IsTrue(new ManagementSchedulerCalendar(value, "skip").IsKnownForm);
+            Assert.IsFalse(new ManagementSchedulerCalendar(value.ToUpperInvariant(), "skip").IsKnownForm);
+        }
+
+        Assert.IsFalse((trigger with
+        {
+            State = "active"
+        }).KnownState.IsKnown);
+        Assert.IsFalse((task with
+        {
+            State = "enabled"
+        }).KnownState.IsKnown);
+    }
+
     private const string App = "8f453545-300e-4e29-9dc1-9af7d82c12e1";
     private const string Id = "6361576c-2485-4d60-a478-027274ebbce6";
     private const string At = "2026-12-01T04:05:06.0000000Z";

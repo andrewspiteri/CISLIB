@@ -11,6 +11,52 @@ namespace CIS.Tests.UnitTests.Management;
 [TestClass]
 public sealed class ManagementWireTests
 {
+    [TestMethod]
+    public void DiscoveryPreservesLiteralPathsAndRejectsAmbiguousMethodsAndDestinations()
+    {
+        var feature = new ManagementFeature("jobs.read", 1, "GET", "/jobs/{id}", ["jobs.read"]);
+        static byte[] Encode(ManagementFeature item) => ManagementWire.EncodeResponse(
+            new ManagementServiceInfo("1.0", [1], [item]));
+        var accepted = feature with
+        {
+            Method = new string('A', 64),
+            Path = "/" + new string('x', 511)
+        };
+        var service = ManagementWire.DecodeResponse<ManagementServiceInfo>(Encode(accepted));
+        Assert.AreEqual(accepted.Path, service!.Features.Single().Path);
+        Assert.AreEqual(accepted.Method, service.Features.Single().Method);
+        foreach (string path in new[] { "relative", "//host/path", "/a?b", "/a#b", "/a\\b", "/" + new string('x', 512) })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => Encode(feature with { Path = path }));
+        }
+        foreach (string method in new[] { "", "GET1", "GÉT", new string('A', 65) })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => Encode(feature with { Method = method }));
+        }
+        var qualified = feature with
+        {
+            RequiredCapabilities = ["jobs:read", "jobs_admin", "jobs-edit"]
+        };
+        Assert.IsNotNull(ManagementWire.DecodeResponse<ManagementServiceInfo>(Encode(qualified)));
+        foreach (string name in new[] { "", "jobs/read", new string('a', 129), "jobs.read" })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => Encode(feature with { RequiredCapabilities = ["jobs.read", name] }));
+        }
+    }
+
+    [TestMethod]
+    [DataRow("[]")]
+    [DataRow("[0]")]
+    [DataRow("[1,1]")]
+    [DataRow("[1.5]")]
+    [DataRow("[2147483648]")]
+    [DataRow("[\"1\"]")]
+    public void ProtocolDiscoveryRequiresUniquePositiveIntegerMajors(string majors)
+    {
+        string json = "{\"serviceVersion\":\"1.0\",\"protocolMajors\":" + majors + ",\"features\":[]}";
+        Assert.IsNull(ManagementWire.DecodeResponse<ManagementServiceInfo>(Bytes(json)));
+    }
+
     private const string Time = "2026-11-23T12:34:56.1234567Z";
     private const string ApplicationId = "6d2222a6-2ffd-4010-bf15-bd22a8b70f4b";
     private const string RegistrationId = "7d2222a6-2ffd-4010-bf15-bd22a8b70f4b";

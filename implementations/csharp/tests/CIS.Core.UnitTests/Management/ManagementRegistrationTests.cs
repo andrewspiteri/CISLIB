@@ -11,6 +11,72 @@ namespace CIS.Tests.UnitTests.Management;
 [TestClass]
 public sealed class ManagementRegistrationTests
 {
+    [TestMethod]
+    [DataRow("registration")]
+    [DataRow("application")]
+    [DataRow("timestamp")]
+    public async Task MalformedRegistrationReceiptCannotEnableReporting(string field)
+    {
+        await using var fixture = new Fixture(requireInitial: true);
+        fixture.Script.EnqueueResult(ScriptedManagementCallKind.Registration, Value(new ManagementRegistrationReceipt(
+            field == "registration" ? Guid.NewGuid().ToString("D") : fixture.Id,
+            field == "application" ? "invalid" : ApplicationId,
+            field == "timestamp" ? "yesterday" : Time)));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Runtime.StartAsync());
+        Assert.IsFalse(fixture.Runtime.CaptureStatus().IsRegistered);
+        Assert.IsEmpty(fixture.Client.Observations);
+        Assert.IsEmpty(fixture.Heartbeat.Registrations);
+    }
+
+    [TestMethod]
+    [DataRow("registration")]
+    [DataRow("stream")]
+    [DataRow("submitted")]
+    [DataRow("accepted")]
+    [DataRow("disposition")]
+    [DataRow("timestamp")]
+    public async Task MismatchedObservationReceiptNeverAdvancesToInventory(string field)
+    {
+        await using var fixture = new Fixture();
+        fixture.Script.EnqueueResult(ScriptedManagementCallKind.Registration, Registration(fixture.Id));
+        var receipt = new ManagementReportReceipt(field == "registration" ? Guid.NewGuid().ToString("D") : fixture.Id,
+            field == "stream" ? "inventory" : "observation", field == "submitted" ? "2" : "1",
+            field == "accepted" ? "2" : "1", field == "disposition" ? "future" : "accepted",
+            field == "timestamp" ? "yesterday" : Time);
+        fixture.Script.EnqueueResult(ScriptedManagementCallKind.Observation, Value(receipt));
+        await fixture.Runtime.StartAsync();
+        var status = fixture.Runtime.CaptureStatus();
+        Assert.AreEqual("management.registration.invalid_receipt", status.LastErrorCode);
+        Assert.IsTrue(status.IsRegistered);
+        Assert.IsFalse(status.IsConnected);
+        Assert.IsEmpty(fixture.Client.Inventories);
+    }
+
+    [TestMethod]
+    [DataRow(404, "management.not_found", true, false)]
+    [DataRow(404, "management.registration.not_found", true, false)]
+    [DataRow(409, "management.registration.conflict", false, true)]
+    [DataRow(409, "management.registration.closed", false, true)]
+    [DataRow(404, "management.unknown", false, false)]
+    [DataRow(503, "management.registration.not_found", false, false)]
+    public async Task OnlyAnExplicitMissingControlResponseReplacesTheRegisteredIdentity(int status, string code,
+        bool replaced, bool suspended)
+    {
+        await using var fixture = new Fixture();
+        fixture.InitialSuccess();
+        await fixture.Runtime.StartAsync();
+        string original = fixture.Id;
+        fixture.Client.ControlFailure = Failure<ManagementControlConfirmation>(status, code);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(6));
+        await fixture.Heartbeat.TriggerAsync(fixture.Runtime);
+        var observed = fixture.Runtime.CaptureStatus();
+        Assert.AreEqual(replaced, original != fixture.Id);
+        Assert.AreEqual(suspended, observed.IsSuspended);
+        Assert.IsFalse(observed.IsConnected);
+        Assert.AreEqual(replaced || suspended ? code : "management.control.unavailable", observed.LastErrorCode);
+        Assert.HasCount(1, fixture.Client.Observations);
+    }
+
     private const string ApplicationId = "6d2222a6-2ffd-4010-bf15-bd22a8b70f4b";
     private const string Time = "2026-11-23T10:00:00.0000000Z";
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
@@ -489,13 +555,15 @@ public sealed class ManagementRegistrationTests
         internal List<(string Id, ManagementRegistrationRequest Request)> Registrations { get; } = [];
         internal List<ManagementObservation> Observations { get; } = [];
         internal List<ManagementInventorySnapshot> Inventories { get; } = [];
-        // These retained reporting stories use a controlled always-current control port.
-        // Separate managed bootstrap tests exercise real control scripts and freshness.
+        internal ManagementCallResult<ManagementControlConfirmation>? ControlFailure
+        {
+            get; set;
+        }
         public Task<ManagementCallResult<ManagementControlConfirmation>> GetControlAsync(string id, string attemptId,
             CancellationToken token = default)
         {
             token.ThrowIfCancellationRequested();
-            return Task.FromResult(Value(new ManagementControlConfirmation(ApplicationId, id, "opaque-v1", true, 15000, attemptId)));
+            return Task.FromResult(ControlFailure ?? Value(new ManagementControlConfirmation(ApplicationId, id, "opaque-v1", true, 15000, attemptId)));
         }
         public Task<ManagementCallResult<ManagementRegistrationReceipt>> RegisterAsync(string id, ManagementRegistrationRequest request, ManagementCallOptions? options = null, CancellationToken token = default)
         {

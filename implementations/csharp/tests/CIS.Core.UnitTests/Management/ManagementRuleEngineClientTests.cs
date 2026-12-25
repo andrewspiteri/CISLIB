@@ -12,6 +12,43 @@ namespace CIS.Tests.UnitTests.Management;
 [TestClass]
 public sealed class ManagementRuleEngineClientTests
 {
+    [TestMethod]
+    public void AuthoringRequiresAnExactSchemaAndHonorsUtf8ReasonAndDefinitionLimits()
+    {
+        var boundary = Edit with
+        {
+            Reason = new string('é', 512),
+            BaseVersion = "v1"
+        };
+        byte[] valid = Wire.EncodeRequest(boundary);
+        Assert.AreEqual(boundary, Wire.DecodeRequest(valid, "pricing"));
+        Assert.IsNull(Wire.DecodeRequest(valid, "offers"));
+        foreach (var invalid in new[]
+        {
+            Edit with { SchemaRevision = "" }, Edit with { SchemaRevision = "r2" }, Edit with { BaseVersion = "" },
+            boundary with { Reason = boundary.Reason + "x" }, Edit with { DefinitionJson = "" },
+            Edit with { DefinitionJson = new string('x', CIS.RuleEngine.RuleBounds.MaximumDefinitionBytes + 1) },
+            Edit with { DefinitionJson = new string('é', CIS.RuleEngine.RuleBounds.MaximumDefinitionBytes) }
+        })
+        {
+            Assert.Throws<ArgumentException>(() => Wire.EncodeRequest(invalid));
+        }
+        foreach (var invalid in new[]
+        {
+            Publish with { Version = "latest" }, Publish with { Intent = "Deploy" },
+            Publish with { Reason = boundary.Reason + "x" }
+        })
+        {
+            Assert.Throws<ArgumentException>(() => Wire.EncodeRequest(invalid));
+        }
+        var rollback = Publish with
+        {
+            Intent = "rollback",
+            Reason = boundary.Reason
+        };
+        Assert.AreEqual(rollback, Wire.DecodeDeploymentRequest(Wire.EncodeRequest(rollback)));
+    }
+
     private const string App = "b69a6004-a9cc-4317-b9ed-57577d0af111";
     private const string Other = "5ca447cc-3834-4328-9471-59c12c6dabcd";
     private const string Version = "4ec52cf1-b7ec-410d-8bc0-9c269655aaaa";
@@ -41,13 +78,19 @@ public sealed class ManagementRuleEngineClientTests
             var native = new RestClientOptions("rules") { LogCalls = false };
             ManagementRuleEngineClient.ConfigureNativeRestClient(native);
             ManagementRuleEngineClient.ConfigureNativeRestClient(native);
-            native.Handlers.Add(new Handler((request, _) =>
+            native.Handlers.Add(new Handler(async (request, token) =>
             {
                 Calls++;
                 Target = new(request.Url);
                 Headers = request.Headers.Snapshot();
                 Query = request.Query.Snapshot().ToDictionary(pair => pair.Key, pair => pair.Value);
-                return ValueTask.FromResult<IRestResponse>(new Response(Status, new MemoryStream(Body), ETag, Media));
+                using var encoded = new MemoryStream();
+                if (request.Body is { } body)
+                {
+                    await native.Codec!.EncodeAsync(body, encoded, token);
+                }
+                RequestBytes = encoded.ToArray();
+                return new Response(Status, new MemoryStream(Body), ETag, Media);
             }));
             rest = new(native);
             Client = new(rest, Options());
@@ -70,6 +113,7 @@ public sealed class ManagementRuleEngineClientTests
             get; set;
         }
         public string? Media { get; set; } = "application/json; charset=utf-8";
+        public byte[] RequestBytes { get; private set; } = [];
         public byte[] Body { get; set; } = [];
         public void Reply<T>(T value) where T : class => Body = Wire.EncodeResponse(value);
         public ValueTask DisposeAsync() => rest.DisposeAsync();
@@ -134,6 +178,7 @@ public sealed class ManagementRuleEngineClientTests
         endpoint.ETag = Tag;
         var result = await Write();
         Accept(result);
+        CollectionAssert.AreEqual(Wire.EncodeRequest(Edit), endpoint.RequestBytes);
         Assert.AreEqual(Save.Key, result.OperationKey);
         Assert.AreEqual(Save.Key, endpoint.Headers["Idempotency-Key"].Single());
         Assert.AreEqual("\"before\"", endpoint.Headers["If-Match"].Single());
@@ -196,6 +241,7 @@ public sealed class ManagementRuleEngineClientTests
             client.RequestDeploymentAsync(App, "pricing", Deploy.Key, Tag, Publish);
         endpoint.Reply(deployed);
         Reject(await Write());
+        CollectionAssert.AreEqual(Wire.EncodeRequest(Publish), endpoint.RequestBytes);
         endpoint.ETag = Tag;
         Accept(await Write());
         Assert.AreEqual(Tag, endpoint.Headers["If-Match"].Single());
@@ -252,6 +298,7 @@ public sealed class ManagementRuleEngineClientTests
         endpoint.Reply(reset);
         Accept(await Write());
         Assert.IsFalse(endpoint.Headers.ContainsKey("If-Match"));
+        CollectionAssert.AreEqual(Wire.EncodeRequest(Clear), endpoint.RequestBytes);
         Assert.AreEqual(Reset.Key, endpoint.Headers["Idempotency-Key"].Single());
         Reject(await client.GetCounterResetOperationAsync(App, "pricing", Reset.Key));
         endpoint.Reply(reset with
@@ -408,6 +455,7 @@ public sealed class ManagementRuleEngineClientTests
         var expired = new ManagementRuleEngineClient(new ScriptedRestClient(), Options(), clock: new ExpiredClock());
         var result = await expired.GetSaveOperationAsync(App, "pricing", Save.Key);
         Assert.AreEqual(RestFailureKind.Timeout, result.Exchange.Context.FailureKind);
+        Assert.IsEmpty(endpoint.RequestBytes);
         Assert.AreEqual(Save.Key, result.OperationKey);
     }
 

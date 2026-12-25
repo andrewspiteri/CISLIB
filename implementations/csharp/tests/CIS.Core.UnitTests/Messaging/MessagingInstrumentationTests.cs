@@ -3,6 +3,7 @@ using CIS.Messaging;
 using CIS.Metrics;
 using CIS.Security;
 using CIS.Tests.UnitTests.Metrics;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace CIS.Tests.UnitTests.Messaging;
@@ -10,6 +11,78 @@ namespace CIS.Tests.UnitTests.Messaging;
 [TestClass]
 public sealed class MessagingInstrumentationTests
 {
+    [TestMethod]
+    public async Task ExpiryWarningsAreThrottledAtThirtySecondsAndBoundedOverRepeatedFailures()
+    {
+        await using var fixture = new PublicationUnitFixture(finite: true);
+        var clock = new MetricsTestClock();
+        using var logger = new WarningLog();
+        var owner = new MessagingInstrumentation(fixture.Snapshot, clock, logger);
+        owner.ExpiryMaintenanceSettled(null, null);
+        Assert.AreEqual(1, logger.Calls);
+        clock.AdvanceMilliseconds(29999);
+        owner.ExpiryMaintenanceSettled(null, null);
+        Assert.AreEqual(1, logger.Calls);
+        clock.AdvanceMilliseconds(1);
+        owner.ExpiryMaintenanceSettled(null, null);
+        Assert.AreEqual(2, logger.Calls);
+        for (int i = 0; i < 40; ++i)
+        {
+            clock.AdvanceMilliseconds(30000);
+            owner.ExpiryMaintenanceSettled(null, null);
+        }
+
+        Assert.AreEqual(32, logger.Calls);
+        Assert.AreEqual(LogLevel.Warning, logger.Level);
+        Assert.AreEqual(18001, logger.Event);
+        StringAssert.Contains(logger.Message, "messaging.expiry.maintenance_unconfirmed");
+        logger.ThrowOnCreate = true;
+        var unavailable = new MessagingInstrumentation(fixture.Snapshot, clock, logger);
+        unavailable.ExpiryMaintenanceSettled(null, null);
+        Assert.AreEqual(32, logger.Calls);
+    }
+
+    private sealed class WarningLog : ILoggerFactory, ILogger
+    {
+        internal int Calls
+        {
+            get; private set;
+        }
+        internal LogLevel Level
+        {
+            get; private set;
+        }
+        internal int Event
+        {
+            get; private set;
+        }
+        internal string? Message
+        {
+            get; private set;
+        }
+        internal bool ThrowOnCreate
+        {
+            get; set;
+        }
+
+        public ILogger CreateLogger(string categoryName) => ThrowOnCreate ? throw new InvalidOperationException() : this;
+        public void AddProvider(ILoggerProvider provider) => throw new NotSupportedException();
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Calls++;
+            Level = logLevel;
+            Event = eventId.Id;
+            Message = formatter(state, exception);
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
     [TestMethod]
     [DataRow("publish", "confirmed")]
     [DataRow("publish", "unknown")]

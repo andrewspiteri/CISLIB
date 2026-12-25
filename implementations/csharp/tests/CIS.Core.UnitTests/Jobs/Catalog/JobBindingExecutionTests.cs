@@ -11,6 +11,42 @@ namespace CIS.Tests.UnitTests.Jobs.Catalog;
 public sealed class JobBindingExecutionTests
 {
     [TestMethod]
+    public async Task ScheduledAdmissionMustBelongToTheExactDutyResourceAndSettingsObject()
+    {
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        static JobDefinition Definition(string scope, string id, JobExecutionMode mode = JobExecutionMode.Scheduled) =>
+            new(scope, id, "Dormancy", "lifecycle", [mode], ["jobs.execute"]);
+
+        var job = Definition("customers", "dormancy");
+        var settings = new JobExecutionSettings(JobExecutionMode.Scheduled);
+        var operation = new MessageOperationReference("Dormancy", "partition", "operation");
+        var message = MessageWire.Encode(new(Guid.NewGuid(), MessageKind.Command, new("dormancy-input", 1),
+            "scheduler", "test", DateTimeOffset.UtcNow, "1"u8.ToArray(), operation: operation));
+        AdmittedJobRun Run(string scope, string id, string resource, JobExecutionSettings execution) =>
+            new(scope, id, resource, "occurrence", operation, 1, execution, message, "trigger", "admission");
+
+        var current = Run("customers", "dormancy", "partition", settings);
+        var lease = Lease(job);
+        Assert.AreSame(current, new JobExecutionContext(job, "partition", lease, services, settings, current).AdmittedRun);
+        foreach (var other in new AdmittedJobRun?[]
+        {
+            null, Run("other", "dormancy", "partition", settings), Run("customers", "other", "partition", settings),
+            Run("customers", "dormancy", "other", settings),
+            Run("customers", "dormancy", "partition", new JobExecutionSettings(JobExecutionMode.Scheduled))
+        })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => new JobExecutionContext(job, "partition", lease, services, settings, other));
+        }
+
+        foreach (JobDefinition foreign in new[] { Definition("other", "dormancy"), Definition("customers", "other"),
+            Definition("customers", "dormancy", JobExecutionMode.Continuous) })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => new JobExecutionContext(foreign, "partition", lease, services, settings, current));
+        }
+        Assert.ThrowsExactly<ArgumentException>(() => new JobExecutionContext(job, "other", lease, services, settings, current));
+    }
+
+    [TestMethod]
     public async Task ExactBindingsResolveOnlyTheMatchingScopedHandlerAndRejectAnUnrelatedContext()
     {
         var services = new ServiceCollection();

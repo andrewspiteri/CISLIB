@@ -12,6 +12,78 @@ namespace CIS.Tests.UnitTests.Messaging;
 public sealed class MessageDispositionTests
 {
     [TestMethod]
+    public async Task RetryOwnershipRequiresExactAttemptAndOriginalRollbackBeforeOpeningFreshWork()
+    {
+        await using var fixture = new DispositionUnitFixture();
+        var failure = fixture.Failure();
+        var attempt = failure.Attempt!;
+        var key = attempt.Key;
+        var different = MessageWire.Encode(new(key.MessageId, MessageKind.Event, fixture.Codec.Contract, "producer", "test",
+            DateTimeOffset.UnixEpoch, "2"u8.ToArray()));
+        foreach (var invalid in new[]
+        {
+            failure with { CanonicalEligible = false }, failure with { Attempt = null }, failure with { OriginalCompletion = null },
+            failure with { Attempt = attempt with { Key = new("other", key.Environment, key.Subscription, key.MessageId) } },
+            failure with { Attempt = attempt with { Key = new(key.Application, "other", key.Subscription, key.MessageId) } },
+            failure with { Attempt = attempt with { Key = new(key.Application, key.Environment, "foreign", key.MessageId) } },
+            failure with { Attempt = attempt with { Key = new(key.Application, key.Environment, key.Subscription, Guid.NewGuid()) } },
+            failure with { Attempt = attempt with { Message = different } }
+        })
+        {
+            Assert.AreEqual(MessageDispositionHandlingKind.Stop, (await fixture.Coordinator.HandleAsync(invalid)).Kind);
+        }
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => fixture.Coordinator.HandleAsync(failure with { Kind = (MessageDeliveryFailureKind)99 }));
+        Assert.IsEmpty(fixture.Transactions.CreatedTransactions);
+        Assert.AreEqual(0, fixture.Store.Calls);
+        Assert.AreEqual(0, fixture.Wakes);
+    }
+
+    [TestMethod]
+    public async Task InvalidJitterCannotHandOffOrWakeThePublisher()
+    {
+        foreach (var invalid in new[] { double.NaN, -0.01, 1.01 })
+        {
+            await using var fixture = new DispositionUnitFixture();
+            fixture.Script(TransactionOutcome.NotCommitted);
+            var coordinator = new MessageDeliveryDispositionCoordinator(fixture.Snapshot, fixture.Store, fixture.Transactions,
+                fixture.Identity, () => fixture.Wakes++, () => invalid);
+            var result = await coordinator.HandleAsync(fixture.Failure());
+            Assert.AreEqual(MessageDispositionHandlingKind.Stop, result.Kind);
+            Assert.IsInstanceOfType<InvalidOperationException>(result.Fault!.SourceException);
+            Assert.AreEqual(0, fixture.Store.Calls);
+            Assert.AreEqual(0, fixture.Wakes);
+            Assert.IsTrue(fixture.Transactions.CreatedTransactions.Single().DisposeRequested);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(MessageDispositionResultKind.AlreadyHandled)]
+    [DataRow(MessageDispositionResultKind.AlreadySecured)]
+    public async Task RetainedCompletedRequestWithoutAReplyCannotBeAcknowledged(MessageDispositionResultKind winner)
+    {
+        await using var fixture = new DispositionUnitFixture();
+        fixture.Script(TransactionOutcome.NotCommitted);
+        fixture.Store.Winner = winner;
+        var failure = fixture.Failure(MessageDeliveryFailureKind.CanonicalTerminal);
+        var request = MessageWire.Encode(new(failure.Message.Envelope.MessageId, MessageKind.Request, fixture.Codec.Contract,
+            "producer", "test", DateTimeOffset.UnixEpoch, "1"u8.ToArray(), requestAttemptId: Guid.NewGuid(),
+            replyRoute: new("producer", "test", Guid.NewGuid())));
+        var result = await fixture.Coordinator.HandleAsync(failure with
+        {
+            Message = request,
+            Attempt = failure.Attempt! with
+            {
+                Message = request
+            }
+        });
+        Assert.AreEqual(MessageDispositionHandlingKind.Stop, result.Kind);
+        Assert.IsInstanceOfType<InvalidDataException>(result.Fault!.SourceException);
+        Assert.AreEqual(TransactionOutcome.NotCommitted, result.Completion!.Outcome);
+        Assert.AreEqual(0, fixture.Wakes);
+    }
+
+    [TestMethod]
     [DataRow(TransactionOutcome.Committed)]
     [DataRow(TransactionOutcome.NotCommitted)]
     [DataRow(TransactionOutcome.Unknown)]

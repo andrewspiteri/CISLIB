@@ -248,8 +248,40 @@ rollbacks and that one ignored statement. The source matched Git after
 each run. The ordinary Release rebuild passed all 15 cases again. No
 diagnostic suppression is present in the shipping source or release profile.
 
-Both library-wide 90% gates remain open. No deployment is authorized.
-The following sections describe earlier revisions.
+At `6287c3c7`, both library-wide 90% gates remained open.
+
+### Windows shipping coverage after the merge
+
+The follow-up to `81e12af7` adds 196 Core unit cases. Tests exercise
+configuration handoff during cancellation, invalid store receipts, retry
+and quarantine identity, scheduling, invalid operation bindings, and
+recovery from malformed log rotation records. The shipping sources,
+collection settings and standard test filters are unchanged.
+
+The Release solution built with no warnings or errors. Six fresh runs
+passed all 9,221 cases, including 8,165 Core unit tests. Architecture,
+BusinessCases, CompatibilityTests, Security integration and CountryData
+retained the counts above. Core integration uses the earlier 3,289-case
+run with the same classifier replacement from the 235-case PostgreSQL
+rerun. Focused test and timing reruns contribute no extra results.
+
+The comparison matched all 7,970 branch locations and 43,096 executable
+lines across both selections. These estimates cover the Windows C# shipping
+code as a whole. Individual modules can have lower coverage.
+
+| Measure | Merged baseline | After the test changes |
+| --- | ---: | ---: |
+| Branches using validated jumps | 25,885 / 29,675 (87.23%) | 26,749 / 29,675 (90.14%) |
+| Branches by line maximum | 25,866 / 29,675 (87.16%) | 26,725 / 29,675 (90.06%) |
+| Distinct executable lines | 40,575 / 43,096 (94.15%) | 40,956 / 43,096 (95.03%) |
+
+Both counts clear the aggregate 90% branch target. The line estimate
+clears 95%. The margins are 41 branches using validated jumps, 17 branches
+using line maxima and 14 lines.
+
+The 90% whole-library mutation requirement remains unverified.
+The bounded Stryker results above apply only to their named scopes.
+No deployment is authorized. The following sections describe earlier revisions.
 
 ## Follow-up verification on 25 December 2026
 

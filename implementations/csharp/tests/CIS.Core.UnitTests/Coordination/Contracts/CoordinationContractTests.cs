@@ -11,6 +11,59 @@ namespace CIS.Tests.UnitTests.Coordination;
 public sealed class CoordinationContractTests
 {
     [TestMethod]
+    public void LeaseBoundsAndReasonCodesRejectAmbiguousInput()
+    {
+        Assert.AreEqual(TimeSpan.Zero, CoordinationText.Duration(TimeSpan.Zero, "delay", allowZero: true));
+        Assert.AreEqual(TimeSpan.FromDays(1), CoordinationText.Duration(TimeSpan.FromDays(1), "delay"));
+        foreach (var invalid in new[] { TimeSpan.FromTicks(-1), TimeSpan.Zero, TimeSpan.FromDays(1) + TimeSpan.FromTicks(1) })
+        {
+            Assert.AreEqual("delay", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => CoordinationText.Duration(invalid, "delay")).ParamName);
+        }
+
+        Assert.IsNull(CoordinationText.Code(null));
+        string printable = "!" + new string('a', 126) + "~";
+        Assert.AreEqual(printable, CoordinationText.Code(printable));
+        foreach (string invalid in new[] { "", printable + "a", "has space", "é", "bad\u007f" })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => CoordinationText.Code(invalid));
+        }
+    }
+
+    [TestMethod]
+    public void PostgreSqlSchemaPreservesAsciiCaseAndHasAStricterLeadingCharacter()
+    {
+        static string Schema(string value) => CIS.Coordination.PostgreSql.PostgreSqlCoordinationSettings.SchemaName(value);
+        string longest = "_" + new string('Z', 62);
+        Assert.AreEqual(longest, Schema(longest));
+        foreach (string invalid in new[] { "", longest + "a", "0a", "A-B", "Aé", "A." })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => Schema(invalid));
+        }
+
+        for (char c = '!'; c <= '~'; c++)
+        {
+            if (char.IsAsciiLetter(c) || c == '_')
+            {
+                Assert.AreEqual(c.ToString(), Schema(c.ToString()));
+            }
+            else
+            {
+                Assert.ThrowsExactly<ArgumentException>(() => Schema(c.ToString()));
+            }
+
+            string suffix = "a" + c;
+            if (char.IsAsciiLetterOrDigit(c) || c == '_')
+            {
+                Assert.AreEqual(suffix, Schema(suffix));
+            }
+            else
+            {
+                Assert.ThrowsExactly<ArgumentException>(() => Schema(suffix));
+            }
+        }
+    }
+
+    [TestMethod]
     public void FullKeyUsesOrdinalEqualityAndUnambiguousCanonicalComponents()
     {
         var key = new CoordinationKey("env", "wallet", "compaction", "a|b");

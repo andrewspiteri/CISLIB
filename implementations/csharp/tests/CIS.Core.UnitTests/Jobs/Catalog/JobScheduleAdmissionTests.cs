@@ -9,6 +9,54 @@ namespace CIS.Tests.UnitTests.Jobs.Catalog;
 public sealed class JobScheduleAdmissionTests
 {
     [TestMethod]
+    public void ZoneSegmentsAndDaySetsRequireUnambiguousCalendarMetadata()
+    {
+        static JobScheduleDescriptor Day(string zone) => JobScheduleDescriptor.Daily(new(12, 0), zone, JobMissedRunPolicy.Skip);
+        foreach (string zone in new[] { "Etc/GMT+2", "Etc/GMT-9", "America/Port_of_Spain", "A/Z_09az" })
+        {
+            Assert.AreEqual(zone, Day(zone).TimeZoneId);
+        }
+
+        foreach (string zone in new[] { "./Local", "../Local", "Zone/.", "Zone/..", "A//B", "/B", "A/", "Area/0:", "Area/@", "Area/[", "Area/{", "Area/*" })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => Day(zone));
+        }
+
+        var days = Enum.GetValues<DayOfWeek>();
+        Assert.AreEqual(7, JobScheduleDescriptor.Weekly(days, default, "UTC", JobMissedRunPolicy.Skip).Weekdays.Count);
+        Assert.ThrowsExactly<ArgumentException>(() => JobScheduleDescriptor.Weekly([.. days, DayOfWeek.Friday], default, "UTC", JobMissedRunPolicy.Skip));
+        Assert.ThrowsExactly<ArgumentException>(() => JobScheduleDescriptor.Weekly([(DayOfWeek)7], default, "UTC", JobMissedRunPolicy.Skip));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => JobScheduleDescriptor.Daily(default, "UTC", (JobMissedRunPolicy)99));
+        Assert.ThrowsExactly<ArgumentException>(() => new JobExecutionSettings(JobExecutionMode.Continuous, schedule: Day("UTC")));
+        Assert.ThrowsExactly<ArgumentException>(() => new JobExecutionSettings(JobExecutionMode.Continuous,
+            scheduledActivation: JobScheduledActivation.AutomaticRecurrence));
+    }
+
+    [TestMethod]
+    public void SettingsRespectTheSelectedInvocationAndCatalogCeilings()
+    {
+        foreach (int limit in new[] { 0, 65537 })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new JobCategorySettings("app", "category", maximumInvocations: limit));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new JobRuntimeLimits(maximumInvocations: limit));
+        }
+
+        var first = new JobCategorySettings("app", "category", maximumInvocations: 65536);
+        var second = new JobCategorySettings("app", "other", maximumInvocations: 1);
+        var job = new JobSettings("app", "id", Settings());
+        var other = new JobSettings("app", "other", Settings());
+        var limits = new JobRuntimeLimits(maximumDefinitions: 1, maximumCategories: 1);
+        var snapshot = new JobConfigurationSnapshot(0, categories: [first], jobs: [job], limits: limits);
+        Assert.AreSame(first, snapshot.Categories[("app", "category")]);
+        Assert.AreSame(job, snapshot.Jobs[("app", "id")]);
+        Assert.ThrowsExactly<ArgumentException>(() => new JobConfigurationSnapshot(1, categories: [first, second], limits: limits));
+        Assert.ThrowsExactly<ArgumentException>(() => new JobConfigurationSnapshot(1, jobs: [job, other], limits: limits));
+        Assert.ThrowsExactly<ArgumentException>(() => new JobConfigurationSnapshot(1, categories: [first, first]));
+        Assert.ThrowsExactly<ArgumentException>(() => new JobConfigurationSnapshot(1, jobs: [job, job]));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new JobScopeRequest("app", "id", "resource", (JobExecutionMode)23));
+    }
+
+    [TestMethod]
     public void CalendarMetadataOwnsWeekdaysAndDeclaresExplicitDstAndCatchUpSemantics()
     {
         DayOfWeek[] days = [DayOfWeek.Friday, DayOfWeek.Monday];

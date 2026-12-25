@@ -9,6 +9,95 @@ namespace CIS.Tests.UnitTests.Messaging;
 [TestClass]
 public sealed class MessageReplyProtocolTests
 {
+    [TestMethod]
+    public void ReplyStatusAndPropertyNamesAreOrdinalAndVersioned()
+    {
+        foreach (var (word, protocol) in new Dictionary<string, MessageProtocolDisposition>
+        {
+            ["denied"] = MessageProtocolDisposition.Denied,
+            ["outcomeUnknown"] = MessageProtocolDisposition.OutcomeUnknown,
+            ["keyConflict"] = MessageProtocolDisposition.KeyConflict,
+            ["resultExpired"] = MessageProtocolDisposition.ResultExpired,
+            ["incompatible"] = MessageProtocolDisposition.Incompatible,
+            ["unavailable"] = MessageProtocolDisposition.Unavailable
+        })
+        {
+            var codec = new IntegerCodec();
+            var response = new MessageResponse<int>(protocol, error: new("app.error", "Refused"));
+            byte[] encoded = MessageReplyProtocol.Encode(Definition(codec), new(Convert.FromHexString(Digest)), codec, response, new());
+            using var document = JsonDocument.Parse(encoded);
+            Assert.AreEqual(word, document.RootElement.GetProperty("protocol").GetString());
+            var decoded = AssertDecode(Encoding.UTF8.GetString(encoded), MessageReplyDecode.Valid)!;
+            Assert.AreEqual(protocol, decoded.Disposition);
+            Assert.AreEqual("app.error", decoded.Error!.Code);
+            Assert.IsNull(decoded.Decision);
+            foreach (string unknown in new[] { word.ToUpperInvariant(), word[..^1] + "X", "x" + word[1..] })
+            {
+                AssertDecode("{" + Correlation + "\"responseVersion\":1,\"protocol\":\"" + unknown + "\"}", MessageReplyDecode.Invalid);
+            }
+        }
+
+        foreach (string key in new[] { "responseVersion", "requestAlias", "routeAlias", "requestDigest", "protocol", "decision", "error", "value" })
+        {
+            string body = "{" + Correlation + "\"responseVersion\":1,\"protocol\":\"denied\",";
+            AssertDecode(body + "\"" + key.ToUpperInvariant() + "\":1}", MessageReplyDecode.Invalid);
+            AssertDecode(body + "\"" + key[..^1] + "X\":1}", MessageReplyDecode.Invalid);
+        }
+    }
+
+    [TestMethod]
+    public void ExactlyMatchedRepliesRejectMalformedVersionsAndIncompleteErrorPairs()
+    {
+        foreach (string fields in new[]
+        {
+            "\"responseVersion\":1.25,\"protocol\":\"denied\"", "\"responseVersion\":1", "\"responseVersion\":1,\"protocol\":false",
+            "\"responseVersion\":1,\"protocol\":\"completed\",\"decision\":1",
+            "\"responseVersion\":1,\"protocol\":\"completed\",\"decision\":\"rejected\",\"value\":1,\"error\":{\"code\":\"no\",\"message\":\"no\"}"
+        })
+        {
+            AssertDecode("{" + Correlation + fields + "}", MessageReplyDecode.Invalid);
+        }
+
+        foreach (string error in new[] { "null", "[]", "{}", "{\"code\":\"app.no\",\"other\":\"bad\"}",
+            "{\"code\":\"app.no\",\"message\":1}", "{\"code\":\"\",\"message\":\"bad\"}" })
+        {
+            AssertDecode("{" + Correlation + "\"responseVersion\":1,\"protocol\":\"denied\",\"error\":" + error + "}", MessageReplyDecode.Invalid);
+        }
+    }
+
+    [TestMethod]
+    public void SuccessfulReplyRequiresAnEncodingThatItsDeclaredCodecCanRead()
+    {
+        var definition = Definition(new IntegerCodec());
+        var digest = new MessageDigest(Convert.FromHexString(Digest));
+        var success = new MessageResponse<int>(MessageProtocolDisposition.Completed, OperationDecision<int>.Succeed(7));
+        foreach (byte[] bytes in new[] { null!, new byte[33], "{"u8.ToArray(), "true"u8.ToArray() })
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => MessageReplyProtocol.Encode(definition, digest,
+                new RejectedEncoding(bytes), success, new(32)));
+        }
+
+        var expected = Reference();
+        var reply = Reply(Encoding.UTF8.GetBytes("{" + Correlation + "\"responseVersion\":1,\"protocol\":\"completed\",\"decision\":\"succeeded\",\"value\":7}"), expected);
+        foreach (Exception error in new Exception[] { new JsonException(), new FormatException() })
+        {
+            Assert.AreEqual(MessageReplyDecode.Invalid, MessageReplyProtocol.TryDecode(reply, expected, definition, new IntegerCodec(error), new(), out _));
+        }
+    }
+
+    private sealed class RejectedEncoding(byte[] bytes) : IMessageCodec<int>
+    {
+        public MessageContract Contract { get; } = new("integer", 1);
+
+        public byte[] Encode(int value) => bytes;
+
+        public bool TryDecode(MessageContract contract, ReadOnlyMemory<byte> json, out int value)
+        {
+            value = default;
+            return false;
+        }
+    }
+
     private const string Digest = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
     private const string Correlation = "\"requestAlias\":\"Lookup\",\"routeAlias\":\"commands\",\"requestDigest\":\"" + Digest + "\",";
 

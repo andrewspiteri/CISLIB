@@ -32,6 +32,9 @@ public sealed class AuditRecordCodecTests
         Assert.AreEqual(expected, record!.Outcome);
         CollectionAssert.AreEqual(input, codec.Encode(record));
         Assert.IsFalse(codec.TryDecode(Bytes(token.ToUpperInvariant()), out _, out _));
+        Assert.IsFalse(codec.TryDecode(Bytes(token[..^1] + "X"), out var partial, out var invalid));
+        Assert.IsNull(partial);
+        Assert.AreNotEqual(AuditWireFailure.None, invalid);
     }
 
     [TestMethod]

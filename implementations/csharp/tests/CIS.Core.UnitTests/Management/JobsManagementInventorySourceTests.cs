@@ -15,6 +15,48 @@ namespace CIS.Tests.UnitTests.Management;
 [TestClass]
 public sealed class JobsManagementInventorySourceTests
 {
+    [TestMethod]
+    [DataRow(JobLocalState.Disabled, "disabled")]
+    [DataRow(JobLocalState.Standby, "standby")]
+    [DataRow(JobLocalState.Acquiring, "acquiring")]
+    [DataRow(JobLocalState.Running, "running")]
+    [DataRow(JobLocalState.Idle, "idle")]
+    [DataRow(JobLocalState.Waiting, "waiting")]
+    [DataRow(JobLocalState.Draining, "draining")]
+    [DataRow(JobLocalState.Lost, "lost")]
+    [DataRow(JobLocalState.Released, "released")]
+    [DataRow(JobLocalState.Faulted, "faulted")]
+    public async Task CurrentDutyStateIsPreservedByTheInventoryWire(JobLocalState state, string expected)
+    {
+        await using var fixture = new JobRuntimeTestSupport();
+        await fixture.Runtime.StartAsync();
+        await using JobDutyReservation duty = fixture.Runtime.TryReserveContinuous(
+            new("wallet-service", "wallet.compaction", "partition-a", JobExecutionMode.Continuous)).Duty!;
+        duty.SetState(state);
+        var source = new JobsManagementInventorySource(fixture.Catalog, fixture.Runtime);
+        var observation = Roundtrip(source.CaptureInventory()).Jobs.Single().Observations!.Single();
+        Assert.AreEqual(expected, observation.State);
+        Assert.AreEqual("partition-a", observation.ResourceId);
+    }
+
+    [TestMethod]
+    public async Task RejectionHistoryIgnoresOlderAndDuplicateReportsButKeepsNewReasons()
+    {
+        await using var fixture = new JobRuntimeTestSupport();
+        var runtime = fixture.Runtime;
+        runtime.RejectConfiguration(2, "jobs.invalid");
+        var first = runtime.RejectedConfiguration;
+        Assert.IsNotNull(first);
+        runtime.RejectConfiguration(1, "jobs.older");
+        runtime.RejectConfiguration(2, "jobs.invalid");
+        Assert.AreSame(first, runtime.RejectedConfiguration);
+        runtime.RejectConfiguration(2, "jobs.disabled");
+        Assert.AreEqual("jobs.disabled", runtime.RejectedConfiguration!.ReasonCode);
+        runtime.RejectConfiguration(3, "jobs.invalid");
+        Assert.AreEqual(3L, runtime.RejectedConfiguration!.Revision);
+        Assert.AreEqual("jobs.invalid", runtime.RejectedConfiguration.ReasonCode);
+    }
+
     private const string Timestamp = "2026-11-23T12:34:56.1234567Z";
 
     [TestMethod]

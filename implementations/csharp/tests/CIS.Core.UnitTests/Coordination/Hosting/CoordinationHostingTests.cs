@@ -22,6 +22,101 @@ namespace CIS.Tests.UnitTests.Coordination.Hosting;
 public sealed class CoordinationHostingTests
 {
     [TestMethod]
+    public async Task ContinuousTargetsMustBeDistinctRegisteredAndWithinHostCapacity()
+    {
+        await using var core = new JobRuntimeTestSupport(["first", "second"]);
+        JobScopeRequest First(string resource) => new("wallet-service", "first", resource, JobExecutionMode.Continuous);
+        var first = First("partition");
+        var second = new JobScopeRequest("wallet-service", "second", "partition", JobExecutionMode.Continuous);
+        var options = new JobHostingOptions { ContinuousTargets = [first, second, First("other")] };
+        var snapshot = options.Copy(core.Catalog, new());
+        Assert.AreNotSame(options.ContinuousTargets, snapshot.ContinuousTargets);
+        CollectionAssert.AreEqual(options.ContinuousTargets.ToArray(), snapshot.ContinuousTargets.ToArray());
+        Assert.ThrowsExactly<ArgumentException>(() => options.Copy(core.Catalog, new(maximumContinuousDuties: 2)));
+
+        foreach (var target in new JobScopeRequest[]
+        {
+            first, new("wallet-service", "unknown", "partition", JobExecutionMode.Continuous),
+            new("wallet-service", "first", "partition", JobExecutionMode.Scheduled)
+        })
+        {
+            options.ContinuousTargets = [first, target];
+            Assert.ThrowsExactly<ArgumentException>(() => options.Copy(core.Catalog, new()));
+        }
+
+        var services = new ServiceCollection();
+        Assert.ThrowsExactly<InvalidOperationException>(() => services.AddCisJobs());
+        Assert.ThrowsExactly<InvalidOperationException>(() => services.AddCisJobConfiguration<HostSettings>((_, _) => new(0)));
+        services.AddSingleton(core.Catalog);
+        services.AddCisJobs();
+        services.AddCisJobConfiguration<HostSettings>((_, _) => new(0));
+        Assert.ThrowsExactly<InvalidOperationException>(() => services.AddCisJobs());
+        Assert.ThrowsExactly<InvalidOperationException>(() => services.AddCisJobConfiguration<HostSettings>((_, _) => new(0)));
+        Assert.ThrowsExactly<InvalidOperationException>(() => services.AddCisCoordination());
+    }
+
+    [TestMethod]
+    public void KeyedOrAmbiguousRegistrationsCannotOwnTheHostRuntimeOrGuard()
+    {
+        var guard = new ValidationOnlyProvider(new());
+        foreach (var register in new Action<IServiceCollection>[]
+        {
+            services => services.AddScoped<CoordinationRuntime>(),
+            services => services.AddKeyedSingleton<CoordinationRuntime>("other"),
+            services => services.AddSingleton<CoordinationRuntime>().AddSingleton<CoordinationRuntime>(),
+            services => services.AddKeyedSingleton<ICoordinationGuard>("other", guard),
+            services => services.AddSingleton<ICoordinationGuard>(guard).AddSingleton<ICoordinationGuard>(guard)
+        })
+        {
+            var services = new ServiceCollection();
+            register(services);
+            Assert.ThrowsExactly<InvalidOperationException>(() => services.AddCisCoordination());
+        }
+    }
+
+    [TestMethod]
+    [DataRow("authority")]
+    [DataRow("instance")]
+    [DataRow("factory")]
+    [DataRow("type")]
+    public async Task GuardDecorationRetainsLifetimeAndDoesNotStartAuthorityValidation(string kind)
+    {
+        var calls = new ConcurrentQueue<string>();
+        var authority = new ValidationOnlyProvider(calls);
+        var services = new ServiceCollection();
+        services.AddSingleton<ICoordinationProvider>(authority);
+        services.AddSingleton(calls);
+        services.AddSingleton(new CoordinationOptions());
+        switch (kind)
+        {
+            case "instance":
+                services.AddSingleton<ICoordinationGuard>(authority);
+                services.AddSingleton<CoordinationRuntime>();
+                break;
+            case "factory":
+                services.AddScoped<ICoordinationGuard>(_ => authority);
+                services.AddSingleton(_ => new CoordinationRuntime(authority, new()));
+                break;
+            case "type":
+                services.AddScoped<ICoordinationGuard, ValidationOnlyProvider>();
+                break;
+        }
+
+        services.AddCisCoordination(hostingOptions: new()
+        {
+            IsHealthCritical = false
+        });
+        await using var root = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using var first = root.CreateAsyncScope();
+        await using var second = root.CreateAsyncScope();
+        var guard = first.ServiceProvider.GetRequiredService<ICoordinationGuard>();
+        Assert.AreNotSame(authority, guard);
+        Assert.AreSame(guard, first.ServiceProvider.GetRequiredService<ICoordinationGuard>());
+        Assert.AreEqual(kind is "instance" or "authority", ReferenceEquals(guard, second.ServiceProvider.GetRequiredService<ICoordinationGuard>()));
+        Assert.IsEmpty(calls);
+    }
+
+    [TestMethod]
     public async Task NativeHostStartupIsSequentialAndRegistrationDoesNotValidateOrConstructHandlers()
     {
         await using var fixture = new HostedFixture();

@@ -22,6 +22,105 @@ namespace CIS.Tests.UnitTests.Messaging;
 public sealed class MessageDispatcherTests
 {
     [TestMethod]
+    public async Task ReplyAndDispositionBindingsAreSingleUseAndCloseWithTheDispatcher()
+    {
+        await using var fixture = new DispatchUnitFixture();
+        MessageDispatcher Create() => new(fixture.Provider, fixture.Snapshot, fixture.Store,
+            fixture.Transactions, fixture.Resources, fixture.Local);
+        var replies = new DispatchReplies(fixture.Resources);
+        await using var first = Create();
+        first.BindDispositions(fixture.Dispositions);
+        first.BindReplies(replies);
+        Assert.ThrowsExactly<InvalidOperationException>(() => first.BindDispositions(fixture.Dispositions));
+        Assert.ThrowsExactly<InvalidOperationException>(() => first.BindReplies(replies));
+        await using var closed = Create();
+        await closed.StopAsync();
+        Assert.ThrowsExactly<InvalidOperationException>(() => closed.BindDispositions(fixture.Dispositions));
+        Assert.ThrowsExactly<InvalidOperationException>(() => closed.BindReplies(replies));
+        var delivery = fixture.Delivery(fixture.Message().CopyBytes());
+        Assert.AreEqual(MessageDispatchOutcome.Cancelled, (await closed.DispatchAsync(delivery)).Outcome);
+        Assert.AreEqual(1, delivery.Stops);
+        fixture.Transactions.Enqueue();
+        await first.DispatchAsync(delivery);
+        Assert.ThrowsExactly<InvalidOperationException>(() => first.BindDispositions(fixture.Dispositions));
+        Assert.ThrowsExactly<InvalidOperationException>(() => first.BindReplies(replies));
+        Assert.AreEqual(1, fixture.HandlerCalls);
+    }
+
+    [TestMethod]
+    [DataRow("missing")]
+    [DataRow("digest")]
+    [DataRow("generation")]
+    [DataRow("ordinal")]
+    [DataRow("handoff")]
+    [DataRow("ready")]
+    [DataRow("binding")]
+    [DataRow("application")]
+    [DataRow("environment")]
+    public async Task RetryRequiresAnExactRetainedRecordBeforeInvokingAnyHandler(string fault)
+    {
+        await using var fixture = new DispatchUnitFixture(retry: true);
+        fixture.Transactions.Enqueue();
+        EncodedMessage message = fixture.Message();
+        var key = new MessageProcessingKey(fixture.Local.Application, fixture.Local.Environment, "A", message.Envelope.MessageId);
+        var handoff = Guid.NewGuid();
+        var original = new MessageProcessingRecord(key, message.Digest, fixture.Provenance, 2,
+            MessageProcessingDisposition.RetryScheduled, 4, 1, DateTimeOffset.UnixEpoch, handoff);
+        fixture.Store.Retained = fault switch
+        {
+            "missing" => null,
+            "digest" => original with { Digest = fixture.Message().Digest },
+            "generation" => original with { Generation = 0 },
+            "ordinal" => original with { DeliveryOrdinal = 1 },
+            "handoff" => original with { HandoffRecordId = Guid.NewGuid() },
+            "ready" => original with { Disposition = MessageProcessingDisposition.Ready },
+            "binding" => original with
+            {
+                OperationBinding = new(new(key.Application, key.Environment, "scope", "Lookup", "key"),
+                    new(key.Application, key.Environment, "country", "MT"))
+            },
+            _ => original with
+            {
+                Provenance = new("Broker", "fixture", SecurityTestSupport.Subject, "application-a",
+                    fault == "application" ? key.Application + "x" : key.Application,
+                    fault == "environment" ? key.Environment + "x" : key.Environment)
+            }
+        };
+        var delivery = fixture.Delivery(message.CopyBytes());
+        delivery.Headers = new("events", MessageRecordPurpose.Retry, 2, handoff, 1, "A");
+        await fixture.Dispatcher.DispatchAsync(delivery);
+        Assert.AreEqual("messaging.retry_untrusted", fixture.Dispositions.Last!.SafeCode);
+        Assert.AreEqual(0, fixture.HandlerConstructions);
+        Assert.AreEqual(0, fixture.Store.Claims);
+        Assert.AreEqual(1, delivery.Acknowledgements);
+        Assert.HasCount(1, fixture.Transactions.CreatedTransactions);
+    }
+
+    [TestMethod]
+    [DataRow("missing", true)]
+    [DataRow("wrong", true)]
+    [DataRow("unexpected", false)]
+    [DataRow("unreadable", false)]
+    [DataRow("command", false)]
+    public async Task InvalidRequestModeOperationOrPayloadNeverClaimsAnInboxRow(string fault, bool durable)
+    {
+        await using var fixture = new DispatchUnitFixture(requests: true, durable: durable);
+        fixture.Codec.Readable = fault != "unreadable";
+        bool command = fault == "command";
+        var envelope = new MessageEnvelope(Guid.NewGuid(), command ? MessageKind.Command : MessageKind.Request,
+            fixture.Codec.Contract, fixture.Provenance.Application, fixture.Provenance.Environment, DateTimeOffset.UnixEpoch,
+            "7"u8.ToArray(), command ? null : Guid.NewGuid(),
+            command ? null : new MessageReplyRoute(fixture.Provenance.Application, fixture.Provenance.Environment, Guid.NewGuid()),
+            operation: fault is "unexpected" or "wrong" ? new("Different", "scope", "key") : null);
+        var delivery = fixture.Delivery(MessageWire.Encode(envelope).CopyBytes());
+        await fixture.Dispatcher.DispatchAsync(delivery);
+        Assert.AreEqual("messaging.request_incompatible", fixture.Dispositions.Last!.SafeCode);
+        Assert.AreEqual(0, fixture.HandlerConstructions);
+        Assert.AreEqual(0, fixture.Store.Claims);
+        Assert.IsEmpty(fixture.Transactions.CreatedTransactions);
+    }
+
+    [TestMethod]
     public async Task ActualIndependentSecurityScopeAndOriginalParticipantSettleBeforeAcknowledgement()
     {
         await using var fixture = new DispatchUnitFixture();

@@ -12,6 +12,47 @@ namespace CIS.Tests.UnitTests.Management;
 [TestClass]
 public sealed class ManagementBootstrapTests
 {
+    [TestMethod]
+    public async Task RegistrationChangeClosesAdmissionAndDisposalJoinsTheOutstandingSnapshotRead()
+    {
+        var store = new CentralStore();
+        await using ConfigurationRuntime runtime = await ConfigurationRuntime.PrepareAsync(
+            new ConfigurationObjectTestSupport.SelectedTypes(typeof(RefreshSettings)), Options(store));
+        await using var reconciler = new ManagementConfigurationReconciler(runtime, new ManagedWorkAdmission(), Target());
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.Read = async (request, token) =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(Deadline, token);
+            return Snapshot(2, application: "{\"Value\":2}", target: request.ExpectedTarget);
+        };
+        var next = new ManagementControlConfirmation(Authority, NewRegistration, "fresh", true, 15000, Guid.NewGuid().ToString("D"));
+        var foreign = new ManagementControlConfirmation(ConfigurationCentralTestSupport.Application, NewRegistration, "fresh", true, 15000, Guid.NewGuid().ToString("D"));
+        Assert.IsFalse(await reconciler.ReconcileAsync(foreign));
+        Assert.ThrowsExactly<OperationCanceledException>(() => reconciler.ReconcileAsync(next, new CancellationToken(true)));
+        Assert.AreEqual(1, store.SnapshotReads);
+        Task retiring;
+        try
+        {
+            Assert.IsFalse(await reconciler.ReconcileAsync(next));
+            await entered.Task.WaitAsync(Deadline);
+            Assert.IsFalse(runtime.CaptureCentralReadiness().IsReady);
+            Assert.IsFalse(await reconciler.ReconcileAsync(next));
+            retiring = reconciler.DisposeAsync().AsTask();
+            Assert.IsFalse(retiring.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await retiring.WaitAsync(Deadline);
+        Assert.AreEqual(Target(NewRegistration), runtime.CaptureCentralReadiness().Target);
+        Assert.IsTrue(runtime.CaptureCentralReadiness().IsReady);
+        Assert.IsFalse(await reconciler.ReconcileAsync(next));
+        Assert.AreEqual(2, store.SnapshotReads);
+    }
+
     private const string Utc = "2026-11-24T00:00:00.0000000Z";
 
     [TestMethod]
