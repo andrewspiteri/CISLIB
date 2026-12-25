@@ -432,12 +432,18 @@ internal sealed class OperationFixtureAuthorizer : ICapabilityAuthorizer
 
     internal bool Allowed { get; set; } = true;
 
+    internal Action? OnAuthorize
+    {
+        get; set;
+    }
+
     public ValueTask<AuthorizationDecision> AuthorizeAsync(IReadOnlyList<string> capabilities, CapabilityTarget target,
         CancellationToken cancellationToken = default)
     {
         Calls++;
         Target = target;
         Capabilities = capabilities;
+        OnAuthorize?.Invoke();
         return ValueTask.FromResult(Allowed ? AuthorizationDecision.Allow
             : AuthorizationDecision.Deny(new(SecurityFailureKind.CapabilityDenied, "The fixture denied this operation.")));
     }

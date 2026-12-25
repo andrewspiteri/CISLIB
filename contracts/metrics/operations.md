@@ -18,6 +18,11 @@ and `rollback_only`. Lookup outcomes are `found_succeeded`, `found_rejected`,
 `cancelled` and `failed`. Cancellation requires the supplied cancellation token
 to be requested; an unexpected cancellation fault is `failed`.
 
+PostgreSQL `ClassifyOriginalAsync` uses the lookup timer. A retained original
+with different intent returns `KeyConflict` to the authorized caller and
+records `incompatible` for this lookup. The `key_conflict` dimension remains
+confined to execution. Absence and an unavailable read remain distinct.
+
 Only a known registered alias is observed. Unknown names never become labels.
 Keys, trusted/requested scopes, resource identifiers, fingerprints, caller or
 instance identifiers, business codes, results, SQL and exception messages are

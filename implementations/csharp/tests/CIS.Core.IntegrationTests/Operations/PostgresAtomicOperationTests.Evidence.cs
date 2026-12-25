@@ -47,12 +47,14 @@ public sealed partial class PostgresAtomicOperationTests
                 .GetResultAsync<DebitReceipt>(new("Debit", "alpha", "retained"));
             Assert.AreEqual(condition == "expired" ? OperationLookupDisposition.ResultExpired : OperationLookupDisposition.Incompatible,
                 lookup.Disposition);
+            await using var lookups = new LookupMeasurements(scope.ServiceProvider);
             foreach (int amount in new[] { 10, 11 })
             {
                 var classified = await service.ClassifyOriginalAsync(PostgresOperationFixture.Request(amount, "retained"));
                 var disposition = amount != 10 ? PostgreSqlOriginalDisposition.KeyConflict
                     : condition == "expired" ? PostgreSqlOriginalDisposition.ResultExpired : PostgreSqlOriginalDisposition.Incompatible;
                 Assert.AreEqual(disposition, classified.Disposition);
+                lookups.Expect(disposition == PostgreSqlOriginalDisposition.ResultExpired ? "result_expired" : "incompatible");
                 Assert.IsNull(classified.Decision);
                 Assert.IsNull(classified.Reference);
 

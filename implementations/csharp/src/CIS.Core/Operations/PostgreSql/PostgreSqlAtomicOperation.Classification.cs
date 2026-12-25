@@ -113,9 +113,14 @@ public sealed partial class PostgreSqlAtomicOperation<TRequest, TMutation, TResu
                 OperationExecutionDisposition.ResultExpired => PostgreSqlOriginalDisposition.ResultExpired,
                 _ => PostgreSqlOriginalDisposition.Incompatible
             };
-            outcome = disposition == PostgreSqlOriginalDisposition.Replayed
-                ? replay.Decision!.Decision == OperationBusinessDecision.Succeeded ? "found_succeeded" : "found_rejected"
-                : ObservedDurableOperationService.ExecuteOutcome(replay);
+            // The lookup timer has no execution-only key_conflict label.
+            outcome = disposition switch
+            {
+                PostgreSqlOriginalDisposition.Replayed =>
+                    replay.Decision!.Decision == OperationBusinessDecision.Succeeded ? "found_succeeded" : "found_rejected",
+                PostgreSqlOriginalDisposition.ResultExpired => "result_expired",
+                _ => "incompatible"
+            };
             return new(disposition, replay.Decision, replay.Reference, read.Completion);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

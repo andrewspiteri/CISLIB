@@ -37,7 +37,7 @@ dotnet stryker --config-file ../../verification/mutation/core-release-config.jso
 dotnet stryker --config-file ../../verification/mutation/build-helper-config.json --skip-version-check
 ```
 
-The Core release, build helper and atomic profiles stop on a failed initial
+The Core release, build helper and both atomic profiles stop on a failed initial
 test run. Resolve those failures before interpreting any score. The mutation
 build of the integration project embeds its existing
 [service fixture settings](../../tests/CIS.Core.IntegrationTests/Infrastructure/integration.runsettings).
@@ -69,8 +69,7 @@ establish this stricter release claim. Keep unresolved product failures visible.
 For the [atomic PostgreSQL contract](atomic-operation-config.json) use the
 same pinned tools and run the following from `implementations/csharp/src/CIS.Core`.
 This selection checks v1 and v2 deployment bounds, group and final proof phases,
-SQL expansion, registration and the
-native refusal map with `PostgreSqlAtomicContractTests`. The real database
+SQL expansion, registration and the native refusal map with `PostgreSqlAtomicContractTests`. The real database
 tests independently check execution, rollback and concurrency.
 
 ```powershell
@@ -82,6 +81,15 @@ try {
     $env:CisMutationTesting = $previous
 }
 ```
+
+For the [intent classifier](atomic-classification-config.json), use the same
+project directory and environment. Run
+`dotnet stryker --config-file ../../verification/mutation/atomic-classification-config.json --skip-version-check`.
+This separate profile runs the native PostgreSQL fixtures for each mutation
+in `PostgreSqlAtomicOperation.Classification.cs`. Docker and the integration
+test prerequisites must be available. The filter selects original intent,
+authority changes, stored evidence, capacity and the lookup timer. Keep this
+score separate from deployment tests and whole Core.
 
 The projects list a conditional target framework so Buildalyzer can select
 the .NET SDK before evaluating `Directory.Build.props`. Keep that hint aligned

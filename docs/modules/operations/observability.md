@@ -34,6 +34,12 @@ a final business rejection when appropriate. Only the application's later
 Found describes an original committed result; the timer waits for actual fresh
 read-owner cleanup even if that cleanup reports diagnostics.
 
+The optional PostgreSQL `ClassifyOriginalAsync` reads and compares intent under
+the same lookup timer. Exact matches use the stored decision's found outcome.
+Changed intent returns `KeyConflict` and uses the existing `incompatible`
+lookup label. Expired results retain `result_expired`. This preserves the
+nine approved lookup outcomes and the existing cardinality budget.
+
 One captured binding is used throughout an active call. Late attachment does not
 replay it. Missing monotonic timing is omitted, never zero. Invalid or throwing
 ordinary diagnostics cannot replace authorization/audit/codec/native faults,
