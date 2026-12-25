@@ -83,13 +83,32 @@ try {
 ```
 
 For the [intent classifier](atomic-classification-config.json), use the same
-project directory and environment. Run
-`dotnet stryker --config-file ../../verification/mutation/atomic-classification-config.json --skip-version-check`.
-This separate profile runs the native PostgreSQL fixtures for each mutation
-in `PostgreSqlAtomicOperation.Classification.cs`. Docker and the integration
+project directory and environment in an isolated worktree. This profile runs
+the native PostgreSQL fixtures for each mutation of
+`PostgreSqlAtomicOperation.Classification.cs`. Docker and the integration
 test prerequisites must be available. The filter selects original intent,
-authority changes, stored evidence, capacity and the lookup timer. Keep this
-score separate from deployment tests and whole Core.
+authority changes, stored evidence, capacity, cleanup and the lookup timer.
+
+Stryker 4.16 can replace the bare cancellation rethrow with an empty statement.
+That replacement gives the async method a path without a return value
+(CS0161). Safe mode then rolls back **all** its mutations, writes a report
+with no score and exits successfully. Check the report even on exit code zero.
+
+For this bounded diagnostic only, add the following temporary comment
+immediately before the single `throw;` in the classifier's cancellation catch.
+
+```csharp
+// Stryker disable once Statement : Removing the required rethrow yields CS0161 and drops the entire method.
+```
+
+Run `dotnet stryker --config-file ../../verification/mutation/atomic-classification-config.json --skip-version-check`.
+Confirm exactly one ignored statement with that reason, a positive number
+of tested mutants and a clean baseline. Record the compiler rollbacks and
+the stricter score above. Remove just that comment and verify the source
+matches the original before rebuilding. This workaround leaves the
+cancellation checks, outcome assignment and rethrow in place during each
+test. The release configuration and packaged source have no such directive.
+Keep this diagnostic separate from deployment tests and whole Core.
 
 The projects list a conditional target framework so Buildalyzer can select
 the .NET SDK before evaluating `Directory.Build.props`. Keep that hint aligned

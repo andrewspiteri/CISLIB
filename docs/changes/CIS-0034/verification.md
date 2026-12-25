@@ -80,17 +80,16 @@ show up in server execution and WAL. The counts exclude the application's
 initial snapshot and physical wire packets. No inference about Ledger
 throughput, network loss or production cost follows from this fixture.
 
-
 ### Reproducing the combined dependency
 
-The package source is `9d7e565a1e0ef6e56f7a9172e20ab7a0dd0b41c1`.
+The package source is `d0cfcfd146ad0f8113316ce3ad2533a2616378a9`.
 Both `b4ae332b` and `a4276edf` are ancestors. With a clean checkout of this
 pin, use the repository SDK (10.0.401), restore the solution as described in
 the C# guide and run the following from `implementations/csharp` into an
 empty directory.
 
 ```powershell
-dotnet pack src/CIS.Core/CIS.Core.csproj -c Release --no-restore -p:UseSharedCompilation=false -nr:false -m:2 -o ../../.artifacts/CIS-0034-reviewed
+dotnet pack src/CIS.Core/CIS.Core.csproj -c Release --no-restore -p:UseSharedCompilation=false -nr:false -m:2 -o ../../.artifacts/CIS-0034-final
 ```
 
 The local, unpublished archive has the same development version as earlier
@@ -100,11 +99,15 @@ These SHA-256 values describe this build. Archive metadata may vary on repack.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| `CIS.Core.0.1.0-dev.1.nupkg` | `31c956daf37e663209fcb5a54487e176179aea67fa788a0b51bcf5b49d24546b` |
+| `CIS.Core.0.1.0-dev.1.nupkg` | `d50766ca553840c16403ec08f360b9c5fd444c96cf6f663478ac6ce2b7b0fd6c` |
 | `contentFiles/any/any/CIS.Operations/PostgreSql/atomic-v1.sql` | `b21b7745a65634bd78c435bef9b628853f24174dfb04424557d1a9f2db6eb95e` |
-| `lib/net10.0/CIS.Core.dll` | `0f5992f7ffa0acfafdb0aa051c4b753b2a6a2e708df35632f349375c60a6be6d` |
+| `lib/net10.0/CIS.Core.dll` | `a6ddb34035778f0e6faa8a9b127b059d7a932c2a6f8ac1eeec9ef55bfd603826` |
 
-The template matched the source byte for byte. The public package consumer
+The package above supersedes the earlier `9d7e565a` archive. The lookup
+timer now uses the approved `incompatible` label for changed intent while
+the caller retains `KeyConflict`. This was reproduced on both successful
+and rejected originals. The SQL template is unchanged and matched the
+source byte for byte. The public package consumer
 checks both keyed registrations, generated installation SQL and refusal of an
 unsupported provider. The PostgreSQL execution evidence uses the source
 fixture. The application still has to install and exercise its own functions
@@ -112,18 +115,19 @@ on both native layouts before adoption.
 
 ### Verification scope
 
-* 269 selected integration cases passed, including online activation,
-  migration lock order, publisher behavior, historical fixtures and the
-  package consumer. The focused run of 166 integration cases overlaps the
-  broader selection. The full Core unit run passed 7,873 tests. Another
-  selection passed 28 architecture and compatibility checks.
-* The focused Microsoft Code Coverage report covers 582 of 587 distinct
-  source lines (99.15%) and 328 of 356 branches (92.13%). This covers
+* The combined dependency at `9d7e565a` passed 269 selected integration
+  cases including online activation, migration lock order, publisher behavior,
+  historical fixtures and the package consumer. The full Core unit run passed
+  7,873 tests. Another selection passed 28 architecture and compatibility
+  checks. The subsequent classifier change passed 70 atomic and public
+  package cases. The expanded 173-case PostgreSQL run overlaps these cases.
+* The interim Microsoft Code Coverage report covered 586 of 591 distinct
+  source lines (99.15%) and 330 of 358 branches (92.18%). This covers
   `PostgreSqlAtomicContract`, `PostgreSqlAtomicContracts`,
   `PostgreSqlAtomicPhases`, both `PostgreSqlAtomicOperation` files,
   `PostgreSqlOperationJournal.Atomic` and `.Fresh`, and
   `PostgreSqlMessagingStore.Atomic` and `.Stage`. The classifier accounts
-  for 46 of 52 and the main operation for 132 of 150 branches. Managed
+  for 48 of 54 and the main operation for 132 of 150 branches. Managed
   coverage does not count PostgreSQL statements.
 * Stryker 4.16 at Complete level killed 74 of 74 tested mutations in
   `PostgreSqlAtomicContract.cs` and `PostgreSqlAtomicPhases.cs`, including
@@ -133,8 +137,119 @@ on both native layouts before adoption.
   checks the managed deployment contract. Native SQL and the rest of Core
   require separate evidence.
 
-The earlier sections below describe prior source pins. These focused results
-do not establish either library-wide 90% gate or authorize a deployment.
+### Library coverage and Stryker baseline
+
+The Windows Release solution built with zero warnings and zero errors. The
+ordinary project runs used the pinned SDK and the
+[shipping settings](../../../implementations/csharp/verification/coverage/shipping.runsettings)
+with the integration service identity where needed. Performance observations
+and extended stress cases have separate selections. All seven projects passed.
+
+| Test project | Passed |
+| --- | ---: |
+| CIS.Core.UnitTests | 7,969 |
+| CIS.Core.ArchitectureTests | 646 |
+| CIS.Core.BusinessCases | 25 |
+| CIS.Core.CompatibilityTests | 179 |
+| CIS.Core.IntegrationTests | 3,289 |
+| CIS.Security.IntegrationTests | 141 |
+| CountryData.UnitTests | 65 |
+
+The table combines separate runs. Targeted reruns overlap the table. The
+3,289-case integration run used `7a797cef` and took 47.76 minutes. The
+only subsequent product file change was the original classifier. Its
+earlier contribution was discarded and covered again using the corrected
+source. Core unit and architecture tests ran in full at `6287c3c7`.
+The TypeScript portable suite passed 423 cases and the portal's static response tests
+passed seven. The browser check and portal build succeeded. Neither
+TypeScript nor PostgreSQL statements contribute to managed branch coverage.
+
+For the estimate, group Microsoft Code Coverage Cobertura class lines by
+repository-relative path, type and line. Keep the highest number of covered
+branches observed for that location across runs with identical branch
+counts. A second test may exercise a different edge on the same line, so
+this approach can undercount the union. Count lines once per source file.
+Include Core and the packaged Type Manager build helper, including generated
+code. Normalize worktree roots and the path-specific generated regex type
+prefix. Historical child fixtures with their own source trees are separate
+products of their original builds and contribute no current-source hits.
+
+The original `b4ae332b` selection covered 24,065 of 29,543 branches (81.46%).
+The combined selection at `65743c19` reached 25,807 of 29,675 branches
+(86.97%) and 40,567 of 43,096 lines (94.13%). The 15 native classification
+cases include resolution, cancellation, authority changes, read cleanup
+and a caller synchronization context. These brought the classifier to
+53 of 54 branches and the atomic selection to 335 of 358 (93.58%).
+
+The final ordinary rerun at `6287c3c7` passed 235 PostgreSQL cases covering
+Operations, online migration, storage budgets and the message store. It
+includes the 32-case selection for classification, invalid normalized
+input, target and caller changes, and inconsistent imported membership
+and retention evidence. The 235 cases overlap the earlier full suite.
+
+At this pin, taking the maximum per source line gives 25,866 of 29,675
+branches (87.16%). The native XML also identifies individual jumps.
+For a line consisting only of indexed binary jumps, check that each
+index is present in order, two branches per jump, and that the observed
+counts sum to the line total in each report. Take the highest observed
+count per jump across reports. Two half-covered observations still count
+as only one edge. Use the line maximum for switches or ambiguous shapes.
+With the same rule applied to both selections, the estimates are as follows.
+
+| Windows shipping C# | Reviewed base | Revised |
+| --- | ---: | ---: |
+| Branches | 24,087 / 29,543 (81.53%) | 25,885 / 29,675 (87.23%) |
+| Additional observed branches needed for 90% | 2,502 | 823 |
+| Distinct source lines | 39,622 / 42,868 (92.43%) | 40,575 / 43,096 (94.15%) |
+
+The revised estimate includes 19 branches beyond the per-line maximum.
+It is 367 lines short of the separate 95% line requirement. Management
+(677 unobserved branches), Messaging (671), REST (383) and Operations
+(347) account for the largest remaining counts. Unobserved branches
+need individual review to determine reachability.
+
+The nine atomic files reached **341 of 358 branches (95.25%)** and
+587 of 591 lines (99.32%). The main operation reached 138 of 150
+branches (92%) and the independent classifier 53 of 54 (98.15%).
+
+The first Core mutation baseline exposed 257 failing tests. Direct VSTest
+had omitted the IntegrationTests service identity. With the embedded
+fixture settings and the initial-failure guard from `782adc36` applied to
+the original review tree, Stryker discovered 11,785 tests. All four initial
+test sessions completed in 56 minutes 10 seconds and the runner advanced
+to mutation generation. The run was stopped during generation, before the
+unbounded sweep. That baseline verifies the fixture repair on the original
+source. It supplies no whole-Core mutation score. The release profile
+repeats the serialized test suite for each viable mutation, including the
+child-process cases.
+
+The separate Type Manager build helper run killed 94 of 103 tested mutations
+(91.26%). Nine survived. There were 20 compiler rollbacks, 24 redundant
+block mutations ignored by Stryker and no timeouts. Scores use killed
+divided by killed plus survived, uncovered and timed-out mutations.
+
+The [bounded classifier profile](../../../implementations/csharp/verification/mutation/atomic-classification-config.json)
+first killed 41 of 54 tested mutations (75.93%) with 12 native cases.
+At `65743c19`, 15 native cases killed **52 of 54 (96.30%)** with no
+timeouts, errors or uncovered mutations. The two survivors change the
+second authorization await to capture the caller context, or clear the
+`denied` metric label when the caller changes during decode. They do
+not remove the authorization checks. This score is separate from the
+74 deployment mutations and the Type Manager helper.
+
+The first classifier attempt without the
+[diagnostic workaround](../../../implementations/csharp/verification/mutation/README.md)
+produced no score. Replacing the sole bare cancellation rethrow created
+a path without a return value (CS0161), causing Stryker to roll back
+all mutations in the method.
+Both scored runs temporarily suppressed only that statement mutation.
+For the final run, the 77 candidates comprise 54 tested, 22 compiler
+rollbacks and that one ignored statement. The source matched Git after
+each run. The ordinary Release rebuild passed all 15 cases again. No
+diagnostic suppression is present in the shipping source or release profile.
+
+Both library-wide 90% gates remain open. No deployment is authorized.
+The following sections describe earlier revisions.
 
 ## Follow-up verification on 25 December 2026
 
