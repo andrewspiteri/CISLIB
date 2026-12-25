@@ -13,6 +13,28 @@ public sealed class AuditRecordCodecTests
     private const string Wire = """{"auditVersion":1,"auditId":"11111111-1111-4111-8111-111111111111","eventType":"future.event","eventVersion":73,"category":"business","occurredAtUtc":"2026-11-23T10:20:30Z","recordedAtUtc":"2026-11-23T10:20:31.1234567Z","producer":{"application":"producer","environment":"test"},"actor":{"kind":"unknown"},"outcome":"unknown","details":{ "amount" : "12345678901234567890.0100", "future":[null,true,{"identifier":"9007199254740993"}] }}""";
 
     [TestMethod]
+    [DataRow("accepted", AuditOutcome.Accepted)]
+    [DataRow("succeeded", AuditOutcome.Succeeded)]
+    [DataRow("rejected", AuditOutcome.Rejected)]
+    [DataRow("failed", AuditOutcome.Failed)]
+    [DataRow("canceled", AuditOutcome.Canceled)]
+    [DataRow("unknown", AuditOutcome.Unknown)]
+    [DataRow("allowed", AuditOutcome.Allowed)]
+    [DataRow("denied", AuditOutcome.Denied)]
+    public void PortableOutcomeSpellingsAreOrdinalAndPreserveOriginalEvidence(string token, AuditOutcome expected)
+    {
+        var codec = new AuditRecordCodec();
+        byte[] Bytes(string value) => Encoding.UTF8.GetBytes(Wire.Replace("\"outcome\":\"unknown\"",
+            $"\"outcome\":\"{value}\"", StringComparison.Ordinal));
+        var input = Bytes(token);
+        Assert.IsTrue(codec.TryDecode(input, out var record, out var failure));
+        Assert.AreEqual(AuditWireFailure.None, failure);
+        Assert.AreEqual(expected, record!.Outcome);
+        CollectionAssert.AreEqual(input, codec.Encode(record));
+        Assert.IsFalse(codec.TryDecode(Bytes(token.ToUpperInvariant()), out _, out _));
+    }
+
+    [TestMethod]
     public void UnknownApplicationDetailsAndOriginalFormattingRoundTripExactly()
     {
         byte[] source = Encoding.UTF8.GetBytes(" \n" + Wire + "\t");

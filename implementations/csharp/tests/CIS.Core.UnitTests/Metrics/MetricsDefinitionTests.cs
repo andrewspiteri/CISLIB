@@ -9,6 +9,51 @@ namespace CIS.Tests.UnitTests.Metrics;
 public sealed class MetricsDefinitionTests
 {
     [TestMethod]
+    public void RuntimeProfileRejectsEveryLimitOutsideItsFiniteDomain()
+    {
+        foreach (var invalid in new MetricsRuntimeOptions[]
+        {
+            new() { MaxDefinitions = 0 }, new() { MaxDimensionKeys = 0 }, new() { MaxDimensionKeys = 9 },
+            new() { MaxDimensionValueBytes = 0 }, new() { MaxNameLength = 0 }, new() { MaxNameLength = 129 },
+            new() { MaxKeyLength = 0 }, new() { MaxKeyLength = 65 }, new() { MaxDescriptionBytes = 0 },
+            new() { MaxHistogramBounds = 0 }, new() { MaxHistogramBounds = 33 },
+            new() { MaxObservableMeasurements = 0 }, new() { MaxReservedNames = 1 }
+        })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => invalid.Copy());
+        }
+
+        var minimum = new MetricsRuntimeOptions
+        {
+            MaxDefinitions = 1,
+            MaxDimensionKeys = 1,
+            MaxDimensionValueBytes = 1,
+            MaxNameLength = 1,
+            MaxKeyLength = 1,
+            MaxDescriptionBytes = 1,
+            MaxHistogramBounds = 1,
+            MaxObservableMeasurements = 1,
+            MaxReservedNames = 2
+        };
+        Assert.AreNotSame(minimum, minimum.Copy());
+    }
+
+    [TestMethod]
+    public async Task ReservedResourceScopeAndHistogramLabelsCannotBecomeApplicationDimensions()
+    {
+        using var meter = new Meter("CIS.Metrics.Reserved");
+        await using var runtime = new MetricsRuntime(meter);
+        foreach (string key in new[] { "application", "environment", "otel_metric_overflow", "le", "quantile",
+            "otel_scope_name", "otel_scope_version", "otel_scope_schema_url" })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => runtime.CreateCounter(new("app.reserved", allowedDimensionKeys: [key])));
+        }
+        Assert.IsEmpty(runtime.Definitions);
+        runtime.CreateCounter(new("app.reserved", allowedDimensionKeys: ["app_scope_name", "operation"]));
+        Assert.AreEqual(1, runtime.Definitions.Count);
+    }
+
+    [TestMethod]
     public void DefinitionsAndDimensionsKeepDetachedImmutableCopiesOfCallerOwnedCollections()
     {
         var keys = new List<string> { "operation" };
@@ -84,10 +129,20 @@ public sealed class MetricsDefinitionTests
         using var meter = new Meter("CIS.Metrics");
         await using var runtime = new MetricsRuntime(meter);
         string name;
-        if (conflict == "translation") { runtime.CreateGauge(new("app.work")); name = "app_work"; }
+        if (conflict == "translation")
+        {
+            runtime.CreateGauge(new("app.work"));
+            name = "app_work";
+        }
         else if (conflict == "histogram-child")
-        { runtime.CreateTimer(new("app.work.duration", MetricUnit.Seconds)); name = "app.work.duration.seconds.count"; }
-        else { name = conflict == "target-info" ? "target_info" : "otel_scope_info"; }
+        {
+            runtime.CreateTimer(new("app.work.duration", MetricUnit.Seconds));
+            name = "app.work.duration.seconds.count";
+        }
+        else
+        {
+            name = conflict == "target-info" ? "target_info" : "otel_scope_info";
+        }
         Assert.ThrowsExactly<InvalidOperationException>(() => runtime.CreateGauge(new(name)));
     }
 
@@ -108,7 +163,13 @@ public sealed class MetricsDefinitionTests
         using var listener = new MetricsTestListener(meter);
         await using var runtime = new MetricsRuntime(meter);
         string name = invalid switch
-        { "empty-name" => "", "uppercase-name" => "App.Work", "long-name" => new string('a', 129), "generated-suffix" => "app.work_total", _ => "app.valid" };
+        {
+            "empty-name" => "",
+            "uppercase-name" => "App.Work",
+            "long-name" => new string('a', 129),
+            "generated-suffix" => "app.work_total",
+            _ => "app.valid"
+        };
         string[] keys = invalid switch
         {
             "duplicate-key" => ["operation", "operation"],
@@ -139,9 +200,14 @@ public sealed class MetricsDefinitionTests
         await using var runtime = new MetricsRuntime(meter);
         double[]? bounds = invalid switch
         {
-            "negative" => [-1, 1], "duplicate" => [1, 1], "descending" => [2, 1], "nan" => [double.NaN],
-            "infinite" => [double.PositiveInfinity], "too-many" => Enumerable.Range(0, 33).Select(value => (double)value).ToArray(),
-            "missing-nonduration" => null, _ => []
+            "negative" => [-1, 1],
+            "duplicate" => [1, 1],
+            "descending" => [2, 1],
+            "nan" => [double.NaN],
+            "infinite" => [double.PositiveInfinity],
+            "too-many" => Enumerable.Range(0, 33).Select(value => (double)value).ToArray(),
+            "missing-nonduration" => null,
+            _ => []
         };
         Assert.ThrowsExactly<ArgumentException>(() => runtime.CreateHistogram(new("app.profile", MetricUnit.Bytes, histogramBounds: bounds)));
     }
@@ -163,13 +229,18 @@ public sealed class MetricsDefinitionTests
         using var meter = new Meter("CIS.Metrics");
         using var listener = new MetricsTestListener(meter);
         var diagnostics = new ConcurrentQueue<string>();
-        await using var runtime = new MetricsRuntime(meter, new() { MaxDefinitions = 1 }, diagnostics.Enqueue);
+        await using var runtime = new MetricsRuntime(meter, new()
+        {
+            MaxDefinitions = 1
+        }, diagnostics.Enqueue);
         ICounter admitted = runtime.CreateCounter(new("app.admitted"));
         Assert.ThrowsExactly<InvalidOperationException>(() => runtime.CreateGauge(new("app.startup.rejected")));
         Assert.AreEqual(1, runtime.Definitions.Count);
         runtime.SealStartup();
         for (int index = 0; index < 100; index++)
-        { runtime.CreateCounter(new("app.late" + index)).Add(1); }
+        {
+            runtime.CreateCounter(new("app.late" + index)).Add(1);
+        }
         // Rejected metadata must not reserve its name or manufacture a conflict.
         runtime.CreateGauge(new("app.late0")).Set(12);
         admitted.Add(5);
@@ -192,7 +263,9 @@ public sealed class MetricsDefinitionTests
         listener.InstrumentPublished = (instrument, _) =>
         {
             if (ReferenceEquals(instrument.Meter, meter) && runtime.TryGetRegistration(instrument, out MetricRegistration? registration))
-            { publishedMetadata = registration; }
+            {
+                publishedMetadata = registration;
+            }
         };
         listener.Start();
         admit = true;
