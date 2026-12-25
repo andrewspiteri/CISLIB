@@ -55,6 +55,86 @@ public sealed class MessageExpiryBindingTests
     }
 
     [TestMethod]
+    public void OnlyTheConfiguredOriginalEventCanReceiveTheFinitePolicy()
+    {
+        var route = Route("sale");
+        var id = Guid.NewGuid();
+        EncodedMessage Encode(MessageKind kind, MessageContract contract) => MessageWire.Encode(
+            new MessageEnvelope(id, kind, contract, "orders", "production", DateTimeOffset.UnixEpoch, "{}"u8.ToArray()));
+
+        var accepted = new MessageOutgoingRecord(Guid.NewGuid(), "orders", "production", new("sale"),
+            Encode(MessageKind.Event, route.Contract));
+        MessageDeliveryExpiryBinding.ValidateSelectedRecord(accepted, route);
+
+        var producer = new MessageProvenance("Broker", "fixture", new("rabbit:Broker/fixture", "producer"),
+            "producer", "orders", "production");
+        foreach (MessageOutgoingRecord other in new[]
+        {
+            accepted with { Application = "other" },
+            accepted with { Environment = "test" },
+            accepted with { Destination = new("return") },
+            accepted with { Message = Encode(MessageKind.Event, new("orders.placed", 2)) },
+            accepted with { Message = Encode(MessageKind.Command, route.Contract) },
+            accepted with { Purpose = MessageRecordPurpose.Retry },
+            accepted with { DeliveryOrdinal = 2 },
+            accepted with { Generation = 1 },
+            accepted with { ProcessingKey = new("orders", "production", "warehouse", id) },
+            accepted with { TargetSubscription = "warehouse" },
+            accepted with { OriginalProvenance = producer },
+            accepted with { RejectionId = Guid.NewGuid() },
+            accepted with { Destination = new("sale", new("orders", "production", Guid.NewGuid())) }
+        })
+        {
+            var refusal = Assert.ThrowsExactly<ArgumentException>(() =>
+                MessageDeliveryExpiryBinding.ValidateSelectedRecord(other, route));
+            Assert.AreEqual("record", refusal.ParamName);
+        }
+    }
+
+    [TestMethod]
+    public void PersistedExpiryBindsThePolicyRevisionContractAndExactDatabaseClock()
+    {
+        var retention = TimeSpan.FromDays(2);
+        var policy = new MessageDeliveryExpiryPolicy("expiry", 1, Standard.Window, retention);
+        var route = Route("sale", policy: policy);
+        var observed = DateTimeOffset.UnixEpoch.ToOffset(TimeSpan.FromHours(2));
+        var end = observed + policy.Window;
+        var cleanup = end + retention;
+
+        MessageDeliveryExpiry Restore(DateTimeOffset anchor, DateTimeOffset deadline, DateTimeOffset? metadata,
+            MessageDigest? fingerprint = null, string revision = "rev.1") =>
+            new("expiry", 1, fingerprint ?? policy.Fingerprint, revision, policy.Window, retention, anchor, deadline, metadata)
+            {
+                StoreAlias = route.StoreAlias,
+                Contract = route.Contract
+            };
+
+        var expiry = Restore(observed, end, cleanup);
+        Assert.AreEqual(TimeSpan.Zero, expiry.DatabaseRecordedAtUtc.Offset);
+        Assert.AreEqual(TimeSpan.Zero, expiry.DeadlineUtc.Offset);
+        Assert.AreEqual(TimeSpan.Zero, expiry.MetadataDeadlineUtc!.Value.Offset);
+        Assert.IsTrue(expiry.Matches(route));
+        Assert.IsFalse((expiry with
+        {
+            StoreAlias = "Second"
+        }).Matches(route));
+        Assert.IsFalse((expiry with
+        {
+            Contract = new("orders.placed", 2)
+        }).Matches(route));
+        Assert.IsFalse(expiry.Matches(Route("sale", policy: new("other", 1, policy.Window, retention))));
+        Assert.IsFalse(expiry.Matches(Route("sale", policy: new("expiry", 2, policy.Window, retention))));
+        Assert.IsFalse(expiry.Matches(Route("sale")));
+        Assert.IsFalse(Restore(observed, end, cleanup, revision: "rev.2").Matches(route));
+
+        Assert.ThrowsExactly<ArgumentException>(() => Restore(observed, end, cleanup, Standard.Fingerprint));
+        Assert.ThrowsExactly<ArgumentException>(() => Restore(observed.AddTicks(1), end.AddTicks(1), cleanup.AddTicks(1)));
+        Assert.ThrowsExactly<ArgumentException>(() => Restore(observed, end.AddMicroseconds(1), cleanup.AddMicroseconds(1)));
+        Assert.ThrowsExactly<ArgumentException>(() => Restore(observed, end, null));
+        Assert.ThrowsExactly<ArgumentException>(() => Restore(observed, end, cleanup.AddMicroseconds(-1)));
+    }
+
+    [TestMethod]
     public void SelectedRoutesRequireStoreEnforcementAndExcludeModuleOwnedEventsAndProducerOverrides()
     {
         var options = new PostgreSqlMessagingOptions { DeliveryExpiryBindings = [Route("sale")] };

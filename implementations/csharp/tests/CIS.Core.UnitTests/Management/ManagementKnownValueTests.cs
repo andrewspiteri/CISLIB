@@ -77,6 +77,53 @@ public sealed class ManagementKnownValueTests
     }
 
     [TestMethod]
+    public void ProcessHealthHasNoAuthorityOverIdentityPresenceOrReportAcceptance()
+    {
+        var observation = new ManagementObservation("1", At, "starting", "healthy");
+        var evidence = new ManagementInstanceEvidence("reported", "orders");
+        var instance = new ManagementInstance(Id, App, "orders", evidence, At, "1", 1, At, "active", Observation: observation);
+        var receipt = new ManagementReportReceipt(Id, "observation", "1", "1", "accepted", At);
+
+        Check(value => (observation with { Lifecycle = value }).KnownLifecycle, "starting", "ready", "stopping", "stopped", "unknown");
+        Check(value => (observation with { Health = value }).KnownHealth, "healthy", "degraded", "unhealthy", "unknown");
+        Check(value => (instance with { Presence = value }).KnownPresence, "active", "stale", "closed");
+        Check(value => (evidence with { Kind = value }).KnownKind, "notProvided", "reported", "verified");
+        Check(value => (receipt with { Disposition = value }).KnownDisposition, "accepted", "replayed");
+    }
+
+    [TestMethod]
+    public void BusinessDecisionsRequireKnownPublicationSemanticsOrAnExplicitRejection()
+    {
+        var operation = new ManagementOperationReference("publish", App, "operation");
+        var decision = new ManagementConfigurationDecision(1, "sourcePublished", "applied", "accepted", At);
+        var original = new ManagementConfigurationOperationResult(operation, "replayed", decision, "committed");
+        Check(value => (decision with { Intent = value }).KnownIntent, "replace", "promote", "rollback");
+        Check(value => (decision with { Kind = value }).KnownKind, "catalogApplied", "sourcePublished",
+            "releaseCreated", "assignmentsReplaced", "configurationCreated");
+        Check(value => (original with { Result = decision with { Decision = value } }).KnownBusinessDecision, "applied", "rejected");
+        Assert.AreEqual(new ManagementKnownValue("unknown", false), decision.KnownIntent);
+
+        var missing = original with
+        {
+            Result = null
+        };
+        var future = original with
+        {
+            Result = decision with
+            {
+                Kind = "newPublication"
+            }
+        };
+        var rejected = missing with
+        {
+            Rejection = new("stale", "Publication no longer current")
+        };
+        Assert.AreEqual(new ManagementKnownValue("unknown", false), missing.KnownBusinessDecision);
+        Assert.AreEqual(new ManagementKnownValue("applied", false), future.KnownBusinessDecision);
+        Assert.AreEqual(new ManagementKnownValue("rejected", true), rejected.KnownBusinessDecision);
+    }
+
+    [TestMethod]
     public void OriginalCompletionNeverBorrowsTheReadAttemptOutcome()
     {
         var operation = new ManagementOperationReference("deploy", App, "operation");
@@ -85,6 +132,7 @@ public sealed class ManagementKnownValueTests
         var save = new ManagementRuleVersionSaveResult(App, "prod", "rules", operation, "found", "committed", AttemptCompletion: attempt);
         var reset = new ManagementRuleCounterResetOperationResult(App, "prod", "rules", operation, "found", "committed", AttemptCompletion: attempt);
         var scheduler = new ManagementSchedulerOperationResult(operation, "found", null, "committed", attempt);
+        var publication = new ManagementConfigurationOperationResult(operation, "found", null, "committed", attempt);
         string[] sources = ["prepared", "replayed", "found"];
         string[] outcomes = ["committed", "notCommitted", "unknown"];
         Check(value => (attempt with { Outcome = value }).KnownOutcome, outcomes);
@@ -92,6 +140,8 @@ public sealed class ManagementKnownValueTests
         Check(value => (save with { ResultSource = value }).KnownResultSource, sources);
         Check(value => (reset with { ResultSource = value }).KnownResultSource, sources);
         Check(value => (scheduler with { ResultSource = value }).KnownResultSource, sources);
+        Check(value => (publication with { ResultSource = value }).KnownResultSource, sources);
+        Check(value => (publication with { OriginalCompletion = value }).KnownOriginalCompletion, outcomes);
         Check(value => (deployment with { OriginalCompletion = value }).KnownOriginalCompletion, outcomes);
         Check(value => (save with { OriginalCompletion = value }).KnownOriginalCompletion, outcomes);
         Check(value => (reset with { OriginalCompletion = value }).KnownOriginalCompletion, outcomes);

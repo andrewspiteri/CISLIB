@@ -43,11 +43,12 @@ public sealed class MessageAdministrationTests
         fixture.Store.Processing = new(attempt.Key, attempt.Message.Digest, attempt.Provenance, 3,
             MessageProcessingDisposition.Terminal, 9, 2, DateTimeOffset.UnixEpoch);
         var authority = new AdministrationUnitAuthority();
-        MessageInspectResult result = await Create(fixture, authority).InspectAsync(new(8, "Countries", attempt.Key.MessageId));
+        MessageInspectResult result = await Create(fixture, authority).InspectAsync(new(8, "Countries", attempt.Key.MessageId, "events"));
         Assert.AreEqual(MessageAdministrationDisposition.Executed, result.Disposition);
         Assert.AreEqual(9L, result.Processing!.Version);
         Assert.AreEqual(2, result.Processing.Generation);
-        Assert.AreEqual(fixture.Identity.Application, fixture.Store.Inspection!.Application);
+        Assert.AreEqual("events", fixture.Store.Inspection!.RouteAlias);
+        Assert.AreEqual(fixture.Identity.Application, fixture.Store.Inspection.Application);
         Assert.AreEqual(fixture.Identity.Environment, fixture.Store.Inspection.Environment);
         Assert.AreEqual(fixture.Identity.Application, authority.Target!.Application);
         Assert.AreEqual("messaging.store", authority.Target.ResourceType);
@@ -98,6 +99,53 @@ public sealed class MessageAdministrationTests
         fixture.Store.Counts = new(5, 0, 0);
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => admin.MaintainAsync(4));
         Assert.AreEqual(TransactionOutcome.NotCommitted, fixture.Transactions.CreatedTransactions[1].Completion!.Outcome);
+    }
+
+    [TestMethod]
+    public async Task MaintenanceAccountsForFiniteRowsOnceAndRejectsImpossibleOrOverflowingCounts()
+    {
+        MessagingOptions options = Options();
+        options.DeliveryExpiryMaintenance = new(TimeSpan.FromMinutes(1), 4, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(5));
+        await using var fixture = new DispositionUnitFixture(options);
+        var authority = new AdministrationUnitAuthority();
+        MessageAdministration admin = Create(fixture, authority);
+
+        var expiry = new MessageExpiryMaintenanceCounts(2, 1, 1, 1, 2);
+        var full = new MessageMaintenanceCounts(1, 1, 0) { DeliveryExpiry = expiry };
+        fixture.Script(TransactionOutcome.Committed);
+        fixture.Store.Counts = full;
+        MessageAdminMaintenanceResult result = await admin.MaintainAsync(256);
+        Assert.AreEqual(4, fixture.Store.Maintenance!.MaximumRecords);
+        Assert.AreEqual(full, result.ConfirmedCounts);
+        Assert.AreEqual(SecurityOperationOutcome.Completed, authority.LastAudit!.Outcome);
+
+        foreach (MessageMaintenanceCounts invalid in new[]
+        {
+            full with { PayloadsCleared = -1 },
+            full with { ProcessingDeleted = -1 },
+            full with { TerminalDeleted = -1 },
+            full with { TerminalDeleted = 1 },
+            full with { ProcessingDeleted = int.MaxValue },
+            full with { DeliveryExpiry = expiry with { AffectedRecords = -1 } },
+            full with { DeliveryExpiry = expiry with { ResponsibilitiesExpired = -1 } },
+            full with { DeliveryExpiry = expiry with { ResponsibilitiesExpired = 3 } },
+            full with { DeliveryExpiry = expiry with { PayloadsCleared = -1 } },
+            full with { DeliveryExpiry = expiry with { PayloadsCleared = 3 } },
+            full with { DeliveryExpiry = expiry with { MetadataDeleted = -1 } },
+            full with { DeliveryExpiry = expiry with { MetadataDeleted = 3 } },
+            full with { DeliveryExpiry = expiry with { IncompatibleReferences = -1 } },
+            full with { DeliveryExpiry = expiry with { IncompatibleReferences = 3 } },
+            full with { DeliveryExpiry = expiry with { IncompatibleReferences = int.MaxValue } }
+        })
+        {
+            fixture.Script(TransactionOutcome.Committed);
+            fixture.Store.Counts = invalid;
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => admin.MaintainAsync(256));
+            var owner = fixture.Transactions.CreatedTransactions.Last();
+            Assert.AreEqual(TransactionOutcome.NotCommitted, owner.Completion!.Outcome);
+            Assert.IsTrue(owner.DisposeRequested);
+            Assert.AreEqual(SecurityOperationOutcome.Failed, authority.LastAudit!.Outcome);
+        }
     }
 
     [TestMethod]
@@ -296,7 +344,10 @@ internal sealed class AdministrationUnitAuthority : ICapabilityAuthorizer, ICall
     internal SecurityOperationAudit? LastAudit;
     internal Exception? AuditFault;
 
-    public CallerContext Current { get; } = new("Native", "Native", new("fixture", "operator"), SecurityActorKind.User,
+    public CallerContext Current
+    {
+        get;
+    } = new("Native", "Native", new("fixture", "operator"), SecurityActorKind.User,
         null, null, new(DateTimeOffset.UnixEpoch), "fixture-v1");
 
     public ValueTask<AuthorizationDecision> AuthorizeAsync(IReadOnlyList<string> capabilities, CapabilityTarget target, CancellationToken cancellationToken = default)
