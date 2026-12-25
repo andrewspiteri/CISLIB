@@ -5,7 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace CIS.Tests.IntegrationTests.Operations;
 
 // A narrow test-only native seam: all SQL and commit work runs on the real selected provider.
-// It can report one failure AFTER a real successful commit or transaction disposal.
+// Fault and cancellation hooks run after a real commit or the selected native disposal.
 // It neither fabricates TransactionCompletion nor simulates a network transport.
 internal sealed class NativeCommitBoundarySource(DbDataSource inner) : DbDataSource
 {
@@ -16,6 +16,11 @@ internal sealed class NativeCommitBoundarySource(DbDataSource inner) : DbDataSou
     internal int RollbackInvocations;
     internal int TransactionDisposals;
     internal int ConnectionDisposals;
+
+    internal Action? AfterConnectionDisposal
+    {
+        get; set;
+    }
 
     internal Func<DbCommand, CancellationToken, Task<object?>>? ExecuteScalarOverride
     {
@@ -91,6 +96,7 @@ internal sealed class NativeCommitBoundaryConnection(DbConnection inner, NativeC
     {
         Interlocked.Increment(ref boundary.ConnectionDisposals);
         await inner.DisposeAsync();
+        boundary.AfterConnectionDisposal?.Invoke();
     }
 }
 

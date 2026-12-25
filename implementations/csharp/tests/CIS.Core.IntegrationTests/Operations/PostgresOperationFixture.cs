@@ -51,7 +51,7 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
         services.AddSingleton<ICapabilityAuthorizer>(Authorizer);
         services.AddCisOperations();
         services.AddCisOperation(new OperationDefinition<DebitInput, DebitReceipt>("Debit", "Ledger", new("debit-input", 1),
-            new DebitNormalizer(), Codec, _ => new DebitScopeResolver(), new()
+            Normalizer, Codec, _ => Resolver, new()
             {
                 ExecuteCapabilities = ["debit.submit", "debit.read"],
                 LookupCapabilities = ["debit.read"],
@@ -89,6 +89,10 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
     {
         get;
     }
+
+    internal DebitNormalizer Normalizer { get; } = new();
+
+    internal DebitScopeResolver Resolver { get; } = new();
 
     internal DebitCodec Codec { get; } = new();
 
@@ -394,21 +398,39 @@ internal sealed record DebitReceipt(Guid Identifier, int Amount);
 
 internal sealed class DebitNormalizer : IOperationRequestNormalizer<DebitInput>
 {
+    internal bool ReturnNoInput
+    {
+        get; set;
+    }
+
     public NormalizedOperationInput<DebitInput> Normalize(DebitInput input, OperationScope scope) =>
-        new(new(scope.ResourceIdentifier, input.Amount, input.Accepted), [new(new("debit-input", 1),
+        ReturnNoInput ? null! : new(new(scope.ResourceIdentifier, input.Amount, input.Accepted), [new(new("debit-input", 1),
             OperationCanonicalValue.Sequence([OperationCanonicalValue.Text(scope.Scope), OperationCanonicalValue.Text(scope.ResourceIdentifier),
                 OperationCanonicalValue.Integer(input.Amount), OperationCanonicalValue.Boolean(input.Accepted)]))]);
 }
 
 internal sealed class DebitScopeResolver : IOperationScopeResolver
 {
-    public ValueTask<OperationScope> ResolveAsync(string operationName, string requestedScope, CallerContext? caller,
-        CancellationToken cancellationToken = default) => ValueTask.FromResult(requestedScope switch
+    internal Func<Task>? OnResolve
+    {
+        get; set;
+    }
+
+    public async ValueTask<OperationScope> ResolveAsync(string operationName, string requestedScope, CallerContext? caller,
+        CancellationToken cancellationToken = default)
+    {
+        if (OnResolve is { } resolving)
+        {
+            await resolving().ConfigureAwait(false);
+        }
+
+        return requestedScope switch
         {
             "alpha" => new OperationScope("tenant-alpha", "account", "account-alpha"),
             "beta" => new OperationScope("tenant-beta", "account", "account-beta"),
             _ => throw new ArgumentException("This fixture maps only two known application scopes.")
-        });
+        };
+    }
 }
 
 internal sealed class OperationFixtureCaller(bool establishCaller = false) : ICallerContextAccessor
@@ -437,15 +459,25 @@ internal sealed class OperationFixtureAuthorizer : ICapabilityAuthorizer
         get; set;
     }
 
-    public ValueTask<AuthorizationDecision> AuthorizeAsync(IReadOnlyList<string> capabilities, CapabilityTarget target,
+    internal Task? AdmissionGate
+    {
+        get; set;
+    }
+
+    public async ValueTask<AuthorizationDecision> AuthorizeAsync(IReadOnlyList<string> capabilities, CapabilityTarget target,
         CancellationToken cancellationToken = default)
     {
         Calls++;
         Target = target;
         Capabilities = capabilities;
         OnAuthorize?.Invoke();
-        return ValueTask.FromResult(Allowed ? AuthorizationDecision.Allow
-            : AuthorizationDecision.Deny(new(SecurityFailureKind.CapabilityDenied, "The fixture denied this operation.")));
+        if (AdmissionGate is { } pending)
+        {
+            await pending.ConfigureAwait(false);
+        }
+
+        return Allowed ? AuthorizationDecision.Allow
+            : AuthorizationDecision.Deny(new(SecurityFailureKind.CapabilityDenied, "The fixture denied this operation."));
     }
 }
 
