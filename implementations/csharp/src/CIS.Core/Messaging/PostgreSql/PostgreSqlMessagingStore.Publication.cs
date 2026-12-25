@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using CIS.Transactions;
+using CIS.Transactions.AdoNet;
 
 namespace CIS.Messaging.PostgreSql;
 
@@ -21,11 +22,22 @@ public sealed partial class PostgreSqlMessagingStore
                 MessageDeliveryExpiryBinding.ValidateSelectedRecord(record, binding);
             }
 
-            MessageDeliveryExpiry? expiry = await RunAsync(context, async (connection, transaction, token) =>
+            MessageDeliveryExpiry? expiry;
+            if (record.Purpose == MessageRecordPurpose.Reply)
             {
-                await InitializeBudgetAsync(connection, transaction, record.Application, record.Environment, token).ConfigureAwait(false);
-                return await InsertOutgoingAsync(connection, transaction, record, token, binding).ConfigureAwait(false);
-            }, cancellationToken).ConfigureAwait(false);
+                // A reply must first establish its native processing/rejection anchor.
+                expiry = await RunAsync(context, async (connection, transaction, token) =>
+                {
+                    await InitializeBudgetAsync(connection, transaction, record.Application, record.Environment, token).ConfigureAwait(false);
+                    return await InsertOutgoingAsync(connection, transaction, record, token, binding).ConfigureAwait(false);
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                expiry = await context.UseAdoNetAsync((connection, transaction, token) =>
+                    InsertOutgoingAsync(connection, transaction, record, token, binding, inline: true), cancellationToken).ConfigureAwait(false);
+            }
+
             return new(record.RecordId, record.Message.Envelope.MessageId, context.DatabaseName,
                 record.Application, record.Environment, record.Message.Digest)
             {
@@ -47,13 +59,16 @@ public sealed partial class PostgreSqlMessagingStore
     }
 
     private async Task<MessageDeliveryExpiry?> InsertOutgoingAsync(DbConnection connection, DbTransaction transaction, MessageOutgoingRecord record,
-        CancellationToken token, MessageDeliveryExpiryBinding? binding = null)
+        CancellationToken token, MessageDeliveryExpiryBinding? binding = null, bool inline = false)
     {
         if (record.Purpose == MessageRecordPurpose.Reply)
         {
             await ValidateReplyAnchorAsync(connection, transaction, record, token).ConfigureAwait(false);
         }
-        await AccountAsync(connection, transaction, record.Application, record.Environment, record.Message.Length, token).ConfigureAwait(false);
+        if (!inline)
+        {
+            await AccountAsync(connection, transaction, record.Application, record.Environment, record.Message.Length, token).ConfigureAwait(false);
+        }
 
         const string ordinaryValues = """
             @id, @application, @environment, @message, @route, @target_subscription, @reply_application, @reply_environment, @reply_endpoint,
@@ -65,8 +80,9 @@ public sealed partial class PostgreSqlMessagingStore
             expiry_store_alias,expiry_contract_name,expiry_contract_version,expiry_window_micros,expiry_deadline,
             expiry_metadata_micros,expiry_metadata_deadline
             """;
+        string source = inline ? "FROM admitted" : "";
         string values = binding is null
-            ? $"VALUES ({ordinaryValues} clock_timestamp()+@delay::bigint*INTERVAL '1 microsecond',@code,@retention,@rejection,@reply_to)"
+            ? $"SELECT {ordinaryValues} clock_timestamp()+@delay::bigint*INTERVAL '1 microsecond',@code,@retention,@rejection,@reply_to {source} RETURNING true AS staged"
             : $"""
                 SELECT {ordinaryValues} deadlines.recorded_at+@delay::bigint*INTERVAL '1 microsecond',@code,NULL,@rejection,@reply_to,
                     deadlines.recorded_at,deadlines.recorded_at,@policy,@policy_version,@fingerprint,@revision,@store,@contract,@contract_version,
@@ -74,17 +90,18 @@ public sealed partial class PostgreSqlMessagingStore
                 FROM
                 (
                     SELECT observed.recorded_at,observed.recorded_at+@window::bigint*INTERVAL '1 microsecond' AS deadline
-                    FROM (SELECT clock_timestamp() AS recorded_at) AS observed
+                    FROM (SELECT clock_timestamp() AS recorded_at {source}) AS observed
                 ) AS deadlines
-                RETURNING created_at,expiry_deadline,expiry_metadata_deadline
+                RETURNING true AS staged,created_at,expiry_deadline,expiry_metadata_deadline
                 """;
-        await using DbCommand command = Command(connection, transaction, $"""
+        string insert = $"""
             INSERT INTO {Outbox}
                 (record_id, application, environment, message_id, route_alias, target_subscription, reply_application, reply_environment, reply_endpoint,
                  purpose, digest, envelope, encoded_length, processing_application, processing_environment, subscription, original_message_id,
                  ordinal, generation, provenance, eligible_at, safe_code, payload_retention_micros, rejection_id, reply_to_message_id{expiryColumnNames})
             {values}
-            """);
+            """;
+        await using DbCommand command = Command(connection, transaction, inline ? StageSql(insert) : insert);
         AddOwner(command, record.Application, record.Environment);
         Parameter(command, "id", DbType.Guid, record.RecordId);
         Parameter(command, "message", DbType.Guid, record.Message.Envelope.MessageId);
@@ -109,12 +126,28 @@ public sealed partial class PostgreSqlMessagingStore
         Parameter(command, "provenance", DbType.String, record.OriginalProvenance is null ? null : Json(record.OriginalProvenance));
         Parameter(command, "delay", DbType.Int64, Microseconds(record.Delay));
         Parameter(command, "code", DbType.String, record.DiagnosticCode);
+        AddLifetime(command, binding);
+        if (inline)
+        {
+            return await ExecuteStageAsync(command, connection, transaction, record, binding, token).ConfigureAwait(false);
+        }
+
+        await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        if (!await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("The outgoing responsibility was not inserted.");
+        }
+
+        return binding is null ? null : ReadLifetime(reader, binding, 1);
+    }
+
+    private void AddLifetime(DbCommand command, MessageDeliveryExpiryBinding? binding)
+    {
         if (binding is null)
         {
             Parameter(command, "retention", DbType.Int64,
                 settings.Retention.PublishedPayloadRetention is { } retention ? Microseconds(retention) : null);
-            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            return null;
+            return;
         }
 
         MessageDeliveryExpiryPolicy policy = binding.Policy;
@@ -127,14 +160,13 @@ public sealed partial class PostgreSqlMessagingStore
         Parameter(command, "contract_version", DbType.Int32, binding.Contract.Version);
         Parameter(command, "window", DbType.Int64, policy.WindowMicroseconds);
         Parameter(command, "metadata", DbType.Int64, policy.MetadataMicroseconds);
-        await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
-        if (!await reader.ReadAsync(token).ConfigureAwait(false))
-        {
-            throw new InvalidOperationException("The finite source insert returned no captured lifetime.");
-        }
+    }
 
+    internal static MessageDeliveryExpiry ReadLifetime(DbDataReader reader, MessageDeliveryExpiryBinding binding, int offset)
+    {
+        MessageDeliveryExpiryPolicy policy = binding.Policy;
         return new MessageDeliveryExpiry(policy.PolicyId, policy.PolicyVersion, policy.Fingerprint, binding.ConfigurationRevision,
-            policy.Window, policy.ExpiryMetadataRetention, Time(reader, 0), Time(reader, 1), ExpiryTime(reader, 2))
+            policy.Window, policy.ExpiryMetadataRetention, Time(reader, offset), Time(reader, offset + 1), ExpiryTime(reader, offset + 2))
         {
             StoreAlias = binding.StoreAlias,
             Contract = binding.Contract

@@ -7,6 +7,8 @@ namespace CIS.Operations;
 internal sealed class ObservedDurableOperationService(IDurableOperationService inner,
     OperationDefinition[] definitions, OperationInstrumentation instrumentation) : IDurableOperationService
 {
+    internal DurableOperationService? Coordinator => inner as DurableOperationService;
+
     public async Task<OperationExecution<TResult>> ExecuteAsync<TRequest, TResult>(ILocalTransactionContext context,
         OperationRequest<TRequest> request,
         Func<ILocalTransactionContext, TRequest, CancellationToken, Task<OperationDecision<TResult>>> handler,
@@ -53,7 +55,7 @@ internal sealed class ObservedDurableOperationService(IDurableOperationService i
         }
     }
 
-    private OperationObservation? Capture(string? name, bool lookup)
+    internal OperationObservation? Capture(string? name, bool lookup)
     {
         OperationDefinition? definition = definitions.SingleOrDefault(item => item.Name == name);
         if (definition is null)
@@ -71,7 +73,7 @@ internal sealed class ObservedDurableOperationService(IDurableOperationService i
         }
     }
 
-    private static string ExecuteOutcome<TResult>(OperationExecution<TResult> result) => result.Disposition switch
+    internal static string ExecuteOutcome<TResult>(OperationExecution<TResult> result) => result.Disposition switch
     {
         OperationExecutionDisposition.Prepared => result.Decision!.Decision == OperationBusinessDecision.Succeeded
             ? "prepared_succeeded" : "prepared_rejected",

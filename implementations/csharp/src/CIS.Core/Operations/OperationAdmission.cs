@@ -41,12 +41,13 @@ internal static class OperationAdmission
         }
     }
 
-    internal static void Exit(ILocalTransactionContext context)
+    internal static void Exit(ILocalTransactionContext context, bool protectedOriginal = false)
     {
         Marker marker = Used.GetValue(context, static _ => new Marker());
         lock (marker)
         {
             marker.Executing = false;
+            marker.ProtectionStarted |= protectedOriginal;
         }
     }
 

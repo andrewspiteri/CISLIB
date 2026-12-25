@@ -23,7 +23,7 @@ internal sealed class AdoNetLocalTransaction : ILocalTransaction
 
     internal AdoNetLocalTransaction(string database, TransactionIsolation isolation, DbConnection connection,
         DbTransaction transaction, TimeSpan rollbackTimeout, TimeProvider clock, ITransactionObservation observation,
-        bool ownsConnection = true)
+        bool ownsConnection = true, object? origin = null)
     {
         this.connection = connection;
         this.transaction = transaction;
@@ -31,7 +31,7 @@ internal sealed class AdoNetLocalTransaction : ILocalTransaction
         this.clock = clock;
         this.observation = observation;
         this.ownsConnection = ownsConnection;
-        Context = new Participant(this, database, isolation);
+        Context = new Participant(this, database, isolation, origin);
     }
 
     internal void Publish()
@@ -301,9 +301,15 @@ internal sealed class AdoNetLocalTransaction : ILocalTransaction
         internal volatile bool Active = true;
     }
 
-    private sealed class Participant(AdoNetLocalTransaction owner, string database, TransactionIsolation isolation)
+    internal static bool IsFactoryParticipant(ILocalTransactionContext context) => context is Participant { Origin: not null };
+
+    internal static bool OriginatesFrom(ILocalTransactionContext context, object origin) =>
+        context is Participant participant && ReferenceEquals(participant.Origin, origin);
+
+    private sealed class Participant(AdoNetLocalTransaction owner, string database, TransactionIsolation isolation, object? origin)
         : IAdoNetTransactionContext
     {
+        internal object? Origin { get; } = origin;
         public string DatabaseName { get; } = database;
         public TransactionIsolation Isolation { get; } = isolation;
         public bool IsRollbackOnly

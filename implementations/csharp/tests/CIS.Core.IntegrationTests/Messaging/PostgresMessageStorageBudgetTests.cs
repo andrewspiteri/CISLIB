@@ -140,11 +140,16 @@ public sealed class PostgresMessageStorageBudgetTests
         var releaseQuery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callerContext = new ObservedCallerContext();
         int budgetQueries = 0;
-        // The layout check reads both the version and the migration guard. Finish that reader
-        // synchronously so only the selected storage-budget command suspends under the caller context.
+        // Steady state is one guarded reader. First use adds the insert and a new statement snapshot.
         fixture.Boundary.ExecuteReaderOverride = (command, behavior, cancellationToken) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (command.CommandText.Contains(budgetTable, StringComparison.Ordinal)
+                && Interlocked.Increment(ref budgetQueries) == delayedQuery)
+            {
+                return ReadAfterReleaseAsync(command, behavior, releaseQuery.Task, cancellationToken);
+            }
+
             return Task.FromResult(command.ExecuteReader(behavior));
         };
         fixture.Boundary.ExecuteScalarOverride = (command, cancellationToken) =>
@@ -194,7 +199,7 @@ public sealed class PostgresMessageStorageBudgetTests
         }
 
         Assert.AreEqual(0, callerContext.Posts);
-        Assert.AreEqual(delayedQuery, Volatile.Read(ref budgetQueries));
+        Assert.AreEqual(delayedQuery == 1 ? 1 : 3, Volatile.Read(ref budgetQueries));
     }
 
     private static Task SuppressBudgetInsertAsync(PostgresMessageFixture fixture) => fixture.SqlAsync($"""
@@ -206,6 +211,13 @@ public sealed class PostgresMessageStorageBudgetTests
         CREATE TRIGGER suppress_budget_insert BEFORE INSERT ON {fixture.Table("storage_budget")}
             FOR EACH ROW EXECUTE FUNCTION "{fixture.Schema}".suppress_budget_insert();
         """);
+
+    private static async Task<DbDataReader> ReadAfterReleaseAsync(DbCommand command, System.Data.CommandBehavior behavior,
+        Task release, CancellationToken token)
+    {
+        await release.WaitAsync(token).ConfigureAwait(false);
+        return await command.ExecuteReaderAsync(behavior, token).ConfigureAwait(false);
+    }
 
     private static async Task<object?> ExecuteAfterReleaseAsync(DbCommand command, Task release, CancellationToken token)
     {

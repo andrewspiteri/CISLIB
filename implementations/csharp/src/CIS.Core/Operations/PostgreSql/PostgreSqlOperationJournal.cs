@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 using CIS.Transactions;
 using CIS.Transactions.AdoNet;
 
@@ -11,6 +12,9 @@ namespace CIS.Operations.PostgreSql;
 public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOperationProtectionJournal
 {
     private readonly PostgreSqlOperationSettings settings;
+    private readonly ConditionalWeakTable<ILocalTransactionContext, FencedClaim> fencedClaims = new();
+
+    private sealed record FencedClaim(OperationIdentity Identity, bool Lifecycle);
 
     /// <summary>Copies schema and command limits without opening a database or performing migrations.</summary>
     public PostgreSqlOperationJournal(PostgreSqlOperationOptions? options = null)
@@ -55,8 +59,10 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
         {
             return await context.UseAdoNetAsync(async (connection, transaction, token) =>
             {
-                bool lifecycle = await CheckLifecycleScopeAsync(connection, transaction,
-                    identity.Application, identity.Environment, identity.Scope, token).ConfigureAwait(false);
+                bool lifecycle = settings.UsePreparedSchema
+                    ? await CheckLifecycleScopeAsync(connection, transaction, identity.Application,
+                        identity.Environment, identity.Scope, token).ConfigureAwait(false)
+                    : SupportsLifecycleRetention;
                 OperationScope? boundScope = lifecycle ? admittedScope : null;
                 string resourceColumns = boundScope is null ? "" : ", authority_database, resource_type, resource_identifier";
                 string resourceValues = boundScope is null ? "" : ", @database, @resource_type, @resource_identifier";
@@ -64,13 +70,17 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
                 try
                 {
                     await using (DbCommand command = Command(connection, transaction, $"""
-                        INSERT INTO {settings.Journal}
-                            (application, environment, scope, operation_name, idempotency_key,
-                             fingerprint_contract, fingerprint_version, fingerprint{resourceColumns})
-                        VALUES (@application, @environment, @scope, @operation, @key, @fingerprint_contract,
-                                @fingerprint_version, @fingerprint{resourceValues})
-                        ON CONFLICT (application, environment, scope, operation_name, idempotency_key) DO NOTHING
-                        RETURNING true
+                        WITH contract AS MATERIALIZED ({ClaimContract}), claimed AS (
+                            INSERT INTO {settings.Journal}
+                                (application, environment, scope, operation_name, idempotency_key,
+                                 fingerprint_contract, fingerprint_version, fingerprint{resourceColumns})
+                            SELECT @application, @environment, @scope, @operation, @key, @fingerprint_contract,
+                                @fingerprint_version, @fingerprint{resourceValues}
+                            FROM contract WHERE supported
+                            ON CONFLICT (application, environment, scope, operation_name, idempotency_key) DO NOTHING
+                            RETURNING true
+                        )
+                        SELECT EXISTS(SELECT FROM claimed) FROM contract WHERE supported
                         """))
                     {
                         AddIdentity(command, identity);
@@ -79,8 +89,19 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
                         {
                             AddResource(command, context.DatabaseName, boundScope.ResourceType, boundScope.ResourceIdentifier);
                         }
-                        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is true)
+                        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not bool acquired)
                         {
+                            throw UnsupportedVersion();
+                        }
+
+                        if (acquired)
+                        {
+                            // Only a native one-owner context can retain the scope lock. Never retain a handle or a grant.
+                            if (settings.UsePreparedSchema && AdoNetLocalTransaction.IsFactoryParticipant(context))
+                            {
+                                fencedClaims.AddOrUpdate(context, new(identity, lifecycle));
+                            }
+
                             return new OperationClaim(OperationClaimDisposition.Acquired);
                         }
                     }
@@ -133,8 +154,16 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
         ArgumentNullException.ThrowIfNull(retention);
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            if (await CheckLifecycleScopeAsync(connection, transaction, identity.Application, identity.Environment,
-                identity.Scope, token).ConfigureAwait(false))
+            bool lifecycle = SupportsLifecycleRetention;
+            if (settings.UsePreparedSchema)
+            {
+                lifecycle = fencedClaims.TryGetValue(context, out FencedClaim? claim) && claim.Identity == identity
+                    ? claim.Lifecycle
+                    : await CheckLifecycleScopeAsync(connection, transaction, identity.Application, identity.Environment,
+                        identity.Scope, token).ConfigureAwait(false);
+            }
+
+            if (lifecycle)
             {
                 return await WriteProtectedCompletedAsync(connection, transaction, identity, fingerprint,
                     result, retention, token).ConfigureAwait(false);
@@ -151,7 +180,8 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
                     protection_expires_at = CASE WHEN @protection_ticks IS NULL THEN NULL
                         ELSE recording.at + ceil(@protection_ticks::numeric / 10) * INTERVAL '1 microsecond' END
                 FROM recording
-                WHERE application = @application AND environment = @environment AND scope = @scope
+                WHERE {FinalizationContract(lifecycle: false)}
+                    AND application = @application AND environment = @environment AND scope = @scope
                     AND operation_name = @operation AND idempotency_key = @key
                     AND fingerprint_contract = @fingerprint_contract AND fingerprint_version = @fingerprint_version
                     AND fingerprint = @fingerprint AND NOT finalized AND claim_xid = pg_current_xact_id()
@@ -176,15 +206,34 @@ public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOpe
         }, cancellationToken);
     }
 
+    // Prepared layouts require an owner fence and a post-lock snapshot before choosing columns.
+    private string ClaimContract => settings.UsePreparedSchema
+        ? "SELECT true AS supported"
+        : $"SELECT version = {settings.SchemaVersion} AS supported FROM {settings.VersionTable} WHERE singleton";
+
+    private string FinalizationContract(bool lifecycle)
+    {
+        if (settings.UsePreparedSchema && lifecycle)
+        {
+            return $"""
+                EXISTS (SELECT FROM {settings.VersionTable} WHERE singleton AND (version = 2 OR
+                    (version = 1 AND current_setting('cis.operations_lifecycle_xid', true) = pg_current_xact_id()::text)))
+                """;
+        }
+
+        return $"EXISTS (SELECT FROM {settings.VersionTable} WHERE singleton AND version = {(lifecycle ? 2 : 1)})";
+    }
+
+    private static InvalidOperationException UnsupportedVersion() =>
+        new("Install the supported CIS.Operations PostgreSQL schema version before accessing its journal.");
+
     private async Task<int> CheckVersionAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
         await using DbCommand command = Command(connection, transaction,
             $"SELECT version FROM {settings.VersionTable} WHERE singleton");
-        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not int version
-            || (settings.UsePreparedSchema ? version is not (PostgreSqlOperationSchema.Version or PostgreSqlOperationSchema.LifecycleVersion)
-                : version != settings.SchemaVersion))
+        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not int version || version != settings.SchemaVersion)
         {
-            throw new InvalidOperationException("Install the supported CIS.Operations PostgreSQL schema version before accessing its journal.");
+            throw UnsupportedVersion();
         }
         return version;
     }

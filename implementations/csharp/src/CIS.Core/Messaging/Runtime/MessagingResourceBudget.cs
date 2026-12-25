@@ -58,6 +58,16 @@ internal sealed class MessagingResourceBudget : IMessageBufferAdmission, IAsyncD
         return AcquireAsync(Kind.ReplyBytes, bytes, cancellationToken);
     }
 
+    internal bool TryAcquireOriginalBytes(int bytes, out IDisposable? lease)
+    {
+        if (bytes > state.Profile.Bytes - state.Profile.ReplyBytes)
+        {
+            lease = null;
+            return false;
+        }
+        return TryAcquireBytes(bytes, out lease);
+    }
+
     internal bool TryAcquireBytes(int bytes, out IDisposable? lease)
     {
         ValidateBytes(bytes);
@@ -221,7 +231,10 @@ internal sealed class MessagingResourceBudget : IMessageBufferAdmission, IAsyncD
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private enum Kind { Delivery, Request, Publication, Bytes, ReplyDelivery, ReplyBytes }
+    private enum Kind
+    {
+        Delivery, Request, Publication, Bytes, ReplyDelivery, ReplyBytes
+    }
     private sealed record Profile(int Deliveries, int Requests, int Publications, long Bytes, int ReplyBytes);
 
     private sealed class SharedState(Profile profile)

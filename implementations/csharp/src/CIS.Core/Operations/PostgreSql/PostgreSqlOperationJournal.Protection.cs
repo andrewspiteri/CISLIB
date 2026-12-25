@@ -82,6 +82,15 @@ public sealed partial class PostgreSqlOperationJournal
 
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
+            bool fresh = operation is { Source: ProtectionOperationSource.OwnPrepared }
+                && OperationAdmission.FindExecution(context, operation.Reference) is { Prepared: true }
+                && changes.Count == 1 && changes[0].Kind != OperationProtectionChangeKind.CloseAndRelease;
+            if (fresh && (!settings.UsePreparedSchema
+                || fencedClaims.TryGetValue(context, out FencedClaim? claim) && claim.Lifecycle && claim.Identity == operation!.Reference.Identity))
+            {
+                return await AttachFreshAsync(connection, transaction, changes[0], operation!, token).ConfigureAwait(false);
+            }
+
             foreach (var owner in changes.Select(change =>
                 (change.Reference.Resource.Application, change.Reference.Resource.Environment, change.Reference.Scope))
                 .Distinct().OrderBy(owner => owner.Application, StringComparer.Ordinal)
@@ -93,6 +102,11 @@ public sealed partial class PostgreSqlOperationJournal
                     return RefuseBatch(changes.Count, OperationProtectionChangeDisposition.Disabled);
                 }
             }
+            if (fresh)
+            {
+                return await AttachFreshAsync(connection, transaction, changes[0], operation!, token).ConfigureAwait(false);
+            }
+
             return await ApplyChangesAsync(connection, transaction, changes, operation, token).ConfigureAwait(false);
         }, cancellationToken);
     }
@@ -186,7 +200,12 @@ public sealed partial class PostgreSqlOperationJournal
         {
             if (plan.Create is { } create)
             {
-                await InsertHeaderAsync(connection, transaction, create, token).ConfigureAwait(false);
+                HeaderLookup inserted = await InsertHeaderAsync(connection, transaction, create, token).ConfigureAwait(false);
+                if (inserted.Exists)
+                {
+                    locked.Add(key, inserted);
+                    continue;
+                }
             }
 
             // A separate statement sees the committed winner of an insert conflict under ReadCommitted.
@@ -282,13 +301,13 @@ public sealed partial class PostgreSqlOperationJournal
         });
     }
 
-    private async Task InsertHeaderAsync(DbConnection connection, DbTransaction transaction, BoundProtectionChange change,
+    private async Task<HeaderLookup> InsertHeaderAsync(DbConnection connection, DbTransaction transaction, BoundProtectionChange change,
         CancellationToken token)
     {
         ProtectionReference reference = change.Reference;
         OperationProtectionPolicy policy = change.CreationPolicy!;
         await using DbCommand command = Command(connection, transaction, $"""
-            INSERT INTO {settings.Protection}
+            INSERT INTO {settings.Protection} AS protection
                 (application, environment, scope, protection_kind, lifecycle_id, generation_id, authority_database,
                  resource_type, resource_identifier, allowed_operation_names, policy_id, policy_version, retention_format,
                  result_tail_microseconds, duplicate_tail_microseconds)
@@ -296,6 +315,7 @@ public sealed partial class PostgreSqlOperationJournal
                 @resource_identifier, ARRAY(SELECT jsonb_array_elements_text(CAST(@operations AS jsonb))),
                 @policy_id, @policy_version, @format, @result_tail, @duplicate_tail)
             ON CONFLICT (application, environment, scope, protection_kind, lifecycle_id) DO NOTHING
+            RETURNING {HeaderJson("protection")}::text
             """);
         AddHeaderKey(command, HeaderKey.From(reference));
         AddResource(command, reference.DatabaseName, reference.Resource.ResourceType, reference.Resource.ResourceIdentifier);
@@ -306,7 +326,7 @@ public sealed partial class PostgreSqlOperationJournal
         Parameter(command, "format", DbType.Int32, OperationProtectionPolicy.RetentionFormat);
         Parameter(command, "result_tail", DbType.Int64, Microseconds(policy.ResultTail));
         Parameter(command, "duplicate_tail", DbType.Int64, Microseconds(policy.DuplicateTail));
-        await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        return await ReadHeaderResultAsync(command, token).ConfigureAwait(false);
     }
 
     private async Task InsertMembershipAsync(DbConnection connection, DbTransaction transaction, StoredHeader header,
@@ -349,6 +369,11 @@ public sealed partial class PostgreSqlOperationJournal
             {lockClause}
             """);
         AddHeaderKey(command, key);
+        return await ReadHeaderResultAsync(command, token).ConfigureAwait(false);
+    }
+
+    private static async Task<HeaderLookup> ReadHeaderResultAsync(DbCommand command, CancellationToken token)
+    {
         if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not string json)
         {
             return new(false, null);

@@ -199,10 +199,14 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         return new(observed.Disposition, observed.Decision, owner.Completion, observed.Reference);
     }
 
-    private OperationDefinition Definition(string name) => definitions.SingleOrDefault(item => item.Name == name)
+    internal IOperationJournal Journal => journal;
+    internal ILocalTransactionFactory Transactions => transactions;
+    internal object? Authority => callers is Security.Hosting.SecurityCallerState native ? native.CurrentAuthority : callers.Current;
+
+    internal OperationDefinition Definition(string name) => definitions.SingleOrDefault(item => item.Name == name)
         ?? throw new ArgumentException("The operation alias is not registered.", nameof(name));
 
-    private async ValueTask<OperationScope> ResolveScopeAsync(OperationDefinition definition, string requestedScope,
+    internal async ValueTask<OperationScope> ResolveScopeAsync(OperationDefinition definition, string requestedScope,
         CancellationToken cancellationToken)
     {
         IOperationScopeResolver resolver = definition.ScopeResolver(services)
@@ -213,7 +217,7 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         return scope;
     }
 
-    private async ValueTask<bool> AuthorizeAsync(IReadOnlyList<string> capabilities, OperationScope scope,
+    internal async ValueTask<bool> AuthorizeAsync(IReadOnlyList<string> capabilities, OperationScope scope,
         CancellationToken cancellationToken)
     {
         var target = new CapabilityTarget(application.Application, application.Environment, scope.ResourceType, scope.ResourceIdentifier);
@@ -223,10 +227,10 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         return decision.IsAllowed;
     }
 
-    private OperationIdentity Identity(OperationDefinition definition, OperationScope scope, string key)
+    internal OperationIdentity Identity(OperationDefinition definition, OperationScope scope, string key)
         => new(application.Application, application.Environment, scope.Scope, definition.Name, key);
 
-    private static void ValidateContext(ILocalTransactionContext context, OperationDefinition definition)
+    internal static void ValidateContext(ILocalTransactionContext context, OperationDefinition definition)
     {
         if (context.DatabaseName != definition.DatabaseName)
         {
@@ -239,7 +243,7 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         }
     }
 
-    private static OperationFingerprint[] Fingerprints(OperationDefinition definition, IReadOnlyList<OperationFingerprintInput> inputs)
+    internal static OperationFingerprint[] Fingerprints(OperationDefinition definition, IReadOnlyList<OperationFingerprintInput> inputs)
     {
         if (!inputs.Any(item => item.Contract == definition.FingerprintContract)
             || inputs.Any(item => item.Contract.Identifier != definition.FingerprintContract.Identifier
@@ -251,7 +255,7 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         return inputs.Select(item => OperationCanonicalFrame.Fingerprint(item, definition.MaximumCanonicalBytes)).ToArray();
     }
 
-    private static OperationExecution<TResult> Replay<TRequest, TResult>(OperationDefinition<TRequest, TResult> definition,
+    internal static OperationExecution<TResult> Replay<TRequest, TResult>(OperationDefinition<TRequest, TResult> definition,
         OperationIdentity identity, OperationScope scope, OperationFingerprint[] fingerprints, OperationJournalRecord row)
     {
         if (row.Identity != identity || !row.MatchesResource(scope) || row.IsCorrupt || !row.IsFinalized || row.Fingerprint is null)

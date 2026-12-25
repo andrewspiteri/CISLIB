@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using CIS.Messaging;
 using CIS.Messaging.PostgreSql;
 using CIS.Operations;
+using CIS.Operations.PostgreSql;
+using CIS.Persistence.PostgreSql;
 using CIS.Tests.IntegrationTests.Infrastructure.Containers;
 using CIS.Tests.IntegrationTests.Messaging;
 using CIS.Transactions;
@@ -27,7 +29,9 @@ public sealed partial class PostgresAtomicOperationTests
 
     [TestMethod]
     [TestCategory("PerformanceObservation")]
-    public async Task MeasureSequentialOwnerAsync()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task MeasureOriginalOwnerAsync(bool composed)
     {
         await using OwnedPostgresService database = await OwnedPostgresService.CreateDedicatedAsync(statistics: true);
         await using PostgresOperationFixture admin = await PostgresOperationFixture.CreateAsync(database: database, lifecycle: Lifecycle);
@@ -36,7 +40,7 @@ public sealed partial class PostgresAtomicOperationTests
         {
             for (int i = 0; i < 5; i++)
             {
-                await SequentialAsync(client, outbox, i);
+                await MeasureOneAsync(client, outbox, i, composed);
             }
 
             await admin.ExecuteAsync("SELECT pg_stat_statements_reset()");
@@ -55,13 +59,15 @@ public sealed partial class PostgresAtomicOperationTests
             for (int i = 0; i < durations.Length; i++)
             {
                 long start = Stopwatch.GetTimestamp();
-                await SequentialAsync(client, outbox, i + 5);
+                await MeasureOneAsync(client, outbox, i + 5, composed);
                 durations[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             }
             long bytes = GC.GetTotalAllocatedBytes(true) - allocated;
             double cpuMs = (process.TotalProcessorTime - cpu).TotalMilliseconds;
             Array.Sort(durations);
-            Console.WriteLine($"owners={durations.Length} ms={durations.Sum():F2} p50={durations[49]:F2} p95={durations[94]:F2} p99={durations[98]:F2} cpuMs={cpuMs:F1} allocated={bytes} activities={dispatches}");
+            Console.WriteLine($"composed={composed} owners={durations.Length} ms={durations.Sum():F2} p50={durations[49]:F2} p95={durations[94]:F2} p99={durations[98]:F2} cpuMs={cpuMs:F1} allocated={bytes} activities={dispatches}");
+            observer.Dispose();
+            Assert.AreEqual((composed ? 1L : 6L) * durations.Length, dispatches);
             await ReportAsync(admin, login);
         });
     }
@@ -71,6 +77,7 @@ public sealed partial class PostgresAtomicOperationTests
         await using NpgsqlConnection connection = await admin.Source.OpenConnectionAsync();
         await using var command = new NpgsqlCommand($"""
             SELECT toplevel, CASE
+                WHEN query ILIKE '%cis_apply_v1_%' THEN 'atomic'
                 WHEN query ILIKE '%operation_journal%' THEN 'journal'
                 WHEN query ILIKE '%schema_version%' THEN 'version'
                 WHEN query ILIKE '%storage_budget%' THEN 'budget'
@@ -105,7 +112,8 @@ public sealed partial class PostgresAtomicOperationTests
     }
 
     private static async Task WithRuntimeAsync(PostgresOperationFixture admin,
-        Func<PostgresOperationFixture, MessageOutbox, string, Task> test, long? capacity = 1048576)
+        Func<PostgresOperationFixture, MessageOutbox, string, Task> test, long? capacity = 1048576, bool finite = false, bool boundary = false, bool online = false,
+        OperationRetentionPolicy? retention = null)
     {
         string login = "actor_" + Guid.NewGuid().ToString("N");
         string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
@@ -113,9 +121,27 @@ public sealed partial class PostgresAtomicOperationTests
         string messages = schema + "_m";
         try
         {
-            await admin.ExecuteAsync(PostgreSqlMessagingSchema.GetInstallationSql(messages));
+            await admin.ExecuteAsync($"CREATE ROLE {login} LOGIN PASSWORD '{password}'");
+            if (online)
+            {
+                await using var runtime = admin.OpenClient(login, password, prepared: true);
+                var operations = new PostgreSqlOperationLifecycleActivation(admin.Application.Application, admin.Application.Environment,
+                    "tenant-alpha", login, []);
+                var messaging = new PostgreSqlMessagingExpiryActivation(admin.Application.Application, admin.Application.Environment, login, []);
+                var plan = new PostgreSqlMigrationPlan("atomic-online",
+                    [PostgreSqlOperationSchema.GetMigrationModule(schema, activation: operations),
+                     PostgreSqlMessagingSchema.GetMigrationModule(messages, activation: messaging)]);
+                var installation = await plan.PrepareAsync(admin.Source, runtime.Source);
+                Assert.IsTrue(installation.Succeeded, installation.Detail);
+                Assert.IsTrue((await plan.ValidateAsync(runtime.Source)).Succeeded);
+            }
+            else
+            {
+                await admin.ExecuteAsync(finite ? PostgreSqlMessagingSchema.GetDeliveryExpiryInstallationSql(messages)
+                    : PostgreSqlMessagingSchema.GetInstallationSql(messages));
+            }
+
             await admin.ExecuteAsync($"""
-                CREATE ROLE {login} LOGIN PASSWORD '{password}';
                 CREATE TABLE "{schema}".counter(resource text COLLATE "C" PRIMARY KEY, revision bigint NOT NULL, amount int NOT NULL);
                 INSERT INTO "{schema}".counter VALUES ('account-alpha',0,0), ('account-beta',0,0);
                 GRANT USAGE ON SCHEMA "{schema}", "{messages}" TO {login};
@@ -124,13 +150,60 @@ public sealed partial class PostgresAtomicOperationTests
                 GRANT SELECT, INSERT ON {admin.MembershipTable}, "{messages}".outbox TO {login};
                 GRANT SELECT, UPDATE ON "{schema}".counter TO {login};
                 """);
-            await using PostgresOperationFixture client = admin.OpenClient(login, password, lifecycle: Lifecycle, pooled: true);
-            var snapshot = new MessagingSnapshot(new MessagingOptions(),
-                [new MessageRouteDefinition<int>("updates", MessageKind.Event, new DispositionIntegrationCodec())],
+            PostgreSqlAtomicContract contract = Contract(schema, login);
+            await admin.ExecuteAsync($"""
+                BEGIN;
+                CREATE FUNCTION "{schema}".apply_counter(text,text,text,text,text,text,text,uuid,bytea,smallint,bytea,text,uuid,uuid,bytea)
+                RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $counter$
+                DECLARE
+                    expected bigint := (substring($9 from 1 for 8))::bigint;
+                    delta integer := (substring($9 from 9 for 4))::integer;
+                BEGIN
+                    IF $10 = 1 THEN
+                        PERFORM FROM "{schema}".counter WHERE resource=$7 AND revision=expected FOR UPDATE;
+                        RETURN FOUND AND $12='counter.unchanged' AND $13 IS NULL;
+                    END IF;
+                    IF octet_length($9)<>12 OR (substring($11 from 17 for 4))::integer IS DISTINCT FROM delta
+                        OR $13 IS NULL OR $14 IS NULL OR $15 IS NULL THEN
+                        RAISE EXCEPTION 'Missing conditional evidence';
+                    END IF;
+                    UPDATE "{schema}".counter SET revision=revision+1, amount=counter.amount+delta
+                        WHERE resource=$7 AND revision=expected;
+                    RETURN FOUND;
+                END
+                $counter$;
+                REVOKE ALL ON FUNCTION "{schema}".apply_counter FROM PUBLIC;
+                GRANT EXECUTE ON FUNCTION "{schema}".apply_counter TO {login};
+                {contract.GetInstallationSql()}
+                COMMIT;
+                """);
+            var codec = new DispositionIntegrationCodec();
+            MessageDeliveryExpiryBinding[] bindings = finite
+                ? [new(admin.Application.Application, admin.Application.Environment, "Messaging", "updates", codec.Contract,
+                    new("counter.window", 1, TimeSpan.FromMinutes(2), TimeSpan.FromHours(1)), "fixture")]
+                : [];
+            var snapshot = new MessagingSnapshot(new MessagingOptions
+            {
+                DeliveryExpiryBindings = bindings,
+                DeliveryExpiryMaintenance = finite ? new(TimeSpan.FromSeconds(1), 256, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)) : null,
+                MaintenanceCapabilities = ["fixture.maintain"]
+            }, [new MessageRouteDefinition<int>("updates", MessageKind.Event, codec, allowNoSubscribers: false, allowsFiniteDeliveryExpiry: finite)],
                 [new("Messaging", "Ledger")]);
-            var store = new PostgreSqlMessagingStore(new() { Schema = messages, MaximumRetainedEnvelopeBytes = capacity });
+            var store = new PostgreSqlMessagingStore(new()
+            {
+                Schema = messages,
+                MaximumRetainedEnvelopeBytes = capacity,
+                DeliveryExpiryBindings = bindings,
+                EnforceDeliveryExpiry = finite
+            });
             await using var resources = new MessagingResourceBudget(snapshot.Settings);
-            var outbox = new MessageOutbox(snapshot, store, resources, client.Application);
+            var outbox = new MessageOutbox(snapshot, store, resources, admin.Application);
+            await using PostgresOperationFixture client = admin.OpenClient(login, password, retention, lifecycle: Lifecycle, prepared: online, pooled: true,
+                nativeCommitBoundary: boundary, configure: services =>
+                {
+                    services.AddSingleton<IMessageOutbox>(outbox);
+                    services.AddCisPostgreSqlAtomicOperation<DebitInput, CounterUpdate, DebitReceipt, int>(contract, Encode);
+                });
             try
             {
                 await test(client, outbox, login);
@@ -155,6 +228,52 @@ public sealed partial class PostgresAtomicOperationTests
     private static OperationProtectionChangeRequest Protection(string key, Guid generation, string scope = "alpha")
         => new([OperationProtectionChange.CreateAndAttach(new("Reservation", scope, key, generation), Policy)],
             OperationProtectionTarget.Initial(new("Debit", scope, key)));
+
+    private static PostgreSqlAtomicContract Contract(string schema, string login) =>
+        new("Debit", "Ledger", "cislib_tests", schema, schema + "_m", schema, "apply_counter", login, Guid.NewGuid(), "updates", 12);
+
+    private sealed record CounterUpdate(long Expected, int Amount);
+
+    private static byte[] Encode(CounterUpdate update)
+    {
+        byte[] bytes = new byte[12];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(bytes, update.Expected);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(8), update.Amount);
+        return bytes;
+    }
+
+    private static async Task<PostgreSqlPreparedOperation<DebitReceipt>> PrepareAsync(AsyncServiceScope scope, string key,
+        int expected = 0, int amount = 10, string requested = "alpha", bool accepted = true, OperationProtectionChangeRequest? protection = null)
+    {
+        var service = scope.ServiceProvider.GetRequiredKeyedService<PostgreSqlAtomicOperation<DebitInput, CounterUpdate, DebitReceipt, int>>("Debit");
+        var result = await service.PrepareAsync(PostgresOperationFixture.Request(amount, key, accepted, requested),
+            input => new(new(expected, input.Amount), input.Accepted
+                ? OperationDecision<DebitReceipt>.Succeed(new(Guid.NewGuid(), input.Amount))
+                : OperationDecision<DebitReceipt>.Reject("counter.unchanged", "No change."),
+                protection ?? Protection(key, Guid.NewGuid(), requested), input.Accepted ? new(input.Amount) : null));
+        Assert.AreEqual(PostgreSqlAtomicFailure.None, result.Failure);
+        Assert.IsNotNull(result.Prepared);
+        return result.Prepared;
+    }
+
+    private static async Task MeasureOneAsync(PostgresOperationFixture client, MessageOutbox outbox, int expected, bool composed)
+    {
+        if (!composed)
+        {
+            await SequentialAsync(client, outbox, expected);
+            return;
+        }
+
+        await using AsyncServiceScope scope = client.CreateScope();
+        await using var prepared = await PrepareAsync(scope, $"counter-{expected:D4}", expected);
+        await using ILocalTransaction owner = await client.Factory.BeginAsync("Ledger");
+        var result = await prepared.ApplyAsync(owner.Context);
+        Assert.AreEqual(PostgreSqlAtomicFailure.None, result.Failure);
+        Assert.AreEqual(OperationExecutionDisposition.Prepared, result.Execution.Disposition);
+        Assert.IsNotNull(result.Receipt);
+        Assert.IsNotNull(result.Times?.RecordedAtUtc);
+        Assert.AreEqual(TransactionOutcome.Committed, (await owner.CommitAsync()).Outcome);
+    }
 
     private static async Task SequentialAsync(PostgresOperationFixture client, MessageOutbox outbox, int expected)
     {

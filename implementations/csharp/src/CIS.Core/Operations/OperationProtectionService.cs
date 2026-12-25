@@ -211,7 +211,7 @@ internal sealed partial class OperationProtectionService(IServiceProvider servic
         return callers.Current is { } projectedCaller ? new(projectedCaller, projectedCaller) : null;
     }
 
-    private bool CurrentAuthorization(AuthorizedProtectionChange change)
+    internal bool CurrentAuthorization(AuthorizedProtectionChange change)
         => ReferenceEquals(change.Origin, origin) && ReferenceEquals(change.Authority, CurrentAuthority);
 
     private bool ValidContext(ILocalTransactionContext context, AuthorizedProtectionChange change)

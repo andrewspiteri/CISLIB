@@ -14,21 +14,23 @@ public sealed partial class PostgreSqlOperationJournal
         OperationIdentity identity, OperationFingerprint fingerprint, OperationStoredResult result, OperationRetentionPolicy retention,
         CancellationToken token)
     {
-        DateTimeOffset recorded = await ObserveTimeAsync(connection, transaction, token).ConfigureAwait(false);
         long? resultMicroseconds = retention.ResultRetention is { } resultDuration ? Microseconds(resultDuration) : null;
         long? duplicateMicroseconds = retention.DuplicateProtectionRetention is { } duplicateDuration ? Microseconds(duplicateDuration) : null;
-        DateTimeOffset? resultUntil = AddMicroseconds(recorded, resultMicroseconds);
-        DateTimeOffset? duplicateUntil = AddMicroseconds(recorded, duplicateMicroseconds);
 
         await using DbCommand command = Command(connection, transaction, $"""
+            WITH recording AS MATERIALIZED (SELECT clock_timestamp() AS at)
             UPDATE {settings.Journal}
             SET finalized = true, result_contract = @result_contract, result_version = @result_version,
                 business_decision = @business_decision, result_payload = @payload,
                 error_code = @error_code, error_message = @error_message,
-                recorded_at = @recorded, result_expires_at = @result_until, protection_expires_at = @duplicate_until,
+                recorded_at = recording.at,
+                result_expires_at = recording.at + {RetentionInterval("@result_microseconds")},
+                protection_expires_at = recording.at + {RetentionInterval("@duplicate_microseconds")},
                 base_retention_format = @format, base_policy_id = @policy_id, base_policy_version = @policy_version,
                 base_result_microseconds = @result_microseconds, base_duplicate_microseconds = @duplicate_microseconds
-            WHERE application = @application AND environment = @environment AND scope = @scope
+            FROM recording
+            WHERE {FinalizationContract(lifecycle: true)}
+                AND application = @application AND environment = @environment AND scope = @scope
                 AND operation_name = @operation AND idempotency_key = @key
                 AND fingerprint_contract = @fingerprint_contract AND fingerprint_version = @fingerprint_version
                 AND fingerprint = @fingerprint AND NOT finalized AND claim_xid = pg_current_xact_id()
@@ -37,9 +39,6 @@ public sealed partial class PostgreSqlOperationJournal
         AddIdentity(command, identity);
         AddFingerprint(command, fingerprint);
         AddResult(command, result);
-        Parameter(command, "recorded", DbType.DateTimeOffset, recorded);
-        Parameter(command, "result_until", DbType.DateTimeOffset, resultUntil);
-        Parameter(command, "duplicate_until", DbType.DateTimeOffset, duplicateUntil);
         Parameter(command, "format", DbType.Int32, OperationProtectionPolicy.RetentionFormat);
         Parameter(command, "policy_id", DbType.String, retention.Profile?.Identifier);
         Parameter(command, "policy_version", DbType.Int32, retention.Profile?.Version);
@@ -51,8 +50,20 @@ public sealed partial class PostgreSqlOperationJournal
             throw new InvalidOperationException("The original transaction must finalize its own incomplete operation claim exactly once.");
         }
 
-        return ProtectedTimes(reader, reader.GetGuid(4));
+        OperationJournalTimes times = ProtectedTimes(reader, reader.GetGuid(4));
+        if (times.RecordedAtUtc is not { } recorded || times.ResultExpiresAtUtc != AddMicroseconds(recorded, resultMicroseconds)
+            || times.ProtectionExpiresAtUtc != AddMicroseconds(recorded, duplicateMicroseconds))
+        {
+            throw new InvalidOperationException("The recorded deadlines do not match the captured retention policy.");
+        }
+
+        return times;
     }
+
+    // Keep both factors exactly representable. A single bigint * interval loses low bits beyond 2^53.
+    // Avoid calendar days, whose length depends on the session time zone.
+    private static string RetentionInterval(string parameter) =>
+        $"(({parameter} / 1000000) * interval '1 second' + ({parameter} % 1000000) * interval '1 microsecond')";
 
     private async Task<Guid?> LockCommittedOperationAsync(DbConnection connection, DbTransaction transaction,
         OperationIdentity identity, Guid? incarnationId, bool exclusive, CancellationToken token)

@@ -39,6 +39,7 @@ public sealed class CommonTestingPackageTests
         string installationHash = Convert.ToHexStringLower(SHA256.HashData(installationSource));
         ZipArchiveEntry? migration = coreZip.GetEntry("contentFiles/any/any/CIS.Operations/PostgreSql/migrate-v2.sql");
         Assert.IsNotNull(migration, "Core ships the explicit lifecycle migration alongside the ordinary installer.");
+        Assert.IsNotNull(coreZip.GetEntry("contentFiles/any/any/CIS.Operations/PostgreSql/atomic-v1.sql"));
         using Stream migrationSource = migration.Open();
         string migrationHash = Convert.ToHexStringLower(SHA256.HashData(migrationSource));
         Assert.IsFalse(typeof(ScriptedRestClient).Assembly.GetReferencedAssemblies()
@@ -67,6 +68,22 @@ public sealed class CommonTestingPackageTests
             using CIS.RestClient;
             using CIS.Transactions;
             using CIS.Transactions.AdoNet;
+            using Microsoft.Extensions.DependencyInjection;
+            var binding = new PostgreSqlAtomicContract("Change", "Data", "native_db", "journal", "outbox",
+                "app", "change_v1", "writer", Guid.NewGuid(), "updates", 8);
+            var registrations = new ServiceCollection();
+            registrations.AddCisPostgreSqlAtomicOperation<string, long, string, int>(binding, BitConverter.GetBytes);
+            using var provider = registrations.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var participant = scope.ServiceProvider.GetRequiredKeyedService<PostgreSqlAtomicOperation<string, long, string, int>>("Change");
+            var unavailable = await participant.PrepareAsync(new("Change", "requested", "key", "value"),
+                value => new(1, OperationDecision<string>.Succeed(value), Outgoing: new(1)));
+            if (unavailable.Failure != PostgreSqlAtomicFailure.Incompatible || unavailable.Prepared is not null
+                || !binding.GetInstallationSql().Contains("cis_apply_v1_change_v1", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The explicit atomic participant must fail closed on an unsupported runtime.");
+            }
+
             var clock = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
             clock.Advance(TimeSpan.FromSeconds(1));
             var scripts = new ScriptedLocalTransactionFactory(scriptCapacity: 2, recordingCapacity: 3);

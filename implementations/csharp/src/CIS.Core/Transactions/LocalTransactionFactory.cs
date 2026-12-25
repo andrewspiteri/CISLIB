@@ -8,6 +8,7 @@ namespace CIS.Transactions;
 
 internal sealed class LocalTransactionFactory : ILocalTransactionFactory
 {
+    private readonly object origin = new();
     private readonly IServiceProvider services;
     private readonly IReadOnlyDictionary<string, TransactionDatabaseRegistration> databases;
     private readonly TransactionRuntimeSettings settings;
@@ -28,6 +29,8 @@ internal sealed class LocalTransactionFactory : ILocalTransactionFactory
         this.clock = clock;
         this.instrumentation = instrumentation;
     }
+
+    internal bool Owns(ILocalTransactionContext context) => AdoNetLocalTransaction.OriginatesFrom(context, origin);
 
     public Task<ILocalTransaction> BeginAsync(string databaseName, CancellationToken cancellationToken = default)
         => BeginAsync(databaseName, new LocalTransactionOptions(), cancellationToken);
@@ -92,7 +95,7 @@ internal sealed class LocalTransactionFactory : ILocalTransactionFactory
                 throw new InvalidOperationException("Native begin returned no transaction handle.");
             }
             var owner = new AdoNetLocalTransaction(registration.Name, isolation, connection, transaction,
-                settings.RollbackTimeout, clock, observation);
+                settings.RollbackTimeout, clock, observation, origin: origin);
             token.ThrowIfCancellationRequested();
             owner.Publish();
             return owner;

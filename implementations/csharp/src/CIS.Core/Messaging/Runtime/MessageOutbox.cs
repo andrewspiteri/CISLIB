@@ -165,24 +165,44 @@ internal sealed class MessageOutbox : IMessageOutbox
             cancellationToken.ThrowIfCancellationRequested();
             MessageStageReceipt receipt = await store.StageAsync(context, prepared.Record, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The store returned no staging receipt.");
-            if (receipt.RecordId != prepared.Record.RecordId || receipt.MessageId != prepared.Record.Message.Envelope.MessageId
-                || receipt.DatabaseName != DatabaseName || receipt.Application != identity.Application
-                || receipt.Environment != identity.Environment || !prepared.Record.Message.Digest.Equals(receipt.Digest))
-            {
-                throw new InvalidOperationException("The store returned a receipt for different immutable staged responsibility.");
-            }
-            MessageDeliveryExpiryBinding? binding = snapshot.GetDeliveryExpiryBinding(prepared.Record.Destination.RouteAlias);
-            if (binding is null ? receipt.DeliveryExpiry is not null : receipt.DeliveryExpiry?.Matches(binding) != true)
-            {
-                throw new InvalidOperationException("The store did not stage the exact selected source-expiry policy.");
-            }
-
+            ValidateReceipt(prepared, receipt);
             return receipt;
         }
         catch
         {
             Poison(context, "messaging.stage_failed");
             throw;
+        }
+    }
+
+    internal IMessagingStore Store => store;
+
+    internal bool TryReserveOriginal(int bytes, out IDisposable? lease)
+    {
+        lock (gate)
+        {
+            if (closing)
+            {
+                lease = null;
+                return false;
+            }
+
+            return resources.TryAcquireOriginalBytes(bytes, out lease);
+        }
+    }
+
+    internal void ValidateReceipt(MessagePreparedStage prepared, MessageStageReceipt receipt)
+    {
+        if (receipt.RecordId != prepared.Record.RecordId || receipt.MessageId != prepared.Record.Message.Envelope.MessageId
+            || receipt.DatabaseName != DatabaseName || receipt.Application != identity.Application
+            || receipt.Environment != identity.Environment || !prepared.Record.Message.Digest.Equals(receipt.Digest))
+        {
+            throw new InvalidOperationException("The store returned a receipt for different immutable staged responsibility.");
+        }
+        MessageDeliveryExpiryBinding? binding = snapshot.GetDeliveryExpiryBinding(prepared.Record.Destination.RouteAlias);
+        if (binding is null ? receipt.DeliveryExpiry is not null : receipt.DeliveryExpiry?.Matches(binding) != true)
+        {
+            throw new InvalidOperationException("The store did not stage the exact selected source-expiry policy.");
         }
     }
 
