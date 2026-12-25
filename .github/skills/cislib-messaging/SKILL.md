@@ -73,3 +73,9 @@ authentication or broker durability. Keep labels finite and normal operation qui
 Preserve CountryData's database-free tutorial; use the existing named provider and
 public-package fixtures. Single-node restart proof is not quorum failover,
 deployment or release qualification.
+
+For [atomic Operations staging](../../../docs/changes/CIS-0034/integration.md),
+reuse the real typed outbox and receipt checks. Preserve first-use arbitration,
+finite lock and capacity checks, unlimited reads and the current activation
+marker. Test the actual native budget and rollback alongside ordinary staging.
+Do not redirect requests, replies or additional Audit obligations into v1.

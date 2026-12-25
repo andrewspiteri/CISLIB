@@ -84,6 +84,16 @@ NotCommitted or cleanup errors do not downgrade a known original committed Found
 result. A missing result while an original claim is uncommitted proves nothing
 about that transaction's eventual outcome.
 
+### Optional PostgreSQL conditional original
+
+An explicitly registered [v1 participant](../../docs/changes/CIS-0034/integration.md)
+can replace the handler for one bounded conditional decision. Its owned proposal
+is single-use and carries no execution authority. Recheck the resolved resource,
+caller and original owner before applying. Validate the decision and dependency
+in the database, including a no-change decision. A stale dependency poisons the
+attempt and creates no durable refusal. Only the original transaction owner can
+complete the work. Replay, lookup and retention keep the same meanings.
+
 ## Normalization and canonical request frame v1
 
 The trusted operation-specific normalizer receives the raw input and already

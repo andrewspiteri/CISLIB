@@ -50,7 +50,8 @@ and embeds the same versioned SQL. Obtain the complete script for one validated
 schema with `PostgreSqlOperationSchema.GetInstallationSql("cis_operations")`.
 Execute it deliberately using application-controlled deployment credentials.
 No registration, adapter constructor, Execute or GetResult performs installation
-or migration. The adapter checks the installed schema version before journal SQL.
+or migration. The adapter checks the installed schema version as part of the guarded write
+or before the operation when the physical layout and activation must be resolved.
 
 This is a **one-time installer**. It creates its two owned tables with ordinary
 `CREATE TABLE`, so existing or partially installed owned tables cause a native
@@ -179,6 +180,24 @@ protection-aware binary when rolling back application behavior.
 
 See [lifecycle-aware retention](lifecycle-retention.md) for the application
 participation sequence and release anchoring.
+
+## Choosing the write path
+
+Existing handlers retain explicit native participation. Claim and finalization
+gate the selected offline version in the write itself. Online preparation first
+takes the shared transaction lock, then resolves the current layout and scope.
+Only the same owner and exact claim may reuse a held fence. A new owner checks
+again. Finalization takes its clock sample inside the write. A successful new
+header insert supplies the locked header directly. For one authorized initial
+attachment the membership write returns the current owner's exact original for
+validation. Existing, inherited, conflicting and multi-header cases keep their
+independent lock and observation requirements.
+
+For a bounded conditional participant, follow the [atomic v1 guide](../../changes/CIS-0034/integration.md).
+The deployment installs a separate invoker function after the normal schema
+checks. Existing deployments need no additional routine for handler execution.
+See the [native verification record](../../changes/CIS-0034/verification.md) for
+the observed command counts, role boundaries and outstanding qualification.
 
 ## Native sequencing and completion
 

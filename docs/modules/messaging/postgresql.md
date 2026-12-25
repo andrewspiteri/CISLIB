@@ -205,12 +205,20 @@ applications still own physical database headroom monitoring. Never delete accep
 responsibility to satisfy a quota. Capacity failure is `MessageStorageCapacityException`,
 which the client maps to explicit overload after settling the poisoned owner.
 
-The store reads the owner's configured limit in the participating transaction.
-For example, an unlimited owner matches an existing row with a null limit.
-Only a missing row triggers initialization. If another transaction creates the
-row first, a fresh statement checks the winner's limit. An absent winner or a
-different limit fails the operation. No process cache can carry a rolled-back
-initialization into the next transaction. See the [budget tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageStorageBudgetTests.cs).
+For outgoing work the same command gates the live version and expiry marker,
+checks the owner's mode, admits the debit and stages the row. A finite owner
+uses a conditional update and an unlimited owner matches a null limit with no
+debit. No matching debit means no inserted envelope. A miss is classified in
+that statement's snapshot. Only an absent mode triggers initialization.
+After first-use arbitration a fresh statement rechecks the guard and the
+winner's limit. A disappeared guard, absent winner or mismatched mode aborts
+the owner. No process cache can carry a rolled-back initialization into the
+next transaction. See the [budget tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageStorageBudgetTests.cs).
+
+The [optional v1 Operations participant](../../changes/CIS-0034/integration.md)
+uses this store's route, admission, envelope and lifetime binding for a single
+event. The existing publisher consumes its committed row. Required reply
+anchors and additional outgoing or Audit records use their existing paths.
 
 The [SQL fixture/tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageStoreTests.cs)
 reuse ordinary MSTest, existing test-only Npgsql and the existing narrow real-commit

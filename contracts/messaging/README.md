@@ -104,6 +104,12 @@ A missing fresh read after Unknown cannot prove rollback; a new attempt must
 reacquire the same unique identity. Supported guarantees cover participating
 local effects and retained protection, not arbitrary HTTP/email/files/other DBs.
 
+An [opt-in PostgreSQL operation](../../docs/changes/CIS-0034/integration.md)
+may stage one typed event on its registered route. It retains the original
+provider's immutable byte admission, live storage mode, debit, expiry and
+receipt checks. A replay has no new receipt. Committed outbox responsibility
+uses the same publication, settlement and cleanup path.
+
 ## Publication and durable dispositions
 
 The store reserves at most 32 metadata records using database-time owner/version

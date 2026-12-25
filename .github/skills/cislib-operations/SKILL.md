@@ -67,3 +67,9 @@ v2 replay, lock the operation row and copy the effective retention observation
 in a fresh statement. Cleanup rechecks the then-current bounded evidence after
 obtaining its operation lock. Preserve unknown completion and incompatible
 retention facts through every path.
+
+For [atomic v1](../../../docs/changes/CIS-0034/integration.md), require a
+registered conditional function, a fresh authorized original and a real
+ReadCommitted owner from the issuing factory. Preserve post-conflict reads,
+deployment fences and one-shot admission. Run the native counter cases and
+report observed provider commands separately from transaction and wire costs.
