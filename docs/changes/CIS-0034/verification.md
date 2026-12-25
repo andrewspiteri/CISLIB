@@ -11,7 +11,159 @@ change_id: CIS-0034
 and [v1 integration contract](integration.md). No release, general provider,
 Ledger performance or production recovery qualification is implied.
 
-## Source and artifacts
+## Follow-up verification on 25 December 2026
+
+The [initial verification](#initial-source-and-artifacts) records the first
+run, including the intermittent deadlock, 79.1% branch coverage and failed
+mutation discovery. The following results supersede those three findings
+for the local CIS-0034 change.
+
+### Online Messaging migration
+
+On the original runtime, [three lock-order tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageOnlineMigrationTests.Locking.cs)
+each produced SQLSTATE `40P01`. A separate runtime transaction took a row
+exclusive table lock and requested its second lock only after observing the
+migration waiting on the first. The expansion raced writers going from
+outbox to storage budget or from processing to outbox. The retention step
+raced a writer going from storage budget to processing. The original
+historical failure did not include a server lock graph to identify which
+of those cycles occurred.
+
+The two steps now acquire their required table locks with `NOWAIT` in a
+PostgreSQL exception block. Contention rolls back the incomplete acquisition
+before yielding to the writer. Success keeps all locks through the original
+DDL, verification and history in the step transaction. The admission block
+and original script share a single provider command. No installed SQL,
+checksums, history or timeout defaults changed. The three overlaps passed.
+A fourth case held a lock beyond a 200 ms budget, observed `Blocked` with
+the step pending and no partial columns, then released it and verified
+successful resumption. The unmodified historical publisher at
+`3bf5973e6f42f1aceed37d063149bdbb8b3874bc` passed on three runs of
+the updated implementation. The publisher recorded eight, seven and six
+samples across the respective preparation windows. Each run also checked
+that the retired publisher cannot re-enter an activated owner.
+
+### Atomic operation coverage
+
+149 of 149 selected cases passed against PostgreSQL using the shipping
+collector and the same seven production files, without source exclusions.
+The aggregate was 465/470 (98.94%) distinct lines and 262/284 (92.25%) branches.
+The new migration helper in `PostgreSqlMessagingSchema.Online.cs` adds
+four covered branches out of six, giving 266/290 (91.72%). Including the
+entire migration file instead gives 332/358 (92.74%) across eight files.
+For the three runtime files edited in this follow-up alone, the result
+is 214/236 (90.68%). These are C# conditions. PostgreSQL behavior is
+checked directly by the database tests.
+
+| Added runtime file | Lines hit | Branches taken |
+| --- | ---: | ---: |
+| PostgreSqlMessagingStore.Atomic.cs | 37 / 37 | 40 / 42 |
+| PostgreSqlMessagingStore.Stage.cs | 56 / 57 | 16 / 16 |
+| PostgreSqlAtomicContract.cs | 67 / 67 | 18 / 18 |
+| PostgreSqlAtomicContracts.cs | 30 / 30 | 7 / 8 |
+| PostgreSqlAtomicOperation.cs | 153 / 157 | 126 / 144 |
+| PostgreSqlOperationJournal.Atomic.cs | 76 / 76 | 39 / 40 |
+| PostgreSqlOperationJournal.Fresh.cs | 46 / 46 | 16 / 16 |
+
+The denominator changed because ordinal lookups replaced the generated
+branches of a string switch for installer tokens and repeated tests for
+the same refusal codes. The new tests also exercise captured finite retention, a foreign
+store, missing and contradictory receipts, changed authority, missing
+deployment, retry signals and [unverifiable first attachments](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Operations/PostgresOperationProtectionTests.Fresh.cs).
+[Receipt faults](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Operations/PostgresAtomicOperationTests.Receipts.cs)
+change the returned projection after the actual native write and check
+that rollback leaves no committed effects.
+
+To reproduce from `implementations/csharp` after the Release build,
+add the shipping collector node to the service settings and run the
+integration project. Keep the report directory separate for each run.
+
+```powershell
+[xml]$settings = Get-Content tests/CIS.Core.IntegrationTests/service-tests.runsettings -Raw
+[xml]$shipping = Get-Content verification/coverage/shipping.runsettings -Raw
+$collector = $settings.ImportNode($shipping.RunSettings.DataCollectionRunSettings, $true)
+[void]$settings.RunSettings.AppendChild($collector)
+$results = New-Item -ItemType Directory -Force ../../.artifacts/gapcoverage-final
+$file = Join-Path $results.FullName 'native-coverage.runsettings'
+$settings.Save($file)
+$filter = '(FullyQualifiedName~PostgresAtomicOperationTests|FullyQualifiedName~PostgresOperationProtectionTests|FullyQualifiedName~PostgresMessageStorageBudgetTests|FullyQualifiedName~PostgresMessageStoreTests|FullyQualifiedName~PostgresMessageOnlineMigrationTests)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress&TestCategory!=HistoricalRuntime'
+dotnet test tests/CIS.Core.IntegrationTests/CIS.Core.IntegrationTests.csproj -c Release --no-build --no-restore --settings $file --collect "Code Coverage" --results-directory $results.FullName --filter $filter
+```
+
+The report is under `.artifacts/gapcoverage-final`. Group Cobertura classes
+by source file, count each executed source line once and sum the covered
+and total conditions from each class's line entries.
+
+### Focused mutation testing
+
+The pinned Stryker 4.16.0 initially used an MSBuild installation that
+could not find the SDK when the target framework appeared only in shared
+props. The product and test projects now expose the target at discovery
+time. The inherited build target stays authoritative. Automatic Buildalyzer
+discovery produced one successful `net10.0` result for each of the six
+projects in the Core and Type Manager helper configurations. During the
+first broad run that separate discovery check cleaned Release outputs
+before the independent consumer could pack the Type Manager helper.
+250/251 passed. Rebuilding restored the helper and Core binaries.
+Keep discovery and mutation work separate from package verification.
+
+The [focused configuration](../../../implementations/csharp/verification/mutation/atomic-operation-config.json)
+uses the entire `PostgreSqlAtomicContract.cs` and
+[15 unit cases](../../../implementations/csharp/tests/CIS.Core.UnitTests/Operations/PostgreSqlAtomicContractTests.cs).
+An intermediate run scored 48/50 but missed the six SQLSTATE mutations
+because of a line filter. The final selection includes the native refusal
+map in the deployment contract. The registration tests check the argument
+names on null failures. The generation uses the default hyphenated GUID
+format, removing an equivalent format mutation.
+
+The final report shows 55 killed, zero survived, zero uncovered, zero
+timeouts and zero errors. All six refusal code mutations were killed.
+This gives 55/55 (100%) at Complete level with the 90% break threshold.
+In the selected file Stryker skipped five redundant block removals and
+one noncompiling pattern that required a size both below 1 and above
+20 MiB. No skipped mutant receives kill credit. The run first generated
+mutations across Core. Its global totals include 48,023 outside the
+selection and 7,659 compilation rollbacks across the assembly.
+
+Use the [native Stryker instructions](../../../implementations/csharp/verification/mutation/README.md)
+to repeat the check. The local reports are in
+`.artifacts/atomic-stryker-final/reports`. The JSON report has SHA-256
+`6cd15ddd821f8964ab65cb7988267d184791cae636ebcc9e61eb1290bcb92266`.
+Whole-library qualification requires separate coverage and mutation runs.
+
+### Follow-up build and package
+
+The follow-up source is `db0933f440217ce21eb210bc118b6e8f2d2068f6` on
+`codex/atomic-operation-persistence`. The updated unpublished development
+package is in `.artifacts/CIS-0034-followup/CIS.Core.0.1.0-dev.1.nupkg`.
+Its manifest names this commit. The original archive is preserved separately.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Follow-up package | `e13db46ee36d06ef1a86ab47a42bcab9696c0d329a35a444c9f958a1110f45c0` |
+| Packed and tested Core assembly | `19dc92db6b35cf798b0461b1e35612a588a88c9cfcd9c7ff1b535009f3f55a5e` |
+| Unchanged packaged atomic-v1.sql | `8d186dcc53af86f62fe4376259890a5296754909a8ad7941ce7795809f3faa36` |
+
+The Release builds for integration and business cases passed without warnings
+or errors. SDK whitespace formatting and verification passed on all changed
+C# files. The [initial reproduction commands](#reproduction) apply with
+`-o ../../.artifacts/CIS-0034-followup` and `--no-build` for the post-build pack.
+For integration, group the original expression in parentheses and append
+`|FullyQualifiedName~PostgresMessageOnlineMigrationTests.PinnedPreExpiryPublisher`.
+The separate filter `FullyQualifiedName~Coordination.PostgreSql.PostgresMigration`
+passed all 12 shared migration cases, including interrupted step recovery.
+
+The independent consumer passed in isolation after rebuilding. The Core
+and Type Manager helper binaries matched their hashes in the follow-up
+package. The sequential rerun passed all 530 unit tests, 28 architecture
+and compatibility tests and 251 integration tests in the selection,
+including the historical publisher and the independent package consumer.
+The 149 coverage cases overlap the integration selection. The 100-owner
+database command check again observed 600 commands
+through the handler and 100 through the composed path. This verifies
+command counts and leaves the original timing screen unchanged.
+
+## Initial source and artifacts
 
 | Item | Exact input or observation |
 | --- | --- |
@@ -198,9 +350,9 @@ test failed twice with SQLSTATE 40P01 at the physical prepare step
 focused runs. The overlap uses the compiled pre-expiry publisher from
 `3bf5973e6f42f1aceed37d063149bdbb8b3874bc`. The current outgoing stage had
 not yet executed in that branch. No migration checksum, retry, timeout or
-historical assertion was changed. Root cause and repeatability remain open.
-The main focused filter excludes HistoricalRuntime. Its results cannot clear
-this issue.
+historical assertion was changed. The initial filter excluded HistoricalRuntime.
+The [follow-up](#online-messaging-migration) reproduces three cycles and
+includes the historical runtime.
 
 ## Reproduction
 
@@ -227,7 +379,7 @@ the existing development version. A fresh archive can have a different hash
 because packaging metadata and timestamps can vary. Use an isolated local
 feed or package cache when evaluating another build with the same version.
 
-## Scoped checks
+## Initial scoped checks
 
 The pinned source completed 219 of 219 selected integration cases in
 `qualification.log`, including the independent consumer rebuilt against
@@ -254,7 +406,7 @@ unchanged Release DLL. The deliberate faulty outputs were removed and the
 package digest rechecked. This single control does not satisfy the 90%
 release mutation gate.
 
-### Additional coverage and limits
+### Initial additional coverage and limits
 
 The [admission cases](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Operations/PostgresAtomicOperationTests.Admission.cs)
 at test-only commit `4901157fa8267adcd2e1bd8f62c10edbb259cdc4` add six
@@ -301,5 +453,6 @@ a closed change. Relative links were also checked against the working tree.
 
 No workflows were changed or dispatched, and no release, external handoff,
 broker campaign, large workload, production rollout or Ledger integration was
-performed. The historical overlap issue, raw trace provenance and remaining
-quality and physical measurement gaps must travel with any adoption review.
+performed. The [follow-up](#follow-up-verification-on-25-december-2026) addresses the
+historical overlap and focused quality results. Raw trace provenance, physical
+measurements and whole-library release qualification remain open.

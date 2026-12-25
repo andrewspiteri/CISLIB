@@ -74,8 +74,10 @@ try {
 
 The projects list a conditional target framework so Buildalyzer can select
 the .NET SDK before evaluating `Directory.Build.props`. Keep that hint aligned
-with the shared target when upgrading. Run builds and Stryker in sequence
-because Stryker stages instrumented assemblies in test output directories.
+with the shared target when upgrading. Run Stryker separately from builds
+and package checks. Project discovery can clear Release outputs, and
+Stryker stages instrumented assemblies in test directories. Rebuild the
+ordinary projects before using `--no-build` for packaging or tests.
 See [CIS-0034 verification](../../../../docs/changes/CIS-0034/verification.md)
 for the scope, scores and outstanding release checks.
 
