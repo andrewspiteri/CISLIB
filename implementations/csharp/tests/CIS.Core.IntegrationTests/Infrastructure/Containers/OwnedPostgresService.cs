@@ -22,7 +22,7 @@ internal sealed class OwnedPostgresService : IAsyncDisposable
     private bool ready;
     private bool closing;
 
-    private OwnedPostgresService(IAsyncDisposable? dedicatedSlot, bool failStartup = false)
+    private OwnedPostgresService(IAsyncDisposable? dedicatedSlot, bool failStartup = false, bool statistics = false)
     {
         IntegrationServices.EnsureProfile();
         this.dedicatedSlot = dedicatedSlot;
@@ -33,6 +33,12 @@ internal sealed class OwnedPostgresService : IAsyncDisposable
             .WithReuse(false)
             .Build();
         string[] command = ["-c", "fsync=on", "-c", "full_page_writes=on", "-c", "synchronous_commit=on", "-c", "max_connections=16"];
+        if (statistics)
+        {
+            command = [.. command, "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=all",
+                "-c", "pg_stat_statements.track_planning=on", "-c", "track_io_timing=on"];
+        }
+
         if (failStartup)
         {
             command = [.. command, "-c", "cislib_invalid_startup_setting=on"];
@@ -72,22 +78,22 @@ internal sealed class OwnedPostgresService : IAsyncDisposable
 
     internal static Task<OwnedPostgresService> CreateSharedAsync() => new OwnedPostgresService(null).StartAsync();
 
-    internal static async Task<OwnedPostgresService> CreateDedicatedAsync()
+    internal static async Task<OwnedPostgresService> CreateDedicatedAsync(bool statistics = false)
     {
-        OwnedPostgresService owner = await CreateDedicatedOwnerAsync(failStartup: false);
+        OwnedPostgresService owner = await CreateDedicatedOwnerAsync(failStartup: false, statistics);
         return await owner.StartAsync();
     }
 
     // Only the named failed-start lifecycle test obtains an unstarted, deliberately invalid service.
     internal static Task<OwnedPostgresService> CreateFailedStartupProbeAsync() => CreateDedicatedOwnerAsync(failStartup: true);
 
-    private static async Task<OwnedPostgresService> CreateDedicatedOwnerAsync(bool failStartup)
+    private static async Task<OwnedPostgresService> CreateDedicatedOwnerAsync(bool failStartup, bool statistics = false)
     {
         using var cancellation = new CancellationTokenSource(IntegrationServices.StartupTimeout);
         IAsyncDisposable slot = await IntegrationServices.AcquireDedicatedSlotAsync(cancellation.Token);
         try
         {
-            return new(slot, failStartup);
+            return new(slot, failStartup, statistics);
         }
         catch
         {

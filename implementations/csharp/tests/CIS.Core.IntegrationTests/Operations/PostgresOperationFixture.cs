@@ -24,7 +24,8 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
 
     private PostgresOperationFixture(NpgsqlDataSource source, OwnedPostgresService database, IDisposable serviceLease,
         int commandTimeout, OperationRetentionPolicy? retention, bool nativeCommitBoundary, bool maintenanceEnabled,
-        string? existingSchema, OperationLifecycleFixtureOptions? lifecycle, bool prepared = false)
+        string? existingSchema, OperationLifecycleFixtureOptions? lifecycle, bool prepared = false,
+        Action<IServiceCollection>? configure = null)
     {
         this.database = database;
         this.serviceLease = serviceLease;
@@ -65,6 +66,7 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
             AddProtectionKind(services, "Review", lifecycle.ReviewPolicy, lifecycle.AcceptNewProtections);
         }
         services.AddCisPostgreSqlOperationRetentionMaintenance();
+        configure?.Invoke(services);
         provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
@@ -129,16 +131,17 @@ internal sealed class PostgresOperationFixture : IAsyncDisposable
     }
 
     internal PostgresOperationFixture OpenClient(string login, string password, OperationRetentionPolicy? retention = null,
-        OperationLifecycleFixtureOptions? lifecycle = null, bool prepared = false)
+        OperationLifecycleFixtureOptions? lifecycle = null, bool prepared = false, bool pooled = false,
+        bool nativeCommitBoundary = false, Action<IServiceCollection>? configure = null)
     {
-        var connection = new NpgsqlConnectionStringBuilder(database.CreateConnectionString(1))
+        var connection = new NpgsqlConnectionStringBuilder(database.CreateConnectionString(pooled ? 4 : 1))
         {
             Username = login,
             Password = password,
-            Pooling = false
+            Pooling = pooled
         };
         return new(NpgsqlDataSource.Create(connection.ConnectionString), database, database.AcquireClientLease(),
-            15, retention, false, true, Schema, lifecycle, prepared);
+            15, retention, nativeCommitBoundary, true, Schema, lifecycle, prepared, configure);
     }
 
     private static async Task<PostgresOperationFixture> CreateOwnedAsync(OwnedPostgresService database, int commandTimeout,
