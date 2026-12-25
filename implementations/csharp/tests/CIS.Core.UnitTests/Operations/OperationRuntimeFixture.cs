@@ -155,7 +155,7 @@ internal sealed class RuntimeCaller : ICallerContextAccessor
     }
 }
 
-internal sealed class RuntimeJournal : IOperationJournal
+internal class RuntimeJournal : IOperationJournal
 {
     internal int Claims;
     internal int Reads;
