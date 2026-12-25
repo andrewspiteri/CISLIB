@@ -16,7 +16,7 @@ using static CIS.Tests.UnitTests.Management.ManagementConfigurationClientTestSup
 namespace CIS.Tests.UnitTests.Management;
 
 [TestClass]
-public sealed class ManagementSchedulerClientTests
+public sealed partial class ManagementSchedulerClientTests
 {
     private const string TriggerId = "22222222-2222-2222-2222-222222222222";
     private const string TaskId = "33333333-3333-3333-3333-333333333333";
