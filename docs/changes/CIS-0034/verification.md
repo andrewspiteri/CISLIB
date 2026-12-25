@@ -8,8 +8,133 @@ change_id: CIS-0034
 # CIS-0034 verification and adoption evidence
 
 25 December 2026. Local engineering evidence for the [owner brief](source-v1.0.md)
-and [v1 integration contract](integration.md). No release, general provider,
+and [integration contract](integration.md). No release, general provider,
 Ledger performance or production recovery qualification is implied.
+
+## Review corrections for b4ae332b
+
+The [integration contract](integration.md) records the opt-in v2 signatures,
+v1 compatibility, concurrent owner matrix, mutation envelope and family
+inventory at the reviewed Ledger commit. The provider remains independent
+of financial schemas and Npgsql. All runs here used a local C# Release build,
+the repository SDK and PostgreSQL Testcontainers where applicable.
+
+### Native evidence
+
+* C01. Under the runtime login the final proof reads the actual finalized
+  original, membership, terminal closure, stage and budget before recording
+  domain evidence. Receipt-only and one-event cases commit once. Stale, null
+  and throwing seals roll back all writes. An INSERT trigger changes the
+  actual receipt identity, which aborts the transaction. Missing EXECUTE on
+  the seal prevents installation. A duplicate runs neither conditional work
+  nor seal.
+* C02. A legacy holder updates the native group gate. A backend observer
+  confirms that v2 is blocked by that holder. A different group within the
+  same resolved resource can progress while the holder claims the original.
+  Commit, rollback and deactivation are distinct cases. Additional concurrent
+  v2 writers test a stale revision and the same original. The gate does no
+  financial work. Both contract versions exercise online activation and
+  shared-header closure.
+* C03. The synthetic upper bound is 25,165,824 bytes. The domain proof records
+  the exact size after staging. An additional byte, cancellation during encode,
+  a one-byte shortfall for mutation plus result, abandonment and successful
+  completion exercise admission and release. This is a byte-bound fixture.
+  Qualification still needs Ledger's real worst-case framing, lowered-limit
+  transitions, retained actual custody and recovery.
+* C04. With all 32 MiB of ordinary admission reserved, exact intent replays,
+  changed intent conflicts and an absent key stays inconclusive. A mismatched
+  new protection also fails before classification. Independent result lookup
+  still succeeds. The test encoder throws if invoked on the independent read.
+  Additional cases cover expired results, unsupported comparators, malformed
+  stored payloads, rejection, a transient database failure, cancellation,
+  capability loss during a read and caller change during decode.
+* C05 and C06. Reviewed the pinned Ledger sources and confirmed via GitHub
+  that `codex/ledger-retail-jsonb-optimistic-persistence` points at
+  `bfa12bd1fadef36fc0d1b6f0ddf940faf116e7be`, with CISLIB at
+  `a4276edfe4aaf354ba5e5f231cc449e87f8f81a2`. Local merge `f4c9e397`
+  preserves both that ancestry and the six reviewed atomic commits. No
+  Ledger edits, product approval, release or change to the publication
+  schedule was made for this review.
+
+### Counter observation
+
+The same local harness warmed each case with five owners and measured 100
+successful fresh owners. All three checked totals for the domain, journal,
+membership, protection, outbox and debit. V2 additionally checked 105 domain
+proofs. Other test jobs were active. The observation establishes the provider
+dispatch shape. Timing and allocation figures are illustrative.
+
+| Per 100 owners | Existing handler | V1 | V2 |
+| --- | ---: | ---: | ---: |
+| Provider command activities | 600 | 100 | 100 |
+| Whole-owner elapsed ms | 2040.09 | 1244.36 | 1348.91 |
+| p50 / p95 / p99 ms | 18.95 / 33.68 / 38.60 | 11.94 / 15.79 / 16.60 | 13.09 / 16.67 / 19.50 |
+| Client process CPU ms | 1359.4 | 781.2 | 578.1 |
+| Client allocated bytes | 11,695,616 | 4,124,144 | 4,059,936 |
+| Top-level PostgreSQL calls including transaction and other | 900 | 400 | 400 |
+| Top-level execution ms including nested work | 212.69 | 440.93 | 577.12 |
+| WAL bytes | 314,751 | 314,548 | 343,446 |
+
+V2 adds a separate group guard, evidence checks and a proof write. Those costs
+show up in server execution and WAL. The counts exclude the application's
+initial snapshot and physical wire packets. No inference about Ledger
+throughput, network loss or production cost follows from this fixture.
+
+
+### Reproducing the combined dependency
+
+The package source is `9d7e565a1e0ef6e56f7a9172e20ab7a0dd0b41c1`.
+Both `b4ae332b` and `a4276edf` are ancestors. With a clean checkout of this
+pin, use the repository SDK (10.0.401), restore the solution as described in
+the C# guide and run the following from `implementations/csharp` into an
+empty directory.
+
+```powershell
+dotnet pack src/CIS.Core/CIS.Core.csproj -c Release --no-restore -p:UseSharedCompilation=false -nr:false -m:2 -o ../../.artifacts/CIS-0034-reviewed
+```
+
+The local, unpublished archive has the same development version as earlier
+builds. Verify the nuspec repository commit and archive identity. Use an
+isolated local feed with an empty NuGet packages directory for the consumer.
+These SHA-256 values describe this build. Archive metadata may vary on repack.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `CIS.Core.0.1.0-dev.1.nupkg` | `31c956daf37e663209fcb5a54487e176179aea67fa788a0b51bcf5b49d24546b` |
+| `contentFiles/any/any/CIS.Operations/PostgreSql/atomic-v1.sql` | `b21b7745a65634bd78c435bef9b628853f24174dfb04424557d1a9f2db6eb95e` |
+| `lib/net10.0/CIS.Core.dll` | `0f5992f7ffa0acfafdb0aa051c4b753b2a6a2e708df35632f349375c60a6be6d` |
+
+The template matched the source byte for byte. The public package consumer
+checks both keyed registrations, generated installation SQL and refusal of an
+unsupported provider. The PostgreSQL execution evidence uses the source
+fixture. The application still has to install and exercise its own functions
+on both native layouts before adoption.
+
+### Verification scope
+
+* 269 selected integration cases passed, including online activation,
+  migration lock order, publisher behavior, historical fixtures and the
+  package consumer. The focused run of 166 integration cases overlaps the
+  broader selection. The full Core unit run passed 7,873 tests. Another
+  selection passed 28 architecture and compatibility checks.
+* The focused Microsoft Code Coverage report covers 582 of 587 distinct
+  source lines (99.15%) and 328 of 356 branches (92.13%). This covers
+  `PostgreSqlAtomicContract`, `PostgreSqlAtomicContracts`,
+  `PostgreSqlAtomicPhases`, both `PostgreSqlAtomicOperation` files,
+  `PostgreSqlOperationJournal.Atomic` and `.Fresh`, and
+  `PostgreSqlMessagingStore.Atomic` and `.Stage`. The classifier accounts
+  for 46 of 52 and the main operation for 132 of 150 branches. Managed
+  coverage does not count PostgreSQL statements.
+* Stryker 4.16 at Complete level killed 74 of 74 tested mutations in
+  `PostgreSqlAtomicContract.cs` and `PostgreSqlAtomicPhases.cs`, including
+  the three v1 phase fallback mutations that initially survived. No selected
+  mutant survived, timed out or errored. The
+  [atomic profile](../../../implementations/csharp/verification/mutation/atomic-operation-config.json)
+  checks the managed deployment contract. Native SQL and the rest of Core
+  require separate evidence.
+
+The earlier sections below describe prior source pins. These focused results
+do not establish either library-wide 90% gate or authorize a deployment.
 
 ## Follow-up verification on 25 December 2026
 
