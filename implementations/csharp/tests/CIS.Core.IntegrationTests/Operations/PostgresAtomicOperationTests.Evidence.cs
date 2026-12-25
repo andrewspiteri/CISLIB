@@ -121,6 +121,10 @@ public sealed partial class PostgresAtomicOperationTests
             await Assert.ThrowsAsync<OperationCanceledException>(() => service.ClassifyOriginalAsync(request, cancellation.Token));
 
             boundary.ExecuteReaderOverride = null;
+            using var cancelOnDecode = new CancellationTokenSource();
+            client.Codec.OnDecode = cancelOnDecode.Cancel;
+            await Assert.ThrowsAsync<OperationCanceledException>(() => service.ClassifyOriginalAsync(request, cancelOnDecode.Token));
+
             var caller = (OperationFixtureCaller)provider.GetRequiredService<ICallerContextAccessor>();
             client.Codec.OnDecode = () => caller.Current = new OperationFixtureCaller(true).Current;
             var changed = await service.ClassifyOriginalAsync(request);

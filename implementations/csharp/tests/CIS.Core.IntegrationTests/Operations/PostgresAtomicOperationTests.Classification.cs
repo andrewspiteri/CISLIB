@@ -96,6 +96,8 @@ public sealed partial class PostgresAtomicOperationTests
             await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
                 service.ClassifyOriginalAsync(new("Other", "alpha", "key", request.Input)));
             await Assert.ThrowsAsync<OperationCanceledException>(() => service.ClassifyOriginalAsync(request, new(true)));
+            var invalid = new OperationRequest<DebitInput>("Other", "alpha", "key", request.Input);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => service.ClassifyOriginalAsync(invalid, new(true)));
             var wrongStore = new PostgreSqlAtomicContract("Debit", "Elsewhere", "cislib_tests", admin.Schema, admin.Schema + "_m",
                 admin.Schema, "apply_counter", login, Guid.NewGuid(), "updates", 12);
             foreach (var binding in new[] { wrongStore, Contract("other", login) })
