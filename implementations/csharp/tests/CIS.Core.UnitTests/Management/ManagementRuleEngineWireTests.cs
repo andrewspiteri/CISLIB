@@ -6,7 +6,7 @@ using Wire = CIS.Management.ManagementRuleEngineWire;
 namespace CIS.Tests.UnitTests.Management;
 
 [TestClass]
-public sealed class ManagementRuleEngineWireTests
+public sealed partial class ManagementRuleEngineWireTests
 {
     private const string App = "b69a6004-a9cc-4317-b9ed-57577d0af111";
     private const string Version = "4ec52cf1-b7ec-410d-8bc0-9c269655aaaa";
