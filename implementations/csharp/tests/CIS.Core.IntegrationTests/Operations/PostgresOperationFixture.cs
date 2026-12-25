@@ -411,6 +411,11 @@ internal sealed class DebitNormalizer : IOperationRequestNormalizer<DebitInput>
 
 internal sealed class DebitScopeResolver : IOperationScopeResolver
 {
+    internal OperationScope? CurrentScope
+    {
+        get; set;
+    }
+
     internal Func<Task>? OnResolve
     {
         get; set;
@@ -424,7 +429,7 @@ internal sealed class DebitScopeResolver : IOperationScopeResolver
             await resolving().ConfigureAwait(false);
         }
 
-        return requestedScope switch
+        return CurrentScope ?? requestedScope switch
         {
             "alpha" => new OperationScope("tenant-alpha", "account", "account-alpha"),
             "beta" => new OperationScope("tenant-beta", "account", "account-beta"),

@@ -248,6 +248,41 @@ public sealed class ManagementConfigurationWireTests
     }
 
     [TestMethod]
+    public void DiscoveryDeclarationsPreserveNestedKindsAndRejectContradictoryOrDuplicateConstraints()
+    {
+        static ManagementPage<ManagementConfigurationDefinition> Page(ManagementConfigurationShape declaration) =>
+            new([new("shared.settings", "1", ReleaseId, "Development", "common", declaration)]);
+
+        var text = new ManagementConfigurationShape("string", true, AllowedValues: ["red", "Red"]);
+        var sequence = new ManagementConfigurationShape("array", false, Element: text);
+        var dictionary = new ManagementConfigurationShape("dictionary", false, Element: sequence);
+        var member = new ManagementConfigurationMember("colors", true, dictionary);
+        var definition = new ManagementConfigurationShape("object", false,
+            [member, new("scale", false, new("number", true)), new("limit", true, new("integer", false)),
+                new("enabled", true, new("boolean", false))]);
+        byte[] bytes = ManagementConfigurationWire.EncodeResponse(Page(definition));
+        var page = ManagementConfigurationWire.DecodeResponse<ManagementPage<ManagementConfigurationDefinition>>(bytes);
+        Assert.IsNotNull(page);
+        var decoded = page.Items.Single().Shape.Members!;
+        Assert.AreEqual(4, decoded.Count);
+        Assert.AreEqual("dictionary", decoded[0].Shape.Kind);
+        Assert.AreEqual("array", decoded[0].Shape.Element!.Kind);
+        CollectionAssert.AreEqual(new[] { "red", "Red" }, decoded[0].Shape.Element!.Element!.AllowedValues!.ToArray());
+
+        foreach (var invalid in new[]
+        {
+            definition with { Members = [member, member] }, definition with { Element = text },
+            definition with { AllowedValues = ["yes"] }, sequence with { Members = [member] },
+            sequence with { AllowedValues = ["yes"] }, dictionary with { Element = null },
+            text with { Element = text }, text with { Members = [member] }, text with { AllowedValues = ["red", "red"] },
+            text with { AllowedValues = [] }, text with { Kind = "boolean" }, new ManagementConfigurationShape("map", true)
+        })
+        {
+            Assert.Throws<ArgumentException>(() => ManagementConfigurationWire.EncodeResponse(Page(invalid)));
+        }
+    }
+
+    [TestMethod]
     public void DefinitionsAndNestedDeclarationsAreDetachedAndReadonly()
     {
         var definitions = ManagementConfigurationWire.DecodeResponse<ManagementPage<ManagementConfigurationDefinition>>(

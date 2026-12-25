@@ -110,6 +110,33 @@ public sealed class ManagementConfigurationClientTests
     }
 
     [TestMethod]
+    public async Task MalformedRegistrationAndEnrollmentTargetsNeverReachTheRemoteStore()
+    {
+        int calls = 0;
+        var options = Options();
+        await using var rest = new HttpRestClient(Native(options, new Handler((_, _) =>
+        {
+            calls++;
+            throw new AssertFailedException("An invalid target reached the transport.");
+        })));
+        var client = new ManagementConfigurationClient(rest, options);
+        var target = Target();
+        foreach (var invalid in new[]
+        {
+            target with { AuthorityId = "unknown" }, target with { ApplicationId = "unknown" },
+            target with { RegistrationId = "unknown" }, target with { Environment = "" },
+            target with { HostApplicationName = "" }, target with { HostApplicationName = "CommonConfiguration" },
+            target with { ConfigurationId = "a/b" }, target with { SchemaVersion = "01" },
+            target with { CohortId = "a/b" }
+        })
+        {
+            var refusal = await Assert.ThrowsExactlyAsync<ArgumentException>(() => client.GetRegistrationConfigurationAsync(invalid));
+            Assert.AreEqual("target", refusal.ParamName);
+        }
+        Assert.AreEqual(0, calls);
+    }
+
+    [TestMethod]
     public async Task ConcurrentTargetsShareOneStatelessCodecAndForeignOrMalformedHeadersRemainUnidentified()
     {
         ManagementConfigurationClientOptions options = Options();

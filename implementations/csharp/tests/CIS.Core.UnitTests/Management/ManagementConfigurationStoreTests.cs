@@ -115,6 +115,7 @@ public sealed class ManagementConfigurationStoreTests
     [TestMethod]
     [DataRow("configuration.integrity", "Configuration.SourceIntegrity")]
     [DataRow("configuration.content.schema", "Configuration.SourceSchema")]
+    [DataRow("configuration.version.unsupported", "Configuration.SourceSchema")]
     [DataRow("configuration.content.scope", "Configuration.SourceScope")]
     [DataRow("configuration.content.invalid", "Configuration.SourceFormat")]
     [DataRow("configuration.content.tooLarge", "Configuration.SourceSize")]

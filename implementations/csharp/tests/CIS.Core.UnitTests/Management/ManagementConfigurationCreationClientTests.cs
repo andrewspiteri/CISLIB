@@ -111,6 +111,30 @@ public sealed class ManagementConfigurationCreationClientTests
     }
 
     [TestMethod]
+    public async Task CreationLookupRequiresTheBoundedLowercaseActorIdentityWithinTheApplicationScope()
+    {
+        var response = JsonNode.Parse(Case("configuration-created-decision-valid"))!.AsObject();
+        var options = Options();
+        await using var rest = new HttpRestClient(Native(options, new Handler((_, _) =>
+            ValueTask.FromResult<IRestResponse>(new Response(200, new MemoryStream(Bytes(response.ToJsonString())))))));
+        var client = new ManagementConfigurationClient(rest, options);
+        string prefix = $"management.configuration.v1/management.configuration.create/{Application}/management.actor.v1.";
+        string value = string.Concat(Enumerable.Repeat("0123456789abcdef", 4));
+        response["operation"]!["scope"] = prefix + value;
+        Assert.IsTrue((await client.GetCreationOperationAsync(Application, "original-create-key")).Exchange.Success);
+
+        foreach (string invalid in new[] { value[..63], value + "0", value.ToUpperInvariant(), "g" + value[1..],
+            value[..63] + ":", "/" + value[1..], value[..63] + "z" })
+        {
+            response["operation"]!["scope"] = prefix + invalid;
+            var result = await client.GetCreationOperationAsync(Application, "original-create-key");
+            Assert.AreEqual(RestFailureKind.InvalidResponse, result.Exchange.Context.FailureKind);
+            Assert.IsNull(result.Exchange.Value);
+            Assert.AreEqual("original-create-key", result.OperationKey);
+        }
+    }
+
+    [TestMethod]
     public async Task SummaryResponseCannotExceedTheRequestedPageOrCrossTheRequestedApplication()
     {
         ManagementPage<ManagementConfigurationSummary> original = Value<ManagementPage<ManagementConfigurationSummary>>("configuration-summary-unknown-origin");

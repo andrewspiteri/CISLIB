@@ -1,5 +1,6 @@
 using CIS.Operations;
 using CIS.Operations.PostgreSql;
+using CIS.Security;
 using CIS.Transactions;
 using CIS.Transactions.AdoNet;
 using Microsoft.Extensions.DependencyInjection;
@@ -62,6 +63,10 @@ public sealed partial class PostgresAtomicOperationTests
             client.Codec.RejectDecode = true;
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.PrepareAsync(request, Plan));
             client.Codec.RejectDecode = false;
+            client.Normalizer.ReturnNoInput = true;
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                service.PrepareAsync(request, _ => throw new AssertFailedException("No normalized input should reach planning.")));
+            client.Normalizer.ReturnNoInput = false;
 
             var oversized = new PostgreSqlAtomicOperation<DebitInput, CounterUpdate, DebitReceipt, int>(provider, contract, _ => new byte[13]);
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => oversized.PrepareAsync(request, Plan));
@@ -132,6 +137,49 @@ public sealed partial class PostgresAtomicOperationTests
             Assert.AreEqual(TransactionOutcome.NotCommitted, (await owner.CommitAsync()).Outcome);
             await CountsAsync(admin, 0, 0, 0, 0);
         });
+    }
+
+    [TestMethod]
+    [DataRow("scope")]
+    [DataRow("type")]
+    [DataRow("resource")]
+    [DataRow("caller")]
+    public async Task PreparedIntentCannotFollowAChangedTargetOrCallerIntoTheNativeOwner(string change)
+    {
+        await using var admin = await PostgresOperationFixture.CreateAsync(lifecycle: Lifecycle);
+        await WithRuntimeAsync(admin, async (client, _, _) =>
+        {
+            await using var scope = client.CreateScope();
+            var provider = scope.ServiceProvider;
+            var service = provider.GetRequiredKeyedService<PostgreSqlAtomicOperation<DebitInput, CounterUpdate, DebitReceipt, int>>("Debit");
+            var admission = await service.PrepareAsync(PostgresOperationFixture.Request(key: "captured"),
+                input => new(new(0, input.Amount), OperationDecision<DebitReceipt>.Succeed(new(Guid.NewGuid(), input.Amount)),
+                    Outgoing: new(input.Amount)));
+            Assert.IsNotNull(admission.Prepared);
+            await using var prepared = admission.Prepared;
+
+            int before = client.Authorizer.Calls;
+            if (change == "caller")
+            {
+                var caller = (OperationFixtureCaller)provider.GetRequiredService<ICallerContextAccessor>();
+                client.Authorizer.OnAuthorize = () => caller.Current = new OperationFixtureCaller(true).Current;
+            }
+            else
+            {
+                client.Resolver.CurrentScope = new OperationScope(change == "scope" ? "tenant-beta" : "tenant-alpha",
+                    change == "type" ? "portfolio" : "account", change == "resource" ? "account-beta" : "account-alpha");
+            }
+
+            await using var owner = await client.Factory.BeginAsync("Ledger");
+            var applied = await prepared.ApplyAsync(owner.Context);
+            Assert.AreEqual(OperationExecutionDisposition.Denied, applied.Execution.Disposition);
+            Assert.AreEqual(PostgreSqlAtomicFailure.Denied, applied.Failure);
+            Assert.AreEqual(change == "caller" ? before + 1 : before, client.Authorizer.Calls);
+            Assert.IsNull(applied.Receipt);
+            Assert.IsTrue(owner.Context.IsRollbackOnly);
+            Assert.AreEqual(TransactionOutcome.NotCommitted, (await owner.CommitAsync()).Outcome);
+            await CountsAsync(admin, 0, 0, 0, 0);
+        }, phased: true);
     }
 
     [TestMethod]
