@@ -56,6 +56,29 @@ receive kill credit. Review compiler rollbacks, noncompiling/ignored mutants
 and untested child paths explicitly. Stryker's displayed score alone does not
 establish this stricter release claim. Keep unresolved product failures visible.
 
+For the [atomic PostgreSQL contract](atomic-operation-config.json) use the
+same pinned tools and run the following from `implementations/csharp/src/CIS.Core`.
+This selection checks deployment bounds, SQL expansion, registration and the
+native refusal map with `PostgreSqlAtomicContractTests`. The real database
+tests independently check execution, rollback and concurrency.
+
+```powershell
+$previous = $env:CisMutationTesting
+try {
+    $env:CisMutationTesting = 'true'
+    dotnet stryker --config-file ../../verification/mutation/atomic-operation-config.json --skip-version-check
+} finally {
+    $env:CisMutationTesting = $previous
+}
+```
+
+The projects list a conditional target framework so Buildalyzer can select
+the .NET SDK before evaluating `Directory.Build.props`. Keep that hint aligned
+with the shared target when upgrading. Run builds and Stryker in sequence
+because Stryker stages instrumented assemblies in test output directories.
+See [CIS-0034 verification](../../../../docs/changes/CIS-0034/verification.md)
+for the scope, scores and outstanding release checks.
+
 The focused [RestClient mapping configuration](rest-client-mapping.json) selects
 the entire `RestClient/Extensions/RestResponseMapping.cs`, the existing REST unit
 tests and the same 90% break threshold. From the Core project directory use

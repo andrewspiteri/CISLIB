@@ -113,7 +113,7 @@ public sealed partial class PostgresAtomicOperationTests
 
     private static async Task WithRuntimeAsync(PostgresOperationFixture admin,
         Func<PostgresOperationFixture, MessageOutbox, string, Task> test, long? capacity = 1048576, bool finite = false, bool boundary = false, bool online = false,
-        OperationRetentionPolicy? retention = null)
+        OperationRetentionPolicy? retention = null, MessageRetentionPolicy? messageRetention = null)
     {
         string login = "actor_" + Guid.NewGuid().ToString("N");
         string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
@@ -182,8 +182,10 @@ public sealed partial class PostgresAtomicOperationTests
                 ? [new(admin.Application.Application, admin.Application.Environment, "Messaging", "updates", codec.Contract,
                     new("counter.window", 1, TimeSpan.FromMinutes(2), TimeSpan.FromHours(1)), "fixture")]
                 : [];
+            messageRetention ??= new();
             var snapshot = new MessagingSnapshot(new MessagingOptions
             {
+                Retention = messageRetention,
                 DeliveryExpiryBindings = bindings,
                 DeliveryExpiryMaintenance = finite ? new(TimeSpan.FromSeconds(1), 256, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)) : null,
                 MaintenanceCapabilities = ["fixture.maintain"]
@@ -192,6 +194,7 @@ public sealed partial class PostgresAtomicOperationTests
             var store = new PostgreSqlMessagingStore(new()
             {
                 Schema = messages,
+                Retention = messageRetention,
                 MaximumRetainedEnvelopeBytes = capacity,
                 DeliveryExpiryBindings = bindings,
                 EnforceDeliveryExpiry = finite

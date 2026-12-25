@@ -5,6 +5,21 @@ namespace CIS.Operations.PostgreSql;
 /// <summary>Trusted version-one deployment binding. Only validated identifiers enter the installer. Installation is explicit.</summary>
 public sealed class PostgreSqlAtomicContract
 {
+    // The deployed routine and native permission checks share this closed set of refusal codes.
+    // Unknown SQL states must propagate. Lock conflicts have distinct RM-03 dispositions.
+    private static readonly Dictionary<string, PostgreSqlAtomicFailure> AtomicRefusals = new(StringComparer.Ordinal)
+    {
+        ["CA001"] = PostgreSqlAtomicFailure.Stale,
+        ["CA002"] = PostgreSqlAtomicFailure.Protection,
+        ["CA003"] = PostgreSqlAtomicFailure.Capacity,
+        ["CA004"] = PostgreSqlAtomicFailure.Incompatible,
+        ["42883"] = PostgreSqlAtomicFailure.Incompatible,
+        ["42501"] = PostgreSqlAtomicFailure.Denied
+    };
+
+    internal static bool TryClassifyRefusal(string state, out PostgreSqlAtomicFailure failure)
+        => AtomicRefusals.TryGetValue(state, out failure);
+
     /// <summary>Captures the operation alias, RM-02 and native database names, deployed schemas, typed function, login and generation.</summary>
     /// <remarks>Change the generation when the application contract changes. The default mutation limit is one MiB.</remarks>
     public PostgreSqlAtomicContract(string operationName, string databaseName, string physicalDatabase, string operationSchema,
@@ -126,22 +141,26 @@ public static class PostgreSqlAtomicRegistration
 public static partial class PostgreSqlOperationSchema
 {
     // Expand once so a validated identifier that happens to contain a template token remains literal.
-    internal static string AtomicSql(PostgreSqlAtomicContract contract) => System.Text.RegularExpressions.Regex.Replace(
-        ReadResource("atomic-v1.sql"), "__[A-Z]+__", token => token.Value switch
+    internal static string AtomicSql(PostgreSqlAtomicContract contract)
+    {
+        var substitutions = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            "__ROUTINE__" => contract.Routine,
-            "__PARTICIPANT__" => contract.ParticipantSchema,
-            "__DOMAIN__" => $"\"{contract.ParticipantSchema}\".\"{contract.ParticipantFunction}\"",
-            "__OPS__" => $"\"{contract.OperationSchema}\"",
-            "__MSG__" => $"\"{contract.MessagingSchema}\"",
-            "__SCHEMA__" => contract.OperationSchema,
-            "__LOGIN__" => contract.RuntimeLogin,
-            "__DATABASE__" => contract.PhysicalDatabase,
-            "__ALIAS__" => contract.DatabaseName,
-            "__OPERATION__" => contract.OperationName,
-            "__GENERATION__" => contract.Generation.ToString("D"),
-            "__ROUTE__" => contract.EventRoute ?? "",
-            "__LIMIT__" => contract.MaximumMutationBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            _ => throw new InvalidOperationException("Unknown atomic installer token.")
-        });
+            ["__ROUTINE__"] = contract.Routine,
+            ["__PARTICIPANT__"] = contract.ParticipantSchema,
+            ["__DOMAIN__"] = $"\"{contract.ParticipantSchema}\".\"{contract.ParticipantFunction}\"",
+            ["__OPS__"] = $"\"{contract.OperationSchema}\"",
+            ["__MSG__"] = $"\"{contract.MessagingSchema}\"",
+            ["__SCHEMA__"] = contract.OperationSchema,
+            ["__LOGIN__"] = contract.RuntimeLogin,
+            ["__DATABASE__"] = contract.PhysicalDatabase,
+            ["__ALIAS__"] = contract.DatabaseName,
+            ["__OPERATION__"] = contract.OperationName,
+            ["__GENERATION__"] = contract.Generation.ToString(),
+            ["__ROUTE__"] = contract.EventRoute ?? "",
+            ["__LIMIT__"] = contract.MaximumMutationBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+
+        return System.Text.RegularExpressions.Regex.Replace(ReadResource("atomic-v1.sql"), "__[A-Z]+__",
+            token => substitutions[token.Value]);
+    }
 }

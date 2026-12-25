@@ -415,7 +415,7 @@ internal sealed class OperationFixtureCaller(bool establishCaller = false) : ICa
 {
     public CallerContext? Current
     {
-        get;
+        get; set;
     } = establishCaller
         ? new CallerContext("fixture", "native", new("fixture-issuer", "authorized-operator"), SecurityActorKind.User,
             null, null, new(DateTimeOffset.UnixEpoch), "fixture-v1")

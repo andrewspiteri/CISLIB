@@ -35,6 +35,15 @@ transaction-participant APIs and their original scripts remain available for the
 historical install and drained upgrade procedures. The portable envelope version
 remains **1**.
 
+During online preparation, the expansion and retention policy steps need locks
+on several live tables. Each step requests its full set with `NOWAIT` before
+running its original SQL. On contention PostgreSQL releases the partial set
+and waits up to 5 ms before the next attempt. This lets a publisher or
+retention transaction finish even if it uses the tables in the opposite order.
+The plan's lock timeout bounds acquisition. A timeout returns `Blocked` without
+recording the step. Resume preparation when the blocker clears. The plan
+keeps the existing step checksums and runs the DDL once after admission.
+
 Registration remains passive:
 
 ```csharp

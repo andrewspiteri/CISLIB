@@ -68,7 +68,7 @@ public static partial class PostgreSqlMessagingSchema
             ?
             [
                 new("online-expiry-expand", ReadResource(ExpandScript),
-                    (context, token) => ExecuteMigrationAsync(context, ReadSql(ExpandScript, context.Schema), token))
+                    (context, token) => ApplyRelationChangesAsync(context, ExpandScript, token))
                 {
                     AdoptFrom = [OfflineExpiryBaseline],
                     Verify = (context, token) => VerifyExpiryAsync(context, validated: false, token)
@@ -90,7 +90,7 @@ public static partial class PostgreSqlMessagingSchema
                     Verify = VerifyOwnerGateAsync
                 },
                 new(RetentionGateStep, ReadResource(RetentionGateScript),
-                    (context, token) => ExecuteMigrationAsync(context, ReadSql(RetentionGateScript, context.Schema), token))
+                    (context, token) => ApplyRelationChangesAsync(context, RetentionGateScript, token))
                 {
                     Verify = VerifyRetentionGateAsync
                 },
@@ -446,6 +446,59 @@ public static partial class PostgreSqlMessagingSchema
         await using DbCommand command = context.Command("SELECT quote_ident(@schema)", ("schema", context.Schema));
         string schema = (string)(await command.ExecuteScalarAsync(token).ConfigureAwait(false))!;
         return definition.Replace("__CIS_MESSAGING_SCHEMA__", schema, StringComparison.Ordinal);
+    }
+
+    // Publishers and retention owners can already hold different members of this set. A contended
+    // NOWAIT acquisition rolls back its entire PL/pgSQL subtransaction before yielding to a writer.
+    // Success transfers the locks to the existing step transaction. No DDL or history is retried.
+    private static Task ApplyRelationChangesAsync(PostgreSqlMigrationContext context, string script, CancellationToken token)
+    {
+        if (context.Transaction is null)
+        {
+            throw new InvalidOperationException("Online Messaging DDL requires the migration step transaction.");
+        }
+
+        string locks = script switch
+        {
+            ExpandScript => """
+                LOCK TABLE __CIS_MESSAGING_SCHEMA__.storage_budget, __CIS_MESSAGING_SCHEMA__.outbox
+                    IN ACCESS EXCLUSIVE MODE NOWAIT;
+                LOCK TABLE __CIS_MESSAGING_SCHEMA__.processing, __CIS_MESSAGING_SCHEMA__.rejections
+                    IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+                """,
+            RetentionGateScript => """
+                LOCK TABLE __CIS_MESSAGING_SCHEMA__.processing, __CIS_MESSAGING_SCHEMA__.rejections,
+                    __CIS_MESSAGING_SCHEMA__.storage_budget IN ACCESS EXCLUSIVE MODE NOWAIT;
+                """,
+            _ => throw new ArgumentOutOfRangeException(nameof(script))
+        };
+
+        // Preserve the installed step checksums. Only admission to the original script changes.
+        string admission = $"""
+            DO $cis_acquire$
+            DECLARE
+                deadline timestamptz := clock_timestamp() + current_setting('lock_timeout')::interval;
+                remaining double precision;
+            BEGIN
+                LOOP
+                    BEGIN
+                        {locks}
+                        EXIT;
+                    EXCEPTION WHEN lock_not_available THEN
+                        remaining := extract(epoch FROM deadline - clock_timestamp());
+                        IF remaining > 0 THEN
+                            PERFORM pg_sleep(least(0.005, remaining));
+                        END IF;
+                        IF clock_timestamp() >= deadline THEN
+                            RAISE;
+                        END IF;
+                    END;
+                END LOOP;
+            END
+            $cis_acquire$;
+            """;
+        string sql = InSchema(admission, context.Schema) + "\n" + ReadSql(script, context.Schema);
+        return ExecuteMigrationAsync(context, sql, token);
     }
 
     private static async Task ExecuteMigrationAsync(PostgreSqlMigrationContext context, string sql, CancellationToken token)

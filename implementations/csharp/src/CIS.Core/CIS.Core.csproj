@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- Let Buildalyzer select the SDK before it evaluates the shared Directory.Build.props. -->
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
     <AssemblyName>CIS.Core</AssemblyName>
     <RootNamespace>CIS</RootNamespace>
     <IsPackable>true</IsPackable>

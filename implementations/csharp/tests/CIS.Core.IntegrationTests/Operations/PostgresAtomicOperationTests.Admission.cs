@@ -48,6 +48,7 @@ public sealed partial class PostgresAtomicOperationTests
 
             await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
                 service.PrepareAsync(new("Other", "alpha", "other", request.Input), Plan));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.PrepareAsync(request, _ => null!));
             client.Authorizer.Allowed = false;
             var denied = await service.PrepareAsync(request, _ => throw new AssertFailedException());
             Assert.AreEqual(PostgreSqlAtomicFailure.Denied, denied.Failure);
@@ -91,6 +92,7 @@ public sealed partial class PostgresAtomicOperationTests
     [DataRow("permission")]
     [DataRow("binding")]
     [DataRow("serialization")]
+    [DataRow("deadlock")]
     public async Task RefusalsAtApplyHaveDistinctAuthorityAndRetryFacts(string fault)
     {
         await using var admin = await PostgresOperationFixture.CreateAsync(lifecycle: Lifecycle);
@@ -103,12 +105,13 @@ public sealed partial class PostgresAtomicOperationTests
             {
                 await admin.ExecuteAsync($"REVOKE UPDATE ON \"{admin.Schema}\".counter FROM {login}");
             }
-            else if (fault == "serialization")
+            else if (fault is "serialization" or "deadlock")
             {
-                // A server-raised serialization signal tests classification, independent of the actual contention cases.
+                // Server-raised signals test classification independently of actual contention.
+                string state = fault == "serialization" ? "40001" : "40P01";
                 await admin.ExecuteAsync($"""
                     CREATE FUNCTION "{admin.Schema}".abort_revision() RETURNS trigger LANGUAGE plpgsql AS $$
-                    BEGIN RAISE EXCEPTION 'fixture retry' USING ERRCODE='40001'; END $$;
+                    BEGIN RAISE EXCEPTION 'fixture retry' USING ERRCODE='{state}'; END $$;
                     CREATE TRIGGER abort_revision BEFORE UPDATE ON "{admin.Schema}".counter
                         FOR EACH ROW EXECUTE FUNCTION "{admin.Schema}".abort_revision();
                     """);
@@ -116,9 +119,9 @@ public sealed partial class PostgresAtomicOperationTests
 
             await using var owner = await client.Factory.BeginAsync("Ledger");
             var result = await prepared.ApplyAsync(owner.Context);
-            Assert.AreEqual(fault == "serialization" ? OperationExecutionDisposition.RetryRequired : OperationExecutionDisposition.Denied,
+            Assert.AreEqual(fault is "serialization" or "deadlock" ? OperationExecutionDisposition.RetryRequired : OperationExecutionDisposition.Denied,
                 result.Execution.Disposition);
-            Assert.AreEqual(fault == "serialization" ? PostgreSqlAtomicFailure.None : PostgreSqlAtomicFailure.Denied, result.Failure);
+            Assert.AreEqual(fault is "serialization" or "deadlock" ? PostgreSqlAtomicFailure.None : PostgreSqlAtomicFailure.Denied, result.Failure);
             Assert.IsTrue(owner.Context.IsRollbackOnly);
             Assert.AreEqual(TransactionOutcome.NotCommitted, (await owner.CommitAsync()).Outcome);
             await CountsAsync(admin, 0, 0, 0, 0);

@@ -241,19 +241,25 @@ public sealed class PostgreSqlAtomicOperation<TRequest, TMutation, TResult, TEve
             protectedOriginal = changes is not null;
             return new(new(OperationExecutionDisposition.Prepared, attempt.Persisted, prepared), Receipt: write.Receipt, Times: write.Times);
         }
-        catch (DbException error) when (context.IsRollbackOnly && !token.IsCancellationRequested
-            && error.SqlState is "55P03" or "40001" or "40P01" or "CA001" or "CA002" or "CA003" or "CA004" or "42883" or "42501")
+        catch (DbException error) when (context.IsRollbackOnly && !token.IsCancellationRequested && error.SqlState is string state)
         {
-            return error.SqlState switch
+            if (PostgreSqlAtomicContract.TryClassifyRefusal(state, out var failure))
             {
-                "55P03" => new(new(OperationExecutionDisposition.Contended)),
-                "40001" or "40P01" => new(new(OperationExecutionDisposition.RetryRequired)),
-                "CA001" => Refuse(context, PostgreSqlAtomicFailure.Stale),
-                "CA002" => Refuse(context, PostgreSqlAtomicFailure.Protection),
-                "CA003" => Refuse(context, PostgreSqlAtomicFailure.Capacity),
-                "42501" => Refuse(context, PostgreSqlAtomicFailure.Denied),
-                _ => Refuse(context, PostgreSqlAtomicFailure.Incompatible)
-            };
+                return Refuse(context, failure);
+            }
+
+            if (state == "55P03")
+            {
+                return new(new(OperationExecutionDisposition.Contended));
+            }
+
+            if (state is "40001" or "40P01")
+            {
+                return new(new(OperationExecutionDisposition.RetryRequired));
+            }
+
+            // Preserve the original provider failure for unrecognized states. RM-02 has already poisoned the owner.
+            throw;
         }
         catch
         {
