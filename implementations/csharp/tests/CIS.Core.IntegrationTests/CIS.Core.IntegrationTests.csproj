@@ -9,6 +9,8 @@
     <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Infrastructure/integration.runsettings" LogicalName="CIS.Tests.Integration.runsettings"
+                      Condition="'$(CisMutationTesting)' == 'true'" />
     <PackageReference Include="Npgsql" PrivateAssets="all" />
     <PackageReference Include="Testcontainers.PostgreSql" PrivateAssets="all" />
     <PackageReference Include="Testcontainers.RabbitMq" PrivateAssets="all" />
