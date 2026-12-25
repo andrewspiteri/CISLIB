@@ -37,6 +37,16 @@ dotnet stryker --config-file ../../verification/mutation/core-release-config.jso
 dotnet stryker --config-file ../../verification/mutation/build-helper-config.json --skip-version-check
 ```
 
+The Core release, build helper and atomic profiles stop on a failed initial
+test run. Resolve those failures before interpreting any score. The mutation
+build of the integration project embeds its existing
+[service fixture settings](../../tests/CIS.Core.IntegrationTests/Infrastructure/integration.runsettings).
+Its test assembly initializer sets just the fixture application and environment
+in the test process. Direct VSTest execution, including Stryker, otherwise
+misses the project-level RunSettingsFilePath. No production identity or
+project-wide default changes. Keep the fixture build separate from ordinary
+test and package outputs.
+
 Both configurations use the retained native test projects, VSTest, Complete
 mutation level and a 90% break threshold. Core selects Unit, Integration,
 Architecture and Business tests; performance observations and extended stress
@@ -58,7 +68,8 @@ establish this stricter release claim. Keep unresolved product failures visible.
 
 For the [atomic PostgreSQL contract](atomic-operation-config.json) use the
 same pinned tools and run the following from `implementations/csharp/src/CIS.Core`.
-This selection checks deployment bounds, SQL expansion, registration and the
+This selection checks v1 and v2 deployment bounds, group and final proof phases,
+SQL expansion, registration and the
 native refusal map with `PostgreSqlAtomicContractTests`. The real database
 tests independently check execution, rollback and concurrency.
 
