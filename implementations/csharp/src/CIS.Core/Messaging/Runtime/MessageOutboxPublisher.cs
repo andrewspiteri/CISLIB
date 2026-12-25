@@ -136,7 +136,11 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         }
     }
 
-    internal async Task WaitForWorkAsync(CancellationToken cancellationToken = default)
+    internal Task WaitForWorkAsync(CancellationToken cancellationToken = default)
+        => WaitForWorkAsync(snapshot.Settings.IdlePollInterval, cancellationToken);
+
+    /// <summary>Waits on the same coalesced wake used by dispatch and redrive, with a bounded fallback.</summary>
+    internal async Task WaitForWorkAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         if (!Enter(isPump: false))
         {
@@ -145,7 +149,7 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping.Token);
-            _ = await wake.WaitAsync(snapshot.Settings.IdlePollInterval, linked.Token).ConfigureAwait(false);
+            _ = await wake.WaitAsync(timeout, linked.Token).ConfigureAwait(false);
         }
         finally
         {

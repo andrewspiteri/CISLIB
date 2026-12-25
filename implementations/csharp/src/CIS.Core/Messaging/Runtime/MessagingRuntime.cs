@@ -10,9 +10,10 @@ using Microsoft.Extensions.Logging;
 namespace CIS.Messaging;
 
 // The existing host invokes this one module owner. It knows neither CISApplication nor collector SDKs.
-internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
+internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
 {
     private readonly object gate = new();
+    private readonly object readinessUpdates = new();
     private readonly MessagingSnapshot snapshot;
     private readonly IMessagingStore store;
     private readonly ILocalTransactionFactory transactions;
@@ -41,6 +42,7 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
     private bool closing;
     private bool started;
     private bool storeAvailable;
+    private bool publicationFailed;
     private long? lastDiagnostic;
     private int diagnosticsRemaining = 8;
 
@@ -48,7 +50,8 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
         ILocalTransactionFactory transactions, IMessageTransport transport, MessagingResourceBudget resources,
         MessageOutbox outbox, MessageOutboxPublisher publisher, MessageDispatcher dispatcher,
         MessagingInstrumentation observations, LocalApplicationIdentity identity, IHealthMonitorFactory? health = null,
-        ILogger<MessagingRuntime>? logger = null, TimeProvider? timeProvider = null)
+        ILogger<MessagingRuntime>? logger = null, TimeProvider? timeProvider = null,
+        IMessagePublicationSchedule? schedule = null)
     {
         snapshot.Validate();
         if (!ReferenceEquals(snapshot.RegistrationIdentity, composition.RegistrationIdentity)
@@ -69,6 +72,15 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
         this.health = health;
         this.logger = logger;
         clock = timeProvider ?? TimeProvider.System;
+        this.schedule = schedule;
+        if (schedule is not null)
+        {
+            observationInterval = schedule.ObservationInterval;
+            if (observationInterval < TimeSpan.FromMilliseconds(10) || observationInterval > MaximumDelay)
+            {
+                throw new ArgumentOutOfRangeException(nameof(schedule), "Use a health interval from 10 ms through one second.");
+            }
+        }
         database = snapshot.Stores.Single(item => item.Alias == snapshot.Settings.StoreAlias).DatabaseName;
         requireTransport = snapshot.Settings.RequireLiveBrokerForReadiness
             && (snapshot.Subscriptions.Count != 0 || snapshot.Requests.Count != 0);
@@ -80,7 +92,9 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
         {
             lock (gate)
             {
-                return started && !closing && storeAvailable && loopFault is null && (!requireTransport || transport.IsReady);
+                return started && !closing && storeAvailable && loopFault is null
+                    && (schedule is null || clock.GetElapsedTime(lastObservation) <= HealthLifetime)
+                    && (!requireTransport || transport.IsReady);
             }
         }
     }
@@ -151,7 +165,7 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
                 started = true;
             }
             UpdateReadiness();
-            loop = RunPublisherAsync();
+            loop = schedule is null ? RunPublisherAsync() : RunScheduledAsync(schedule);
             completion.TrySetResult();
         }
         catch (OperationCanceledException error)
@@ -171,16 +185,38 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
         {
             try
             {
+                if (schedule is not null && PublicationDelay(schedule) is { } delay)
+                {
+                    await WaitForScheduleAsync(delay, token).ConfigureAwait(false);
+                    continue;
+                }
+
                 MessagePumpResult pumped = await publisher.PumpAsync(token).ConfigureAwait(false);
                 if (pumped.Attempts.Any(attempt => attempt.SettlementFault is not null))
                 {
-                    SetStoreUnavailable();
+                    SetStoreUnavailable(publication: true);
                     ReportFailure("messaging.store_unavailable");
                 }
                 else
                 {
-                    await ObserveStoreAsync(token).ConfigureAwait(false);
-                    UpdateReadiness();
+                    if (schedule is null)
+                    {
+                        await ObserveStoreAsync(token).ConfigureAwait(false);
+                        UpdateReadiness();
+                    }
+                    else if (pumped.ReservationCompletion?.Outcome == TransactionOutcome.Committed)
+                    {
+                        lock (gate)
+                        {
+                            // A health read alone cannot prove the reservation path recovered.
+                            // Require an observation begun after this successful pump as well.
+                            if (publicationFailed)
+                            {
+                                publicationFailed = false;
+                                storeFailureVersion++;
+                            }
+                        }
+                    }
                     // A full, durably confirmed grant justifies checking for more work. The next
                     // pump must sample fresh credit before reserving any further finite records.
                     // Yield even for synchronous adapters so startup and shutdown can make progress.
@@ -191,6 +227,12 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
                         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                         continue;
                     }
+
+                    if (schedule is not null && PublicationDelay(schedule) is { } next)
+                    {
+                        await WaitForScheduleAsync(next, token).ConfigureAwait(false);
+                        continue;
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -199,22 +241,27 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
             }
             catch (DbException)
             {
-                SetStoreUnavailable();
+                SetStoreUnavailable(publication: true);
                 ReportFailure("messaging.store_unavailable");
             }
             catch (Exception error)
             {
-                lock (gate)
-                {
-                    loopFault ??= ExceptionDispatchInfo.Capture(error);
-                }
-                SetStoreUnavailable();
-                ReportFailure("messaging.publisher_failed");
+                FailPublisher(error);
                 return;
             }
             try
             {
-                await publisher.WaitForWorkAsync(token).ConfigureAwait(false);
+                if (schedule is null)
+                {
+                    await publisher.WaitForWorkAsync(token).ConfigureAwait(false);
+                }
+                else
+                {
+                    // A failed attempt or a policy that always reports due retains the configured
+                    // polling pause. An invalid provider cannot force a busy loop.
+                    TimeSpan idle = snapshot.Settings.IdlePollInterval;
+                    await WaitForScheduleAsync(idle < MaximumDelay ? idle : MaximumDelay, token).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -225,6 +272,7 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
 
     private async Task ObserveStoreAsync(CancellationToken token)
     {
+        long observedVersion = Volatile.Read(ref storeFailureVersion);
         ILocalTransaction owner = await transactions.BeginAsync(database,
             new LocalTransactionOptions { Isolation = TransactionIsolation.ReadCommitted }, token).ConfigureAwait(false);
         MessageStoreObservation observed = await MessagingTransaction.UseAsync(owner, database, async current =>
@@ -240,17 +288,29 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
             }
             return value;
         }).ConfigureAwait(false);
-        observations.Observe(observed);
         lock (gate)
         {
+            if (publicationFailed || observedVersion != storeFailureVersion)
+            {
+                return;
+            }
+
+            if (schedule is not null)
+            {
+                lastObservation = clock.GetTimestamp();
+            }
+
             storeAvailable = true;
         }
+        observations.Observe(observed);
     }
 
-    private void SetStoreUnavailable()
+    private void SetStoreUnavailable(bool publication = false)
     {
         lock (gate)
         {
+            storeFailureVersion++;
+            publicationFailed |= publication && schedule is not null;
             storeAvailable = false;
         }
         observations.Observe(null);
@@ -259,13 +319,17 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
 
     private void UpdateReadiness()
     {
-        if (IsReady)
+        // Serialize the condition with other writers so a late clear cannot undo a newer fault.
+        lock (readinessUpdates)
         {
-            readiness?.Clear();
-        }
-        else
-        {
-            readiness?.Flag(Diagnostic("messaging.unavailable"));
+            if (IsReady)
+            {
+                readiness?.Clear();
+            }
+            else
+            {
+                readiness?.Flag(Diagnostic("messaging.unavailable"));
+            }
         }
     }
 
@@ -391,12 +455,17 @@ internal sealed class MessagingRuntime : IStartable, IAsyncDisposable
         MessagingInstrumentation.Attempt(() =>
         {
             long now = clock.GetTimestamp();
-            if (diagnosticsRemaining == 0 || lastDiagnostic is { } last && clock.GetElapsedTime(last, now) < TimeSpan.FromSeconds(30))
+            lock (gate)
             {
-                return;
+                if (diagnosticsRemaining == 0 || lastDiagnostic is { } last && clock.GetElapsedTime(last, now) < TimeSpan.FromSeconds(30))
+                {
+                    return;
+                }
+
+                diagnosticsRemaining--;
+                lastDiagnostic = now;
             }
-            diagnosticsRemaining--;
-            lastDiagnostic = now;
+
             logger?.LogWarning(new EventId(18000, "messaging.unavailable"),
                 "Messaging background responsibility is unavailable ({Code}).", code);
         });
