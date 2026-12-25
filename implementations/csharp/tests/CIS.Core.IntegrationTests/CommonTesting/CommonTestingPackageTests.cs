@@ -71,8 +71,11 @@ public sealed class CommonTestingPackageTests
             using Microsoft.Extensions.DependencyInjection;
             var binding = new PostgreSqlAtomicContract("Change", "Data", "native_db", "journal", "outbox",
                 "app", "change_v1", "writer", Guid.NewGuid(), "updates", 8);
+            var phased = new PostgreSqlAtomicContract("Post", "Data", "native_db", "journal", "outbox",
+                "app", "post", "writer", Guid.NewGuid(), "updates", 25_165_824, new("lock_group", "seal_posting"));
             var registrations = new ServiceCollection();
             registrations.AddCisPostgreSqlAtomicOperation<string, long, string, int>(binding, BitConverter.GetBytes);
+            registrations.AddCisPostgreSqlAtomicOperation<string, long, string, int>(phased, BitConverter.GetBytes);
             using var provider = registrations.BuildServiceProvider();
             using var scope = provider.CreateScope();
             var participant = scope.ServiceProvider.GetRequiredKeyedService<PostgreSqlAtomicOperation<string, long, string, int>>("Change");
@@ -82,6 +85,17 @@ public sealed class CommonTestingPackageTests
                 || !binding.GetInstallationSql().Contains("cis_apply_v1_change_v1", StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("The explicit atomic participant must fail closed on an unsupported runtime.");
+            }
+
+            var writer = scope.ServiceProvider.GetRequiredKeyedService<PostgreSqlAtomicOperation<string, long, string, int>>("Post");
+            var read = await writer.ClassifyOriginalAsync(new("Post", "requested", "key", "value"));
+            var installation = phased.GetInstallationSql();
+            if (read.Disposition != PostgreSqlOriginalDisposition.Incompatible || read.Decision is not null
+                || !installation.Contains("cis_apply_v2_post", StringComparison.Ordinal)
+                || !installation.Contains("lock_group", StringComparison.Ordinal)
+                || !installation.Contains("seal_posting", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The packaged v2 contract must preserve both phases and refuse unsupported readers.");
             }
 
             var clock = new ManualTimeProvider(DateTimeOffset.UnixEpoch);

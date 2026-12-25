@@ -150,6 +150,25 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         }
 
         var identity = Identity(definition, scope, request.Key);
+        RetainedRead read = await ReadRetainedAsync(definition, identity, cancellationToken).ConfigureAwait(false);
+        OperationLookup<TResult> observed = read.Unavailable
+            ? new(OperationLookupDisposition.Unavailable)
+            : Lookup(definition, resultDefinition.Codec, identity, scope, read.Row);
+        if (observed.Disposition != OperationLookupDisposition.Found)
+        {
+            read.Cleanup?.Throw();
+        }
+
+        return new(observed.Disposition, observed.Decision, read.Completion, observed.Reference);
+    }
+
+    internal sealed record RetainedRead(OperationJournalRecord? Row, bool Unavailable,
+        TransactionCompletion? Completion, ExceptionDispatchInfo? Cleanup);
+
+    // Copy an independent committed observation. Settle its own read owner before decoding detached bytes.
+    internal async Task<RetainedRead> ReadRetainedAsync(OperationDefinition definition, OperationIdentity identity,
+        CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         ILocalTransaction owner;
         try
@@ -160,10 +179,10 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         }
         catch (DbException error) when (error.IsTransient && !cancellationToken.IsCancellationRequested)
         {
-            return new(OperationLookupDisposition.Unavailable);
+            return new(null, true, null, null);
         }
 
-        OperationLookup<TResult>? observed = null;
+        bool unavailable = false;
         OperationJournalRecord? row = null;
         ExceptionDispatchInfo? primary = null;
         try
@@ -176,7 +195,7 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
             }
             catch (DbException error) when (error.IsTransient && !cancellationToken.IsCancellationRequested)
             {
-                observed = new(OperationLookupDisposition.Unavailable);
+                unavailable = true;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -189,14 +208,7 @@ internal sealed class DurableOperationService(IServiceProvider services, Operati
         ExceptionDispatchInfo? cleanup = await SettleReadAsync(owner).ConfigureAwait(false);
         primary?.Throw();
 
-        // The journal copied a coherent observation. Release its row lock before decoding detached bytes.
-        observed ??= Lookup(definition, resultDefinition.Codec, identity, scope, row);
-        if (observed.Disposition != OperationLookupDisposition.Found)
-        {
-            cleanup?.Throw();
-        }
-
-        return new(observed.Disposition, observed.Decision, owner.Completion, observed.Reference);
+        return new(row, unavailable, owner.Completion, cleanup);
     }
 
     internal IOperationJournal Journal => journal;

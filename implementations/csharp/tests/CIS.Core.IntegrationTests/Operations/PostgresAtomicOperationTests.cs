@@ -29,9 +29,10 @@ public sealed partial class PostgresAtomicOperationTests
 
     [TestMethod]
     [TestCategory("PerformanceObservation")]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task MeasureOriginalOwnerAsync(bool composed)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task MeasureOriginalOwnerAsync(bool composed, bool phased)
     {
         await using OwnedPostgresService database = await OwnedPostgresService.CreateDedicatedAsync(statistics: true);
         await using PostgresOperationFixture admin = await PostgresOperationFixture.CreateAsync(database: database, lifecycle: Lifecycle);
@@ -65,11 +66,17 @@ public sealed partial class PostgresAtomicOperationTests
             long bytes = GC.GetTotalAllocatedBytes(true) - allocated;
             double cpuMs = (process.TotalProcessorTime - cpu).TotalMilliseconds;
             Array.Sort(durations);
-            Console.WriteLine($"composed={composed} owners={durations.Length} ms={durations.Sum():F2} p50={durations[49]:F2} p95={durations[94]:F2} p99={durations[98]:F2} cpuMs={cpuMs:F1} allocated={bytes} activities={dispatches}");
+            Console.WriteLine($"composed={composed} phased={phased} owners={durations.Length} ms={durations.Sum():F2} p50={durations[49]:F2} p95={durations[94]:F2} p99={durations[98]:F2} cpuMs={cpuMs:F1} allocated={bytes} activities={dispatches}");
             observer.Dispose();
             Assert.AreEqual((composed ? 1L : 6L) * durations.Length, dispatches);
             await ReportAsync(admin, login);
-        });
+            if (phased)
+            {
+                await using var connection = await admin.Source.OpenConnectionAsync();
+                await using var command = new NpgsqlCommand($"SELECT count(*) FROM \"{admin.Schema}\".proof", connection);
+                Assert.AreEqual(105L, await command.ExecuteScalarAsync());
+            }
+        }, phased: phased);
     }
 
     private static async Task ReportAsync(PostgresOperationFixture admin, string login)
@@ -77,7 +84,7 @@ public sealed partial class PostgresAtomicOperationTests
         await using NpgsqlConnection connection = await admin.Source.OpenConnectionAsync();
         await using var command = new NpgsqlCommand($"""
             SELECT toplevel, CASE
-                WHEN query ILIKE '%cis_apply_v1_%' THEN 'atomic'
+                WHEN query ILIKE '%cis_apply_v%_%' THEN 'atomic'
                 WHEN query ILIKE '%operation_journal%' THEN 'journal'
                 WHEN query ILIKE '%schema_version%' THEN 'version'
                 WHEN query ILIKE '%storage_budget%' THEN 'budget'
@@ -113,7 +120,8 @@ public sealed partial class PostgresAtomicOperationTests
 
     private static async Task WithRuntimeAsync(PostgresOperationFixture admin,
         Func<PostgresOperationFixture, MessageOutbox, string, Task> test, long? capacity = 1048576, bool finite = false, bool boundary = false, bool online = false,
-        OperationRetentionPolicy? retention = null, MessageRetentionPolicy? messageRetention = null)
+        OperationRetentionPolicy? retention = null, MessageRetentionPolicy? messageRetention = null,
+        bool phased = false, int maximumMutationBytes = 12)
     {
         string login = "actor_" + Guid.NewGuid().ToString("N");
         string password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
@@ -150,7 +158,7 @@ public sealed partial class PostgresAtomicOperationTests
                 GRANT SELECT, INSERT ON {admin.MembershipTable}, "{messages}".outbox TO {login};
                 GRANT SELECT, UPDATE ON "{schema}".counter TO {login};
                 """);
-            PostgreSqlAtomicContract contract = Contract(schema, login);
+            PostgreSqlAtomicContract contract = phased ? PhasedContract(schema, login, maximumMutationBytes) : Contract(schema, login);
             await admin.ExecuteAsync($"""
                 BEGIN;
                 CREATE FUNCTION "{schema}".apply_counter(text,text,text,text,text,text,text,uuid,bytea,smallint,bytea,text,uuid,uuid,bytea)
@@ -163,7 +171,7 @@ public sealed partial class PostgresAtomicOperationTests
                         PERFORM FROM "{schema}".counter WHERE resource=$7 AND revision=expected FOR UPDATE;
                         RETURN FOUND AND $12='counter.unchanged' AND $13 IS NULL;
                     END IF;
-                    IF octet_length($9)<>12 OR (substring($11 from 17 for 4))::integer IS DISTINCT FROM delta
+                    IF octet_length($9)<12 OR octet_length($9)>{maximumMutationBytes} OR (substring($11 from 17 for 4))::integer IS DISTINCT FROM delta
                         OR $13 IS NULL OR $14 IS NULL OR $15 IS NULL THEN
                         RAISE EXCEPTION 'Missing conditional evidence';
                     END IF;
@@ -174,6 +182,7 @@ public sealed partial class PostgresAtomicOperationTests
                 $counter$;
                 REVOKE ALL ON FUNCTION "{schema}".apply_counter FROM PUBLIC;
                 GRANT EXECUTE ON FUNCTION "{schema}".apply_counter TO {login};
+                {(phased ? PhaseFunctions(admin, login) : "")}
                 {contract.GetInstallationSql()}
                 COMMIT;
                 """);

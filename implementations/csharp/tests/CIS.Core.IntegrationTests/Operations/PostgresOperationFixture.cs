@@ -449,6 +449,11 @@ internal sealed class DebitCodec : IOperationResultCodec<DebitReceipt>
 
     public IReadOnlyList<OperationContract> ReadableContracts { get; } = [new("debit-receipt", 1)];
 
+    internal Action? OnDecode
+    {
+        get; set;
+    }
+
     internal bool RejectDecode
     {
         get; set;
@@ -465,6 +470,7 @@ internal sealed class DebitCodec : IOperationResultCodec<DebitReceipt>
 
     public bool TryDecode(OperationContract contract, ReadOnlyMemory<byte> value, out DebitReceipt? decoded)
     {
+        OnDecode?.Invoke();
         if (RejectDecode || contract != CurrentContract || value.Length != 20)
         {
             decoded = null;

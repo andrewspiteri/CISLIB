@@ -57,6 +57,59 @@ public sealed class PostgreSqlAtomicContractTests
     }
 
     [TestMethod]
+    public void LegacyInstallerPreservesDirectTransitionsWithoutPhaseStatements()
+    {
+        string script = Contract().GetInstallationSql();
+        string statements = System.Text.RegularExpressions.Regex.Replace(script, "--[^\\r\\n]*", "");
+        statements = System.Text.RegularExpressions.Regex.Replace(statements, @"\s+", " ");
+        StringAssert.Contains(statements, "runtime grants first'; END IF; END $verify$;");
+        StringAssert.Contains(statements, "'Incompatible atomic operation deployment' USING ERRCODE = 'CA004'; END IF; IF p_prepared THEN");
+        StringAssert.Contains(statements, "'Missing terminal closure' USING ERRCODE = 'CA002'; END IF; END IF; observed := clock_timestamp(); RETURN NEXT;");
+    }
+
+    [TestMethod]
+    public void PhasedInstallerEnforcesTheWholeEnvelopeAndNativeOrder()
+    {
+        static PostgreSqlAtomicContract Binding(int limit, PostgreSqlAtomicPhases phases) =>
+            new("Debit", "Ledger", "ledger_db", "journal", "delivery", "domain", "post", "runtime",
+                Generation, "Posted", limit, phases);
+
+        var names = new PostgreSqlAtomicPhases("lock_group", "seal_posting");
+        Assert.ThrowsExactly<ArgumentException>(() => new PostgreSqlAtomicPhases("bad.name", "valid"));
+        Assert.ThrowsExactly<ArgumentException>(() => new PostgreSqlAtomicPhases("valid", "bad.name"));
+        Assert.ThrowsExactly<ArgumentException>(() => Binding(0, names));
+        Assert.ThrowsExactly<ArgumentException>(() => Binding(25_165_825, names));
+        Assert.AreEqual(1, Binding(1, names).MaximumMutationBytes);
+        var binding = Binding(25_165_824, names);
+        Assert.AreSame(names, binding.Phases);
+        Assert.IsNull(Contract().Phases);
+        Assert.AreEqual(25_165_824, binding.MaximumMutationBytes);
+        string script = binding.GetInstallationSql();
+        Assert.IsFalse(System.Text.RegularExpressions.Regex.IsMatch(script, "__[A-Z]+__"));
+        int previous = -1;
+        foreach (string step in new[]
+        {
+            "\"domain\".\"lock_group\"(text,text,text,text,text,text,text,bytea)", "\"domain\".\"seal_posting\"(text",
+            "CREATE OR REPLACE FUNCTION \"domain\".\"cis_apply_v2_post\"", "octet_length(p_mutation) > 25165824",
+            "accepted := \"domain\".\"lock_group\"", "pg_advisory_xact_lock_shared", "INSERT INTO \"journal\".operation_journal",
+            "accepted := \"domain\".\"post\"", "INSERT INTO \"delivery\".outbox", "SET finalized=true",
+            "INSERT INTO \"journal\".operation_protection_membership", "SET closed_recorded_at=clock_timestamp()",
+            "accepted := \"domain\".\"seal_posting\"", "staged_id,staged_message,staged_digest",
+            "recorded,result_until,duplicate_until,created,deadline,metadata_until,members,generations,closures",
+            "Missing final proof", "Stale final proof", "RETURN NEXT"
+        })
+        {
+            int found = script.IndexOf(step, previous + 1, StringComparison.Ordinal);
+            Assert.IsGreaterThan(previous, found, step);
+            previous = found;
+        }
+
+        string escaped = Binding(12, new("g__LOGIN__", "p__DOMAIN__")).GetInstallationSql();
+        StringAssert.Contains(escaped, "\"domain\".\"g__LOGIN__\"");
+        StringAssert.Contains(escaped, "\"domain\".\"p__DOMAIN__\"");
+    }
+
+    [TestMethod]
     public async Task KeyedRegistrationIsUniquePerOperationAndKeepsServicesScoped()
     {
         var services = new ServiceCollection();

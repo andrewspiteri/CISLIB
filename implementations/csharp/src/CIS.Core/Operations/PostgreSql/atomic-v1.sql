@@ -1,4 +1,4 @@
--- CIS.Operations atomic submission v1. Install in a deployment transaction in the application-owned schema.
+-- CIS.Operations atomic submission template (v1 and opt-in v2). Install in a deployment transaction in the application-owned schema.
 -- No data conversion, table grants, elevated execution, transaction control or dynamically supplied SQL.
 DO $verify$
 BEGIN
@@ -12,6 +12,7 @@ BEGIN
         ) THEN
         RAISE EXCEPTION 'Install the qualified v1 conditional participant and runtime grants first';
     END IF;
+    __CHECKPHASES__
 END
 $verify$;
 
@@ -50,6 +51,8 @@ BEGIN
         OR p_mutation IS NULL OR octet_length(p_mutation) > __LIMIT__ OR jsonb_array_length(p_changes) > 16 THEN
         RAISE EXCEPTION 'Incompatible atomic operation deployment' USING ERRCODE = 'CA004';
     END IF;
+
+    __LOCKOWNER__
 
     -- The stable permission function must get a snapshot AFTER waiting for the scope activation lock.
     IF p_prepared THEN
@@ -165,7 +168,7 @@ BEGIN
                 encoded_length,ordinal,created_at,updated_at,eligible_at,payload_retention_micros)
             VALUES ((p_outgoing->>'id')::uuid,p_application,p_environment,(p_outgoing->>'message')::uuid,
                 p_outgoing->>'route',0,p_digest,p_envelope,charge,1,created,created,created,(p_outgoing->>'retention')::bigint)
-            RETURNING record_id,message_id,digest INTO STRICT staged_id,staged_message,staged_digest;
+            RETURNING record_id,message_id,digest,created_at INTO STRICT staged_id,staged_message,staged_digest,created;
         ELSE
             deadline := created + (p_outgoing->>'window_micros')::bigint * interval '1 microsecond';
             INSERT INTO __MSG__.outbox(record_id,application,environment,message_id,route_alias,purpose,digest,envelope,
@@ -271,6 +274,7 @@ BEGIN
             RAISE EXCEPTION 'Missing terminal closure' USING ERRCODE = 'CA002';
         END IF;
     END IF;
+    __FINALPROOF__
     observed := clock_timestamp();
     RETURN NEXT;
 END

@@ -1,5 +1,6 @@
 using CIS.Operations;
 using CIS.Operations.PostgreSql;
+using CIS.Security;
 using CIS.Transactions;
 using CIS.Transactions.AdoNet;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,6 +49,13 @@ public sealed partial class PostgresAtomicOperationTests
                 lookup.Disposition);
             foreach (int amount in new[] { 10, 11 })
             {
+                var classified = await service.ClassifyOriginalAsync(PostgresOperationFixture.Request(amount, "retained"));
+                var disposition = amount != 10 ? PostgreSqlOriginalDisposition.KeyConflict
+                    : condition == "expired" ? PostgreSqlOriginalDisposition.ResultExpired : PostgreSqlOriginalDisposition.Incompatible;
+                Assert.AreEqual(disposition, classified.Disposition);
+                Assert.IsNull(classified.Decision);
+                Assert.IsNull(classified.Reference);
+
                 await using var retry = await PrepareAsync(scope, "retained", expected: 1, amount: amount);
                 await using var replay = await client.Factory.BeginAsync("Ledger");
                 var again = await retry.ApplyAsync(replay.Context);
@@ -59,6 +67,71 @@ public sealed partial class PostgresAtomicOperationTests
             }
             await CountsAsync(admin, 1, 0, 1, 1);
         }, retention: condition == "expired" ? new(TimeSpan.FromTicks(1)) : null);
+    }
+
+    [TestMethod]
+    public async Task ClassificationDoesNotDiscloseOnRevocationOrAssumeAbsenceOnReadFailure()
+    {
+        await using var admin = await PostgresOperationFixture.CreateAsync(lifecycle: Lifecycle);
+        await WithRuntimeAsync(admin, async (client, _, _) =>
+        {
+            await using var scope = client.CreateScope();
+            var provider = scope.ServiceProvider;
+            var service = provider.GetRequiredKeyedService<PostgreSqlAtomicOperation<DebitInput, CounterUpdate, DebitReceipt, int>>("Debit");
+            var request = PostgresOperationFixture.Request(key: "protected");
+            await using var intent = await PrepareAsync(scope, "protected");
+            await using var owner = await client.Factory.BeginAsync("Ledger");
+            var original = await intent.ApplyAsync(owner.Context);
+            Assert.AreEqual(OperationExecutionDisposition.Prepared, original.Execution.Disposition);
+            Assert.AreEqual(TransactionOutcome.Committed, (await owner.CommitAsync()).Outcome);
+
+            var boundary = client.CommitBoundary!;
+            boundary.ExecuteReaderOverride = (command, behavior, token) =>
+            {
+                command.CommandText = "DO $$ BEGIN RAISE EXCEPTION 'read unavailable' USING ERRCODE='40001'; END $$";
+                return command.ExecuteReaderAsync(behavior, token);
+            };
+            var unavailable = await service.ClassifyOriginalAsync(request);
+            Assert.AreEqual(PostgreSqlOriginalDisposition.Unavailable, unavailable.Disposition);
+            Assert.IsNull(unavailable.Decision);
+            Assert.IsNotNull(unavailable.ReadScopeCompletion);
+
+            boundary.ExecuteReaderOverride = async (command, behavior, token) =>
+            {
+                var reader = await command.ExecuteReaderAsync(behavior, token);
+                client.Authorizer.Allowed = false;
+                return reader;
+            };
+            var denied = await service.ClassifyOriginalAsync(request);
+            Assert.AreEqual(PostgreSqlOriginalDisposition.Denied, denied.Disposition);
+            Assert.IsNotNull(denied.ReadScopeCompletion);
+            Assert.IsNull(denied.Reference);
+            Assert.IsNull(denied.Decision);
+            client.Authorizer.Allowed = true;
+
+            using var cancellation = new CancellationTokenSource();
+            boundary.ExecuteReaderOverride = async (command, behavior, token) =>
+            {
+                var reader = await command.ExecuteReaderAsync(behavior, token);
+                cancellation.Cancel();
+                return reader;
+            };
+            await Assert.ThrowsAsync<OperationCanceledException>(() => service.ClassifyOriginalAsync(request, cancellation.Token));
+
+            boundary.ExecuteReaderOverride = null;
+            var caller = (OperationFixtureCaller)provider.GetRequiredService<ICallerContextAccessor>();
+            client.Codec.OnDecode = () => caller.Current = new OperationFixtureCaller(true).Current;
+            var changed = await service.ClassifyOriginalAsync(request);
+            Assert.AreEqual(PostgreSqlOriginalDisposition.Denied, changed.Disposition);
+            Assert.IsNull(changed.Decision);
+            client.Codec.OnDecode = null;
+
+            var replay = await service.ClassifyOriginalAsync(request);
+            Assert.AreEqual(PostgreSqlOriginalDisposition.Replayed, replay.Disposition);
+            Assert.AreEqual(original.Execution.Decision!.Value, replay.Decision!.Value);
+            Assert.AreEqual(1, boundary.CommitInvocations);
+            await CountsAsync(admin, 1, 1, 1, 1);
+        }, boundary: true, phased: true);
     }
 
     [TestMethod]

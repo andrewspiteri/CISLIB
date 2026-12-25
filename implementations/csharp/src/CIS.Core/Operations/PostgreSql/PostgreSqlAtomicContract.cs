@@ -2,7 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CIS.Operations.PostgreSql;
 
-/// <summary>Trusted version-one deployment binding. Only validated identifiers enter the installer. Installation is explicit.</summary>
+/// <summary>Trusted versioned deployment binding. Only validated identifiers enter the installer. Installation is explicit.</summary>
 public sealed class PostgreSqlAtomicContract
 {
     // The deployed routine and native permission checks share this closed set of refusal codes.
@@ -25,7 +25,19 @@ public sealed class PostgreSqlAtomicContract
     public PostgreSqlAtomicContract(string operationName, string databaseName, string physicalDatabase, string operationSchema,
         string messagingSchema, string participantSchema, string participantFunction, string runtimeLogin, Guid generation,
         string? eventRoute = null, int maximumMutationBytes = 1_048_576)
+        : this(operationName, databaseName, physicalDatabase, operationSchema, messagingSchema, participantSchema,
+            participantFunction, runtimeLogin, generation, eventRoute, maximumMutationBytes, null)
     {
+    }
+
+    /// <summary>Registers a bounded deployment. Supplying both native phases selects the v2 routine.</summary>
+    /// <remarks>The v2 envelope may hold up to 24 MiB including the document, framing and proof.
+    /// The v1 limit remains 20 MiB. Both use the same finite Messaging admission budget.</remarks>
+    public PostgreSqlAtomicContract(string operationName, string databaseName, string physicalDatabase, string operationSchema,
+        string messagingSchema, string participantSchema, string participantFunction, string runtimeLogin, Guid generation,
+        string? eventRoute, int maximumMutationBytes, PostgreSqlAtomicPhases? phases)
+    {
+        Phases = phases;
         OperationName = OperationText.Alias(operationName, nameof(operationName));
         DatabaseName = OperationText.Alias(databaseName, nameof(databaseName));
         PhysicalDatabase = PostgreSqlOperationSettings.SchemaName(physicalDatabase);
@@ -35,9 +47,10 @@ public sealed class PostgreSqlAtomicContract
         ParticipantFunction = PostgreSqlOperationSettings.SchemaName(participantFunction);
         RuntimeLogin = PostgreSqlOperationSettings.SchemaName(runtimeLogin);
         EventRoute = eventRoute is null ? null : OperationText.Alias(eventRoute, nameof(eventRoute));
-        if (generation == Guid.Empty || participantFunction.Length > 50 || maximumMutationBytes is < 1 or > 20_971_520)
+        int limit = phases is null ? 20_971_520 : 25_165_824;
+        if (generation == Guid.Empty || participantFunction.Length > 50 || maximumMutationBytes < 1 || maximumMutationBytes > limit)
         {
-            throw new ArgumentException("Supply a deployment generation, a function name up to 50 characters and a 1 byte to 20 MiB mutation limit.");
+            throw new ArgumentException($"Supply a deployment generation, a function name up to 50 characters and a mutation limit of 1 to {limit} bytes.");
         }
 
         Generation = generation;
@@ -110,7 +123,13 @@ public sealed class PostgreSqlAtomicContract
         get;
     }
 
-    internal string Routine => $"\"{ParticipantSchema}\".\"cis_apply_v1_{ParticipantFunction}\"";
+    /// <summary>Gets the required v2 owner and final proof functions, or null for a v1 participant.</summary>
+    public PostgreSqlAtomicPhases? Phases
+    {
+        get;
+    }
+
+    internal string Routine => $"\"{ParticipantSchema}\".\"cis_apply_v{(Phases is null ? 1 : 2)}_{ParticipantFunction}\"";
 
     /// <summary>Returns the additive invoker routine. Execute with deployment credentials in a transaction after the base installers.</summary>
     public string GetInstallationSql() => PostgreSqlOperationSchema.AtomicSql(this);
@@ -146,6 +165,9 @@ public static partial class PostgreSqlOperationSchema
         var substitutions = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["__ROUTINE__"] = contract.Routine,
+            ["__CHECKPHASES__"] = contract.Phases?.Verify(contract.ParticipantSchema, contract.RuntimeLogin) ?? "",
+            ["__LOCKOWNER__"] = contract.Phases?.LockOwner(contract.ParticipantSchema) ?? "",
+            ["__FINALPROOF__"] = contract.Phases?.FinalizeOriginal(contract.ParticipantSchema) ?? "",
             ["__PARTICIPANT__"] = contract.ParticipantSchema,
             ["__DOMAIN__"] = $"\"{contract.ParticipantSchema}\".\"{contract.ParticipantFunction}\"",
             ["__OPS__"] = $"\"{contract.OperationSchema}\"",

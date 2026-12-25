@@ -9,10 +9,13 @@ namespace CIS.Tests.IntegrationTests.Operations;
 public sealed partial class PostgresAtomicOperationTests
 {
     [TestMethod]
-    [DataRow(true, true)]
-    [DataRow(true, false)]
-    [DataRow(false, true)]
-    public async Task ContendingOriginalOrDomainRevisionObservesTheActualWinner(bool sameKey, bool commit)
+    [DataRow(true, true, false)]
+    [DataRow(true, false, false)]
+    [DataRow(false, true, false)]
+    [DataRow(true, true, true)]
+    [DataRow(true, false, true)]
+    [DataRow(false, true, true)]
+    public async Task ContendingOriginalOrDomainRevisionObservesTheActualWinner(bool sameKey, bool commit, bool phased)
     {
         await using var admin = await PostgresOperationFixture.CreateAsync(lifecycle: Lifecycle);
         await WithRuntimeAsync(admin, async (client, _, _) =>
@@ -69,7 +72,7 @@ public sealed partial class PostgresAtomicOperationTests
             }
 
             await CountsAsync(admin, 1, 1, 1, 1);
-        });
+        }, phased: phased);
     }
 
     [TestMethod]
@@ -138,7 +141,9 @@ public sealed partial class PostgresAtomicOperationTests
     }
 
     [TestMethod]
-    public async Task SharedHeaderUsesExactGenerationAndClosesWithLastAttachment()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SharedHeaderUsesExactGenerationAndClosesWithLastAttachment(bool phased)
     {
         await using var admin = await PostgresOperationFixture.CreateAsync(lifecycle: Lifecycle);
         await WithRuntimeAsync(admin, async (client, _, _) =>
@@ -173,6 +178,6 @@ public sealed partial class PostgresAtomicOperationTests
             var lookup = await scope.ServiceProvider.GetRequiredService<IDurableOperationService>()
                 .GetResultAsync<DebitReceipt>(new("Debit", "alpha", "last"));
             Assert.AreEqual(OperationLookupDisposition.Found, lookup.Disposition);
-        });
+        }, phased: phased);
     }
 }

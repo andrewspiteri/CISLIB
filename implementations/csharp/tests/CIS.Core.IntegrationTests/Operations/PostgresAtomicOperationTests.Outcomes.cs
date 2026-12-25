@@ -229,7 +229,9 @@ public sealed partial class PostgresAtomicOperationTests
     }
 
     [TestMethod]
-    public async Task ActivatedOwnerUsesBothPreparedLayoutsAndRefusesAnInactiveScope()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ActivatedOwnerUsesBothPreparedLayoutsAndRefusesAnInactiveScope(bool phased)
     {
         await using var admin = await PostgresOperationFixture.CreateAsync();
         await WithRuntimeAsync(admin, async (client, outbox, _) =>
@@ -246,7 +248,7 @@ public sealed partial class PostgresAtomicOperationTests
             Assert.AreEqual(OperationExecutionDisposition.Replayed, (await replay.ApplyAsync(owner.Context)).Execution.Disposition);
             await owner.RollbackAsync();
             await CountsAsync(admin, 2, 2, 2, 2);
-        }, finite: true, online: true);
+        }, finite: true, online: true, phased: phased);
     }
 
     private static async Task CountsAsync(PostgresOperationFixture admin, long journals, long memberships, long messages, long revisions)

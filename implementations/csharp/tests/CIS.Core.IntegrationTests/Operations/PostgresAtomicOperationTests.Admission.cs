@@ -30,6 +30,12 @@ public sealed partial class PostgresAtomicOperationTests
         var result = await service.PrepareAsync(PostgresOperationFixture.Request(), _ => throw new AssertFailedException());
         Assert.IsNull(result.Prepared);
         Assert.AreEqual(PostgreSqlAtomicFailure.Incompatible, result.Failure);
+
+        var request = PostgresOperationFixture.Request();
+        Assert.AreEqual(PostgreSqlOriginalDisposition.Incompatible, (await service.ClassifyOriginalAsync(request)).Disposition);
+        await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => service.ClassifyOriginalAsync(null!));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => service.ClassifyOriginalAsync(new("Other", "alpha", "other", request.Input)));
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => service.ClassifyOriginalAsync(request, new(true)));
     }
 
     [TestMethod]

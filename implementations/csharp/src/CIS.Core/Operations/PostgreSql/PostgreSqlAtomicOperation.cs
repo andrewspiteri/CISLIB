@@ -8,8 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CIS.Operations.PostgreSql;
 
-/// <summary>Scoped, explicitly registered v1 composition for a single authorized original. No transaction is opened by this adapter.</summary>
-public sealed class PostgreSqlAtomicOperation<TRequest, TMutation, TResult, TEvent>
+/// <summary>Scoped, explicitly registered composition for a single authorized original. No transaction is opened by this adapter.</summary>
+public sealed partial class PostgreSqlAtomicOperation<TRequest, TMutation, TResult, TEvent>
 {
     private readonly IServiceProvider services;
     private readonly PostgreSqlAtomicContract contract;
@@ -63,6 +63,12 @@ public sealed class PostgreSqlAtomicOperation<TRequest, TMutation, TResult, TEve
         cancellationToken.ThrowIfCancellationRequested();
         var proposal = plan(normalized.Value) ?? throw new InvalidOperationException("A conditional proposal is required.");
         byte[] mutation = encode(proposal.Mutation);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (mutation is not null && mutation.Length > contract.MaximumMutationBytes && contract.Phases is not null)
+        {
+            return new(null, PostgreSqlAtomicFailure.Capacity);
+        }
+
         if (mutation is null || mutation.Length > contract.MaximumMutationBytes)
         {
             throw new ArgumentException("The encoded mutation exceeds its registered limit.", nameof(plan));
