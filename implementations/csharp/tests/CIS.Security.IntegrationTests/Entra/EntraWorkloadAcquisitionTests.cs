@@ -382,10 +382,16 @@ public sealed class EntraWorkloadAcquisitionTests
     {
         var fault = new InvalidOperationException("owned cancellation callback fault");
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var credential = new ControlledWorkloadCredential(async token =>
         {
-            using CancellationTokenRegistration registration = token.Register(() => throw fault);
+            using CancellationTokenRegistration registration = token.Register(() =>
+            {
+                cancellationObserved.TrySetResult();
+                throw fault;
+            });
+
             entered.TrySetResult();
             await release.Task;
             return new AccessToken("held-fixture-token", DateTimeOffset.UtcNow.AddMinutes(5));
@@ -398,6 +404,9 @@ public sealed class EntraWorkloadAcquisitionTests
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             stop = fixture.StopAsync();
+
+            // Keep the registration alive until host shutdown actually reaches the held SDK call.
+            await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.IsFalse(operation.IsCompleted);
             Assert.IsFalse(stop.IsCompleted,
                 "A cancellation callback fault must not bypass actual SDK/REST settlement.");
