@@ -60,7 +60,7 @@ public sealed partial class ManagementRuleEngineVersionTests
         ];
         string first = await SaveCountryExample(actor, application, "country-rm11-first",
             CountryResidenceRules.CreateDraft(RuleExecutionMode.FirstMatch, rows));
-        JsonElement firstDeployment = await DeployCountryExample(actor, application, "country-rm11-deploy-first", first);
+        JsonElement firstDeployment = await DeployCountryWithHeldAuditBudget(fixture, actor, first);
         string second = await SaveCountryExample(actor, application, "country-rm11-all",
             CountryResidenceRules.CreateDraft(RuleExecutionMode.AllMatching, rows), first);
         string desiredRoute = CountryRuleRoute(application, "deployment");
@@ -139,6 +139,83 @@ public sealed partial class ManagementRuleEngineVersionTests
             ManagementRuleEngineWire.EncodeRequest(command));
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
         return ReadText((await Read(response)).GetProperty("result"), "version");
+    }
+
+    /// <summary>Proves a fresh deployment waits for the audit budget before taking the configuration quota.</summary>
+    /// <remarks>The holder mirrors the inbox side of the lock order. The later deployment still overlaps the real child process.</remarks>
+    private static async Task<JsonElement> DeployCountryWithHeldAuditBudget(ManagementHostFixture fixture, HttpClient actor, string version)
+    {
+        string application = fixture.ApplicationA;
+        string revision = ReadText(await Get(actor, CountryRuleRoute(application, "deployment")), "assignmentETag");
+        await using NpgsqlConnection connection = await fixture.Source.OpenConnectionAsync();
+        await using NpgsqlTransaction holder = await connection.BeginTransactionAsync();
+        await using (var budget = new NpgsqlCommand($"""
+            SELECT true FROM "{fixture.Options.MessagingSchema}".storage_budget
+            WHERE application=@application AND environment=@environment AND maximum_bytes IS NOT NULL
+            FOR NO KEY UPDATE
+            """, connection, holder))
+        {
+            budget.Parameters.AddWithValue("application", EnvironmentOptions.ApplicationName);
+            budget.Parameters.AddWithValue("environment", EnvironmentOptions.EnvironmentName);
+            Assert.IsTrue(await budget.ExecuteScalarAsync() is true, "The original save must establish the finite audit budget.");
+        }
+
+        var failures = new List<Exception>();
+        Task<JsonElement> deployment = DeployCountryExample(actor, application, "country-rm11-deploy-first", version, revision);
+        try
+        {
+            // A publisher may already be queued on the budget. Follow the journal owner's
+            // blockers to the holder even when an intermediate row waiter is ahead of it.
+            await using var waiting = new NpgsqlCommand("""
+                WITH RECURSIVE waiting(pid) AS (
+                    SELECT pid FROM pg_locks
+                    WHERE locktype='relation' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                        AND relation=to_regclass(@journal) AND mode='RowExclusiveLock' AND granted
+                    UNION
+                    SELECT blocker.pid FROM waiting w
+                    CROSS JOIN LATERAL unnest(pg_blocking_pids(w.pid)) blocker(pid)
+                    WHERE w.pid <> pg_backend_pid()
+                )
+                SELECT EXISTS(SELECT 1 FROM waiting WHERE pid=pg_backend_pid())
+                """, connection, holder);
+            waiting.Parameters.AddWithValue("journal", $"\"{fixture.Options.OperationsSchema}\".operation_journal");
+            await RabbitMqMessageFixture.UntilAsync(async () => deployment.IsCompleted || await waiting.ExecuteScalarAsync() is true,
+                TimeSpan.FromSeconds(10));
+            Assert.IsFalse(deployment.IsCompleted, "The deployment must still be waiting for the held audit budget.");
+
+            await using var quota = new NpgsqlCommand($"""
+                SELECT true FROM "{fixture.Options.Persistence.Schema}".configuration_catalog WHERE singleton FOR UPDATE NOWAIT
+                """, connection, holder);
+            Assert.IsTrue(await quota.ExecuteScalarAsync() is true, "The inbox must still be able to acquire the configuration quota.");
+        }
+        catch (Exception error)
+        {
+            failures.Add(error);
+        }
+
+        // Release the blocker before joining the one original request. Preserve both failures if either settlement fails.
+        try
+        {
+            await holder.RollbackAsync();
+        }
+        catch (Exception error)
+        {
+            failures.Add(error);
+        }
+        JsonElement result = default;
+        try
+        {
+            result = await deployment;
+        }
+        catch (Exception error)
+        {
+            failures.Add(error);
+        }
+        if (failures.Count != 0)
+        {
+            throw new AggregateException("The deployment lock-order check or its settlement failed.", failures);
+        }
+        return result;
     }
 
     private static async Task<JsonElement> DeployCountryExample(HttpClient actor, string app, string key, string version, string? revision = null)

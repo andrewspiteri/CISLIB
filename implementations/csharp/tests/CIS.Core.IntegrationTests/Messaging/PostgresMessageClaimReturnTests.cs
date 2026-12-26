@@ -181,6 +181,60 @@ public sealed class PostgresMessageClaimReturnTests
         Assert.AreEqual(firstCommits ? 0L : attempt.Message.Length, (long?)await check.ExecuteScalarAsync());
     }
 
+    /// <summary>Proves the local lock is transactional, enforces the configured limit and never charges bytes.</summary>
+    [TestMethod]
+    public async Task EarlyLocalBudgetLockLeavesAccountingToTheActualEnvelope()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(capacity: 4096);
+        await fixture.SqlAsync($"DELETE FROM {fixture.Table("storage_budget")}");
+        var unlimited = new PostgreSqlMessagingStore(new()
+        {
+            Schema = fixture.Schema
+        });
+        await using (ILocalTransaction noLimit = await fixture.Factory.BeginAsync("Messaging"))
+        {
+            await unlimited.LockLocalStorageBudgetAsync(noLimit.Context);
+            Assert.AreEqual(TransactionOutcome.Committed, (await noLimit.CommitAsync()).Outcome);
+        }
+
+        await using (ILocalTransaction aborted = await fixture.Factory.BeginAsync("Messaging"))
+        {
+            await fixture.Store.LockLocalStorageBudgetAsync(aborted.Context);
+            Assert.AreEqual(TransactionOutcome.NotCommitted, (await aborted.RollbackAsync()).Outcome);
+        }
+        Assert.AreEqual(0L, await fixture.CountAsync("storage_budget"));
+
+        await using (ILocalTransaction original = await fixture.Factory.BeginAsync("Messaging"))
+        {
+            await fixture.Store.LockLocalStorageBudgetAsync(original.Context);
+            await fixture.Store.LockLocalStorageBudgetAsync(original.Context);
+            Assert.AreEqual(TransactionOutcome.Committed, (await original.CommitAsync()).Outcome);
+        }
+
+        var mismatch = new PostgreSqlMessagingStore(new()
+        {
+            Schema = fixture.Schema,
+            MaximumRetainedEnvelopeBytes = 8192
+        });
+        await using (ILocalTransaction other = await fixture.Factory.BeginAsync("Messaging"))
+        {
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => mismatch.LockLocalStorageBudgetAsync(other.Context));
+            Assert.AreEqual("Messaging storage capacity mode differs from the owner's immutable deployed mode.", error.Message);
+            Assert.IsTrue(other.Context.IsRollbackOnly);
+            Assert.AreEqual(TransactionOutcome.NotCommitted, (await other.RollbackAsync()).Outcome);
+        }
+
+        Assert.AreEqual(1L, await fixture.CountAsync("storage_budget"));
+        await using var check = fixture.Source.CreateCommand($"""
+            SELECT retained_bytes FROM {fixture.Table("storage_budget")}
+            WHERE application=@application AND environment=@environment AND maximum_bytes=4096
+            """);
+        check.Parameters.AddWithValue("application", EnvironmentOptions.ApplicationName);
+        check.Parameters.AddWithValue("environment", EnvironmentOptions.EnvironmentName);
+        Assert.AreEqual(0L, (long?)await check.ExecuteScalarAsync());
+    }
+
     [TestMethod]
     public async Task OriginalClaimChargesFiniteCapacityOnceBeforeAnotherIdentityCanEnter()
     {

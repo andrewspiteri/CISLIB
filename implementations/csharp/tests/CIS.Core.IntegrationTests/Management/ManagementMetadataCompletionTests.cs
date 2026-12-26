@@ -85,7 +85,7 @@ public sealed class ManagementMetadataCompletionTests
                     new PostgreSqlOperationJournal(new()
                     {
                         Schema = operationsSchema
-                    }), authority));
+                    }), authority, store));
                 services.AddCisOperation(ManagementMetadataDefinition.Create());
                 services.AddCisOperations();
                 services.AddScoped<ManagementMetadataTarget>();

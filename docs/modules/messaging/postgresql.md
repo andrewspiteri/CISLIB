@@ -97,6 +97,26 @@ store initializes it and repeats both checks in a fresh statement, including
 when another transaction won the initialization race. Only a successful
 insert consumes the corresponding storage capacity.
 
+### Lock order for finite storage
+
+A fresh inbox claim charges the local storage budget before invoking the handler.
+A command that updates the same business rows and stages an outgoing message
+must take those locks in the same order. For example, Management calls
+`PostgreSqlMessagingStore.LockLocalStorageBudgetAsync` after obtaining a fresh
+operation claim and before locking its configuration catalogue. This prevents
+audit ingestion and rule deployment from each waiting for the other's row.
+Fresh Management commands sharing the same application and environment
+can therefore wait earlier and hold the budget for longer. Replays do not
+acquire this extra lock.
+
+Use the original ReadCommitted participant throughout. The early lock charges
+zero bytes and does not guarantee capacity. Staging still checks the exact
+envelope size under the lock. Commit or rollback releases the lock, and a
+rolled-back first use leaves no budget record. Unlimited storage has no early
+lock.
+
+### Processing claims and redelivery
+
 PostgreSQL returns the inserted row to its
 owning transaction. The store checks the claim identity and decodes that row
 with the same decoder used for a redelivery. For example, if two consumers

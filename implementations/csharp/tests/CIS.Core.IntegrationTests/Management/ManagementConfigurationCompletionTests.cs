@@ -93,7 +93,7 @@ public sealed class ManagementConfigurationCompletionTests
                 services.AddSingleton<IOperationJournal>(new PostgreSqlManagementJournal(new PostgreSqlOperationJournal(new()
                 {
                     Schema = operationsSchema
-                }), authority));
+                }), authority, messages));
                 services.AddCisOperation(ManagementConfigurationOperations.Catalog());
                 services.AddCisOperation(ManagementConfigurationOperations.Publication());
                 services.AddCisOperation(ManagementConfigurationOperations.Release());

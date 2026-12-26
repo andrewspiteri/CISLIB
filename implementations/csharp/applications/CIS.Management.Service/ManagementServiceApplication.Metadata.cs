@@ -60,13 +60,14 @@ public static partial class ManagementServiceApplication
         builder.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, BrokerHttpAuthentication>(
             ManagementDeliveryOptions.BrokerScheme, _ => { });
         builder.Services.AddCisRabbitMqMessaging(delivery.CreateBrokerOptions());
-        builder.Services.AddSingleton<IMessagingStore>(new PostgreSqlMessagingStore(new()
+        var messages = new PostgreSqlMessagingStore(new()
         {
             Schema = options.MessagingSchema,
             UsePreparedContract = true,
             EnforceDeliveryExpiry = options.EnforceMessagingExpiry,
             MaximumRetainedEnvelopeBytes = delivery.MaximumRetainedEnvelopeBytes
-        }));
+        });
+        builder.Services.AddSingleton<IMessagingStore>(messages);
         builder.Services.AddCisMessageStore(new("management", "management"));
         if (delivery.RuleEngineAuditSources.Count > 0)
         {
@@ -81,7 +82,7 @@ public static partial class ManagementServiceApplication
                 Schema = options.OperationsSchema,
                 UsePreparedSchema = true
             }),
-            root.GetRequiredService<PostgreSqlManagementAuthority>()));
+            root.GetRequiredService<PostgreSqlManagementAuthority>(), messages));
         builder.Services.AddCisOperation(ManagementMetadataDefinition.Create());
         ConfigureConfiguration(builder, options);
         builder.Services.AddCisOperations();

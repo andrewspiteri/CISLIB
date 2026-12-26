@@ -344,10 +344,37 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
     private static Guid? NullableId(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetGuid(ordinal);
     private static string? NullableText(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
-    /// <summary>Validates an owner's immutable budget mode or establishes it on first use in the current transaction.</summary>
-    private async Task InitializeBudgetAsync(DbConnection connection, DbTransaction transaction, string application, string environment, CancellationToken token)
+    /// <summary>Acquires the local application's finite storage budget before taking business row locks.</summary>
+    /// <remarks>
+    /// Call on the original ReadCommitted participant when a command can stage a message and
+    /// inbound message handling takes the same business locks. The lock lasts until the owner
+    /// completes. No bytes are reserved or charged. Staging still checks and charges the exact
+    /// envelope. Unlimited storage needs no early budget lock.
+    /// </remarks>
+    /// <example>After acquiring a fresh operation claim, await this method before editing a shared catalogue.</example>
+    public Task LockLocalStorageBudgetAsync(ILocalTransactionContext context, CancellationToken cancellationToken = default)
     {
-        object? matches = await ReadBudgetMatchAsync(connection, transaction, application, environment, token).ConfigureAwait(false);
+        ValidateContext(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (settings.MaximumRetainedEnvelopeBytes is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        LocalApplicationIdentity owner = LocalApplicationIdentity.Capture();
+        return RunAsync(context, async (connection, transaction, token) =>
+        {
+            await InitializeBudgetAsync(connection, transaction, owner.Application, owner.Environment, token,
+                lockForUpdate: true).ConfigureAwait(false);
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>Validates an owner's immutable budget mode or establishes it on first use in the current transaction.</summary>
+    private async Task InitializeBudgetAsync(DbConnection connection, DbTransaction transaction, string application, string environment,
+        CancellationToken token, bool lockForUpdate = false)
+    {
+        object? matches = await ReadBudgetMatchAsync(connection, transaction, application, environment, token, lockForUpdate).ConfigureAwait(false);
         if (matches is null)
         {
             await using DbCommand insert = Command(connection, transaction, $"""
@@ -360,7 +387,7 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
             matches = await insert.ExecuteScalarAsync(token).ConfigureAwait(false);
 
             // A concurrent insert can win after our first statement's snapshot. Read its committed row in a new statement.
-            matches ??= await ReadBudgetMatchAsync(connection, transaction, application, environment, token).ConfigureAwait(false);
+            matches ??= await ReadBudgetMatchAsync(connection, transaction, application, environment, token, lockForUpdate).ConfigureAwait(false);
         }
 
         if (matches is not true)
@@ -370,12 +397,13 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
     }
 
     /// <summary>Checks exact mode equality, including two SQL nulls for unlimited storage, and returns no value for an absent owner.</summary>
-    private async Task<object?> ReadBudgetMatchAsync(DbConnection connection, DbTransaction transaction, string application, string environment, CancellationToken token)
+    private async Task<object?> ReadBudgetMatchAsync(DbConnection connection, DbTransaction transaction, string application, string environment,
+        CancellationToken token, bool lockForUpdate)
     {
         await using DbCommand check = Command(connection, transaction, $"""
             SELECT maximum_bytes IS NOT DISTINCT FROM @maximum FROM {Budget}
             WHERE application=@application AND environment=@environment
-            """);
+            """ + (lockForUpdate ? " FOR NO KEY UPDATE" : ""));
         AddOwner(check, application, environment);
         Parameter(check, "maximum", DbType.Int64, settings.MaximumRetainedEnvelopeBytes);
         return await check.ExecuteScalarAsync(token).ConfigureAwait(false);
