@@ -12,14 +12,26 @@ namespace CIS.Operations.PostgreSql;
 public sealed partial class PostgreSqlOperationJournal : IOperationJournal, IOperationProtectionJournal
 {
     private readonly PostgreSqlOperationSettings settings;
+    private readonly string? createAndAttachSql;
+    private readonly string? attachSql;
     private readonly ConditionalWeakTable<ILocalTransactionContext, FencedClaim> fencedClaims = new();
 
     private sealed record FencedClaim(OperationIdentity Identity, bool Lifecycle);
 
     /// <summary>Copies schema and command limits without opening a database or performing migrations.</summary>
+    /// <remarks>Lifecycle journals render the two fixed initial-membership statements for their own schema
+    /// and resolve the JSON metadata used to interpret protection evidence. No financial request, clock,
+    /// connection, prepared server plan or authorization decision is created or cached here.</remarks>
+    /// <example>Register a lifecycle journal once for an installation before an application opens its first writer.</example>
     public PostgreSqlOperationJournal(PostgreSqlOperationOptions? options = null)
     {
         settings = new(options);
+        if (SupportsLifecycleRetention)
+        {
+            PrepareProtectionMetadata();
+            createAndAttachSql = FreshBindingSql(create: true);
+            attachSql = FreshBindingSql(create: false);
+        }
     }
 
     internal PostgreSqlOperationSettings Settings => settings;

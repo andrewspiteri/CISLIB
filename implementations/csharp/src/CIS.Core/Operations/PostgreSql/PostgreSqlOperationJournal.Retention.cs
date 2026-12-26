@@ -10,6 +10,20 @@ public sealed partial class PostgreSqlOperationJournal
     private const int MaximumMemberships = 16;
     private const int TicksPerMicrosecond = 10;
 
+    /// <summary>Resolves the existing lifecycle contracts in the default serializer cache before the first owner.</summary>
+    /// <remarks>Only the three known journal types participate. No sample operation is serialized. Leave
+    /// reflection-disabled deployments on their original path and do not change process-wide serializer options.</remarks>
+    private static void PrepareProtectionMetadata()
+    {
+        if (JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            JsonSerializerOptions options = JsonSerializerOptions.Default;
+            _ = options.GetTypeInfo(typeof(IReadOnlyList<string>));
+            _ = options.GetTypeInfo(typeof(HeaderData));
+            _ = options.GetTypeInfo(typeof(MembershipData[]));
+        }
+    }
+
     private async Task<OperationJournalTimes> WriteProtectedCompletedAsync(DbConnection connection, DbTransaction transaction,
         OperationIdentity identity, OperationFingerprint fingerprint, OperationStoredResult result, OperationRetentionPolicy retention,
         CancellationToken token)
@@ -160,7 +174,10 @@ public sealed partial class PostgreSqlOperationJournal
             bindingValidated = true;
             ValidateBaseRetention(reader, times);
             int expected = reader.GetInt16(23);
-            MembershipData[] members = JsonSerializer.Deserialize<MembershipData[]>(reader.GetString(30)) ?? [];
+            // The fresh proof and a journal with no inherited headers return this exact empty array.
+            // Still reconcile it with the stored count. All other representations use the full decoder.
+            string evidence = reader.GetString(30);
+            MembershipData[] members = evidence == "[]" ? [] : JsonSerializer.Deserialize<MembershipData[]>(evidence) ?? [];
             if (expected is < 0 or > MaximumMemberships || members.Length != expected
                 || (expected != 0 && (!finalized || resource is null)))
             {
@@ -170,11 +187,12 @@ public sealed partial class PostgreSqlOperationJournal
             var memberships = new List<StoredMembership>(members.Length);
             DateTimeOffset? effectiveResult = times.ResultExpiresAtUtc;
             DateTimeOffset? effectiveDuplicate = times.ProtectionExpiresAtUtc;
-            var seen = new HashSet<Guid>();
+            HashSet<Guid>? seen = null;
             foreach (MembershipData member in members)
             {
                 StoredHeader header = InterpretHeader(member.Header);
                 ProtectionReference reference = header.Header.Reference;
+                seen ??= new(members.Length);
                 if (!seen.Add(member.ProtectionId) || header.Id != member.ProtectionId || reference.GenerationId != member.GenerationId
                     || reference.DatabaseName != database || reference.Resource.Application != identity.Application
                     || reference.Resource.Environment != identity.Environment || reference.Scope != identity.Scope

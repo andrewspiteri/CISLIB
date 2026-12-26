@@ -149,6 +149,7 @@ public sealed partial class PostgresOperationProtectionTests
     [DataRow("missing", OperationProtectionChangeDisposition.InvalidBinding)]
     [DataRow("wrong-owner", OperationProtectionChangeDisposition.InvalidBinding)]
     [DataRow("count", OperationProtectionChangeDisposition.InvalidBinding)]
+    [DataRow("conflict-count", OperationProtectionChangeDisposition.InvalidBinding)]
     [DataRow("existing-member", OperationProtectionChangeDisposition.InvalidBinding)]
     [DataRow("missing-member", OperationProtectionChangeDisposition.InvalidBinding)]
     [DataRow("changed-policy", OperationProtectionChangeDisposition.PolicyMismatch)]
@@ -161,10 +162,13 @@ public sealed partial class PostgresOperationProtectionTests
         var operations = scope.ServiceProvider.GetRequiredService<IDurableOperationService>();
         var protections = scope.ServiceProvider.GetRequiredService<IOperationProtectionService>();
         var header = Locator("guarded");
-        if (fault == "closed")
+        if (fault is "closed" or "conflict-count")
         {
             await CreateProtectionAsync(fixture, operations, protections, header, "previous");
-            await CloseAsync(fixture, protections, header);
+            if (fault == "closed")
+            {
+                await CloseAsync(fixture, protections, header);
+            }
         }
         else if (fault == "existing-member")
         {
@@ -208,7 +212,7 @@ public sealed partial class PostgresOperationProtectionTests
                     "missing" => $"DELETE FROM {fixture.JournalTable} WHERE idempotency_key='new'",
                     "version" => $"UPDATE {fixture.JournalTable} SET result_version=27 WHERE idempotency_key='new'",
                     "wrong-owner" => $"UPDATE {fixture.JournalTable} SET claim_xid='0'::xid8 WHERE idempotency_key='new'",
-                    "count" => $"UPDATE {fixture.JournalTable} SET membership_count=1 WHERE idempotency_key='new'",
+                    "count" or "conflict-count" => $"UPDATE {fixture.JournalTable} SET membership_count=1 WHERE idempotency_key='new'",
                     "existing-member" => $"""
                         INSERT INTO {fixture.MembershipTable} (incarnation_id, protection_id, generation_id, attached_at)
                         SELECT j.incarnation_id, p.protection_id, p.generation_id, clock_timestamp()
@@ -227,7 +231,7 @@ public sealed partial class PostgresOperationProtectionTests
         Assert.IsTrue(owner.Context.IsRollbackOnly);
         Assert.AreEqual(TransactionOutcome.NotCommitted, (await owner.CommitAsync()).Outcome);
         await using var observer = await fixture.Source.OpenConnectionAsync();
-        int committed = fault is "closed" or "existing-member" ? 1 : 0;
+        int committed = fault is "closed" or "existing-member" or "conflict-count" ? 1 : 0;
         Assert.AreEqual(new OperationTableCounts(committed, committed, committed), await fixture.CountsAsync(observer));
         Assert.AreEqual(((long)committed, (long)committed), await ProtectionCountsAsync(observer, fixture));
     }

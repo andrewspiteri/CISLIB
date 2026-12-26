@@ -187,11 +187,27 @@ Existing handlers retain explicit native participation. Claim and finalization
 gate the selected offline version in the write itself. Online preparation first
 takes the shared transaction lock, then resolves the current layout and scope.
 Only the same owner and exact claim may reuse a held fence. A new owner checks
-again. Finalization takes its clock sample inside the write. A successful new
-header insert supplies the locked header directly. For one authorized initial
-attachment the membership write returns the current owner's exact original for
-validation. Existing, inherited, conflicting and multi-header cases keep their
-independent lock and observation requirements.
+again. Finalization takes its clock sample inside the write. For a single authorized
+initial creation on a fresh claim, one PostgreSQL statement inserts the header,
+checks the owner's finalized journal and attaches the first member. The journal
+update depends on the inserted header. The membership uses the returned
+protection and generation IDs. The provider checks the returned header against
+the full requested identity, resource, generation, allowlist and policy. It
+also verifies the exact original result, database clock and retention tail
+before reporting staged work. Only the transaction owner can commit it.
+
+A competing creation that inserts nothing cannot advance the journal count.
+The provider locks the winning header with a separate `FOR UPDATE` on a fresh
+ReadCommitted snapshot before checking and attaching. An inserted header with
+no attached row fails the operation. Existing, inherited, closing and
+multi-header changes keep their independent locks and observations.
+
+A lifecycle-capable journal renders its two initial binding statements at
+construction from its own immutable settings. It resolves serializer metadata
+for the allowlist, header and member evidence when reflection is available.
+No database is contacted. Every parameter, identity, authorization, clock and
+version check still belongs to the individual request. Only the exact empty JSON
+array skips membership decoding and it must still agree with the stored count.
 
 For a bounded conditional participant, follow the [atomic v1 guide](../../changes/CIS-0034/integration.md).
 The deployment installs a separate invoker function after the normal schema

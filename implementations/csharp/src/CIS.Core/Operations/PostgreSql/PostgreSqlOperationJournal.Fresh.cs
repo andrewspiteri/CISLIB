@@ -31,7 +31,7 @@ public sealed partial class PostgreSqlOperationJournal
         }
 
         StoredHeader target = lookup.Header!;
-        await using DbCommand command = Command(connection, transaction, FreshBindingSql(create: false));
+        await using DbCommand command = Command(connection, transaction, attachSql!);
         AddHeaderIdentity(command, target);
         Parameter(command, "incarnation", DbType.Guid, operation.Reference.IncarnationId);
         await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
@@ -47,7 +47,7 @@ public sealed partial class PostgreSqlOperationJournal
     private async Task<OperationProtectionChangeResult?> TryCreateAndAttachAsync(DbConnection connection, DbTransaction transaction,
         BoundProtectionChange change, ProtectionOperationBinding operation, CancellationToken token)
     {
-        await using DbCommand command = Command(connection, transaction, FreshBindingSql(create: true));
+        await using DbCommand command = Command(connection, transaction, createAndAttachSql!);
         BindHeaderCreation(command, change);
         Parameter(command, "incarnation", DbType.Guid, operation.Reference.IncarnationId);
         await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
