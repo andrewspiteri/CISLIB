@@ -18,8 +18,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Partition the non-Node selection by namespace, keeping a catch-all.
+          # The transport fixture can spend six minutes in the broker's retry loop.
           - lane: services
-            filter: "(TestCategory=RequiresDocker|TestCategory=RequiresNode)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress&TestCategory!=RequiresNode"
+            filter: "(TestCategory=RequiresDocker|TestCategory=RequiresNode)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress&TestCategory!=RequiresNode&FullyQualifiedName!~CIS.Tests.IntegrationTests.Messaging.&FullyQualifiedName!~CIS.Tests.IntegrationTests.Management."
+          - lane: messaging
+            filter: "(TestCategory=RequiresDocker|TestCategory=RequiresNode)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress&TestCategory!=RequiresNode&FullyQualifiedName~CIS.Tests.IntegrationTests.Messaging.&FullyQualifiedName!~CIS.Tests.IntegrationTests.Messaging.RabbitMqTransportTests."
+          - lane: transport
+            filter: "(TestCategory=RequiresDocker|TestCategory=RequiresNode)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress&TestCategory!=RequiresNode&FullyQualifiedName~CIS.Tests.IntegrationTests.Messaging.RabbitMqTransportTests."
+          - lane: management
+            filter: "(TestCategory=RequiresDocker|TestCategory=RequiresNode)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress&TestCategory!=RequiresNode&FullyQualifiedName~CIS.Tests.IntegrationTests.Management."
           - lane: node
             filter: "(TestCategory=RequiresDocker|TestCategory=RequiresNode)&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress&TestCategory=RequiresNode"
     runs-on: ubuntu-24.04
@@ -40,8 +48,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The service lane builds the pinned, unmodified pre-migration consumer.
-          fetch-depth: ${{ matrix.lane == 'services' && '0' || '1' }}
+          # The Operations and Messaging fixtures build their pinned historical consumers.
+          fetch-depth: ${{ (matrix.lane == 'services' || matrix.lane == 'messaging') && '0' || '1' }}
 
       - name: Select owned tool paths
         run: |
@@ -97,7 +105,7 @@ jobs:
           npm_cli="$RUNNER_TEMP/cislib-npm/node_modules/npm/bin/npm-cli.js"
           node "$npm_cli" run build --workspace @cislib/management-portal
           test -s applications/management-portal/.next/BUILD_ID
-          node --test --test-concurrency=1 applications/management-portal/tests/next-response-drain.test.mjs
+          node --test --test-concurrency=1 applications/management-portal/tests/next-response-drain.test.mjs applications/management-portal/tests/native-status-read.test.mjs
 
       - name: Install pinned SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -164,7 +172,7 @@ jobs:
           include-hidden-files: true
 
       - name: Package tested Management compatibility runtime
-        if: ${{ matrix.lane == 'services' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ matrix.lane == 'management' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
         timeout-minutes: 3
         env:
           SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -187,7 +195,7 @@ jobs:
           (cd "$artifact" && sha256sum "$archive" > "$archive.sha256")
 
       - name: Retain Management compatibility runtime and checksum
-        if: ${{ matrix.lane == 'services' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ matrix.lane == 'management' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cislib-management-rollback-linux-x64

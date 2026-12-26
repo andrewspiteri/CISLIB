@@ -1,6 +1,7 @@
 // Additional status qualification through the ordinary native host and approved three-column UI.
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
+import { readAfter } from "./native-status-read.mjs";
 import { configurationRoute } from "../src/portal-routes.ts";
 import { portalContextKey } from "../src/portal-context.ts";
 
@@ -170,24 +171,6 @@ async function get(page, url) {
   const response = await page.request.get(url);
   try { assert.equal(response.status(), 200); const reply = await response.json(); assert.equal(reply.state, "ready"); return reply; }
   finally { await response.dispose(); }
-}
-
-async function readAfter(page, url, action) {
-  // Response headers can precede an aborted or superseded body. Admit only the
-  // actual completed GET before decoding the native status observation.
-  const response = page.waitForEvent("requestfinished", {
-    predicate: request => request.url() === url && request.method() === "GET", timeout: 15000
-  }).then(async request => {
-    const value = await request.response();
-    assert.ok(value, "A completed native read must retain its response.");
-    assert.equal(value.status(), 200);
-    const reply = await value.json();
-    assert.equal(reply.state, "ready");
-    return reply;
-  });
-  const outcomes = await Promise.allSettled([response, action()]);
-  for (const outcome of outcomes) { if (outcome.status === "rejected") { throw outcome.reason; } }
-  return outcomes[0].value;
 }
 
 async function withReplyBoundary(page, url, deliver, action) {

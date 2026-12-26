@@ -236,14 +236,29 @@ continues to support ordinary scripted consumer tests without Docker.
 
 The [service workflow](../../../.github/workflows/service-tests.yml) retains the
 stable `PostgreSQL and RabbitMQ integration` check on Ubuntu 24.04 for pull
-requests and manual dispatch. It requires both complementary lanes: selected
-`RequiresNode` cases and the remaining selected service cases. Both keep the
-same Docker/Node selection and performance/stress exclusions, serial test
-execution, twenty-minute native session limit and strict TRX check. Each lane
-runs on its own runner so the complete growing selection does not share one
-session deadline or accumulated native process/container state. A failed lane
-does not cancel the other lane; either failure, cancellation or skip fails the
-stable check.
+requests and manual dispatch. All selected cases carrying `RequiresNode` go to
+`node`, including cases that also require Docker. The remaining Docker cases run
+in four disjoint groups. The table shows the initial case counts for this split.
+New tests join the matching group automatically.
+
+| Group | Selection within the non-Node Docker cases | Initial count |
+| --- | --- | ---: |
+| `services` | All namespaces outside Management and Messaging | 231 |
+| `messaging` | Messaging except `RabbitMqTransportTests` | 176 |
+| `transport` | Messaging's `RabbitMqTransportTests`, including actual dead-letter retry rounds | 23 |
+| `management` | Management, including the compatibility runtime checks | 180 |
+
+The `services` group includes Operations and any new namespaces. Both migration
+groups have full Git history for historical consumers. The compatibility artifact
+comes from the Management test build. Run one group at a time on a shared host,
+using its exact workflow filter and a fresh results directory. A single ungrouped
+run may exhaust its deadline before reaching all the fixtures.
+
+Every group excludes performance and extended stress cases. Serial execution,
+the twenty-minute native session limit and the strict TRX check apply to each
+group, including `node`. Each runs on its own CI runner with independent container
+ownership. A failure does not cancel other groups. A failed, cancelled or skipped
+group fails the stable check.
 
 Each lane installs/checks the exact SDK/shared frameworks, uses locked restore
 and the same build, and lets Testcontainers own services. Its job remains bounded
