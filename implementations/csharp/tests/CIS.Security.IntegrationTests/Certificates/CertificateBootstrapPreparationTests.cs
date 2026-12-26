@@ -37,7 +37,7 @@ public sealed class CertificateBootstrapPreparationTests
         int baseline = SecurityTestAssemblySetup.NativeKeys.LiveKeyCount;
         await using CertificatePemBootstrapPreparation prepared = await CertificatePemBootstrapPreparation.PrepareAsync(
             policy, PemSourceFixture.Profile, options, borrowedNativeKeys: SecurityTestAssemblySetup.NativeKeys, clock: clock);
-        Assert.AreEqual(baseline + 1, SecurityTestAssemblySetup.NativeKeys.LiveKeyCount);
+        AssertBootstrapKeyCount(baseline);
         await using (var bootstrap = new HttpRestClient(ClientOptions("bootstrap", origin, prepared.Binding), prepared.Transport))
         {
             RestResult<string> result = await bootstrap.Get<string>("/business");
@@ -196,7 +196,7 @@ public sealed class CertificateBootstrapPreparationTests
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             retiring = prepared.RetireBootstrapAsync();
             Assert.IsFalse(retiring.IsCompleted);
-            Assert.AreEqual(baseline + 1, SecurityTestAssemblySetup.NativeKeys.LiveKeyCount);
+            AssertBootstrapKeyCount(baseline);
         }
         finally
         {
@@ -208,6 +208,14 @@ public sealed class CertificateBootstrapPreparationTests
             }
         }
         Assert.AreEqual(baseline, SecurityTestAssemblySetup.NativeKeys.LiveKeyCount);
+    }
+
+    /// <summary>Checks key custody while the bootstrap client still owns the TLS credential.</summary>
+    private static void AssertBootstrapKeyCount(int baseline)
+    {
+        // Only Schannel imports the private key into a user key container.
+        int expected = baseline + (OperatingSystem.IsWindows() ? 1 : 0);
+        Assert.AreEqual(expected, SecurityTestAssemblySetup.NativeKeys.LiveKeyCount);
     }
 
     private static void Register(IServiceCollection services, CertificatePemBootstrapPreparation prepared,
