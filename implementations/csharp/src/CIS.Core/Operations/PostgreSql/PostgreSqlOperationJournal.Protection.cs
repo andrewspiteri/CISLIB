@@ -304,9 +304,16 @@ public sealed partial class PostgreSqlOperationJournal
     private async Task<HeaderLookup> InsertHeaderAsync(DbConnection connection, DbTransaction transaction, BoundProtectionChange change,
         CancellationToken token)
     {
-        ProtectionReference reference = change.Reference;
-        OperationProtectionPolicy policy = change.CreationPolicy!;
         await using DbCommand command = Command(connection, transaction, $"""
+            {InsertHeaderSql()}
+            RETURNING {HeaderJson("protection")}::text
+            """);
+        BindHeaderCreation(command, change);
+        return await ReadHeaderResultAsync(command, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Shares the exact lifecycle uniqueness and creation policy between single and multi-header writes.</summary>
+    private string InsertHeaderSql() => $"""
             INSERT INTO {settings.Protection} AS protection
                 (application, environment, scope, protection_kind, lifecycle_id, generation_id, authority_database,
                  resource_type, resource_identifier, allowed_operation_names, policy_id, policy_version, retention_format,
@@ -315,8 +322,13 @@ public sealed partial class PostgreSqlOperationJournal
                 @resource_identifier, ARRAY(SELECT jsonb_array_elements_text(CAST(@operations AS jsonb))),
                 @policy_id, @policy_version, @format, @result_tail, @duplicate_tail)
             ON CONFLICT (application, environment, scope, protection_kind, lifecycle_id) DO NOTHING
-            RETURNING {HeaderJson("protection")}::text
-            """);
+            """;
+
+    /// <summary>Uses the authorized resource, allowed names, generation and retention tails for a new header.</summary>
+    private static void BindHeaderCreation(DbCommand command, BoundProtectionChange change)
+    {
+        ProtectionReference reference = change.Reference;
+        OperationProtectionPolicy policy = change.CreationPolicy!;
         AddHeaderKey(command, HeaderKey.From(reference));
         AddResource(command, reference.DatabaseName, reference.Resource.ResourceType, reference.Resource.ResourceIdentifier);
         Parameter(command, "generation", DbType.Guid, reference.GenerationId);
@@ -326,7 +338,6 @@ public sealed partial class PostgreSqlOperationJournal
         Parameter(command, "format", DbType.Int32, OperationProtectionPolicy.RetentionFormat);
         Parameter(command, "result_tail", DbType.Int64, Microseconds(policy.ResultTail));
         Parameter(command, "duplicate_tail", DbType.Int64, Microseconds(policy.DuplicateTail));
-        return await ReadHeaderResultAsync(command, token).ConfigureAwait(false);
     }
 
     private async Task InsertMembershipAsync(DbConnection connection, DbTransaction transaction, StoredHeader header,
@@ -378,6 +389,12 @@ public sealed partial class PostgreSqlOperationJournal
         {
             return new(false, null);
         }
+        return DecodeHeader(json);
+    }
+
+    /// <summary>Decodes the actual persisted header for the same validation on every attachment path.</summary>
+    private static HeaderLookup DecodeHeader(string json)
+    {
         try
         {
             return new(true, InterpretHeader(JsonSerializer.Deserialize<HeaderData>(json)));
@@ -422,6 +439,7 @@ public sealed partial class PostgreSqlOperationJournal
         ProtectionReference stored = target.Header.Reference;
         ProtectionReference requested = change.Reference;
         if (stored.DatabaseName != requested.DatabaseName || stored.Resource != requested.Resource
+            || stored.Scope != requested.Scope || stored.Kind != requested.Kind || stored.LifecycleId != requested.LifecycleId
             || !SameAllowlist(target.AllowedOperationNames, change.AllowedOperationNames))
         {
             return OperationProtectionChangeDisposition.InvalidBinding;

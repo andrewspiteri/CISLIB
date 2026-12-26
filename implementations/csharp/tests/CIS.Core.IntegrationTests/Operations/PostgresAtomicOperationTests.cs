@@ -68,7 +68,8 @@ public sealed partial class PostgresAtomicOperationTests
             Array.Sort(durations);
             Console.WriteLine($"composed={composed} phased={phased} owners={durations.Length} ms={durations.Sum():F2} p50={durations[49]:F2} p95={durations[94]:F2} p99={durations[98]:F2} cpuMs={cpuMs:F1} allocated={bytes} activities={dispatches}");
             observer.Dispose();
-            Assert.AreEqual((composed ? 1L : 6L) * durations.Length, dispatches);
+            // The sequential owner dispatches claim, business update, outbox, finalization and first protection.
+            Assert.AreEqual((composed ? 1L : 5L) * durations.Length, dispatches);
             await ReportAsync(admin, login);
             if (phased)
             {
