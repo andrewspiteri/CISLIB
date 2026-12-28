@@ -80,6 +80,54 @@ Unknown availability remains unknown; missing historical build remains absent.
 Reported build metadata is attributable information, not binary attestation,
 credential evidence, current lease authority or an authorization grant.
 
+The existing whole inventory has an optional `Capabilities` collection of
+`ManagementCapabilityInventory` records. Each record supplies its explicit
+five-part key and reported availability, with optional build and descriptor
+digest. The service binds the reported owner application to the native
+registration owner. It accepts at most 1,024 distinct exact keys within the
+existing complete-inventory byte limit; a duplicate or invalid record refuses
+the complete replacement. Old inventory constructors and omitted capability
+collections keep their previous wire bytes. A historical Job name alone produces
+no exact-version participation row.
+
+For an installed Jobs catalog, select
+`JobsManagementInventorySource.CreateWithCapabilities(catalog, capture, ...)`
+with a passive capture callback. The callback supplies actual installed binding
+keys and, when available, their registered-type build observations. The source
+checks every reported job against the actual local catalog without resolving its
+handler. It never derives a version from a job name, application release or the
+current central definition. Selecting the Management Scheduler worker can
+provide this capture from its explicit local binding declarations; reporting
+alone does not activate that worker.
+
+The protected `GET /applications/{applicationId}/capability-participation` read
+uses the same exact definition filters as the trusted catalog, with independent
+signed pagination. It requires both current definition-read and application-read
+authority for the resolved application. Rows distinguish these independent facts:
+
+- `Presence`: active, stale or closed native registration presence.
+- `ObservationState`: current or stale inventory receipt, using the configured
+  server-side stale interval independently of registration presence.
+- `DefinitionState`: matched or conflicting explicitly reported descriptor
+  digest, unknown agreement when no digest was reported, or unregistered when
+  that exact trusted definition is absent.
+
+These optional response facts remain absent in older responses. An empty page
+means no exact-version participation reports were retained for that query. It
+does not prove that no instances or compatible workers exist. Report freshness,
+reported availability and digest agreement do not authorize execution or prove
+the loaded handler's contract agreement. The selected worker checks its actual
+local binding before an attempt is admitted.
+
+The worker's optional responsibility read includes all retained unsettled runs,
+including admitted, running and outcome-unknown work. Observing those states
+does not permit a new callback or imply that an interrupted callback has closed.
+An incompatible worker may report a bounded diagnostic tied to its actual
+registration; it consumes no attempt and makes no fleet-wide availability claim.
+That diagnostic has its own quota charge, so refusal cannot consume protected
+cancellation or settlement capacity. Only the same registration can clear its
+diagnostic with a compatible observation.
+
 The capability unit cases cover detached collections/shapes, conflicting exact
 versions, unsupported metadata, declared form references, paired payload schemas,
 Unicode/depth/whole-description bounds and passive inspection of an actual Jobs

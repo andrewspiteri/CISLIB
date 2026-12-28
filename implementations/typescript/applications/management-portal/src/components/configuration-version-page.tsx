@@ -24,8 +24,10 @@ import type { ConfigurationSavedCompletion } from "./configuration-version-edito
 import { ConfigurationInstanceStatusTable } from "./configuration-instance-status";
 
 /** One Configuration: immutable saved versions, separately deployed desired version, and local edits. */
-export function ConfigurationVersionPage({ applicationId, configurationId, schemaVersion, context, initialCursor, initialReleaseId, initialCompletedSave }: {
+export function ConfigurationVersionPage({ applicationId, configurationId, schemaVersion, context, initialCursor, initialReleaseId, initialCompletedSave,
+  embedded = false, fields, onLocalState }: {
   applicationId: string; configurationId: string; schemaVersion: string; context: ListContext; initialCursor?: string; initialReleaseId?: string; initialCompletedSave?: ConfigurationSavedCompletion
+  embedded?: boolean; fields?: import("@cislib/management-client").ConfigurationShape; onLocalState?(dirtyOrBusy: boolean): void;
 }) {
   const { owner: portal, snapshot: session } = useProtectedPortal();
   const [revision, refresh] = useState(0), [selected, select] = useState<{ scope: string; id: string }>();
@@ -35,6 +37,10 @@ export function ConfigurationVersionPage({ applicationId, configurationId, schem
   const [compareOpen, showCompare] = useState(false);
   const [statusOpen, showStatus] = useState(false), [busy, setBusy] = useState(false), [message, setMessage] = useState<string>();
   const [deployment, setDeployment] = useState<{ scope: string; version: ConfigurationRelease; note: string; review?: ConfigurationAssignmentReview }>();
+  const [childDirty, setChildDirty] = useState(false);
+  const localBlocked = busy || childDirty || deployment !== undefined;
+  useEffect(() => { onLocalState?.(localBlocked); }, [onLocalState, localBlocked]);
+  useEffect(() => () => onLocalState?.(false), [onLocalState]);
   const [previewOwner] = useState(() => new ProtectedStateOwner<ConfigurationAssignmentReview>({ context: session.context, receipts: portal.receipts }));
   const operation = useConfigurationOperation();
   const alive = useRef(true), pending = useRef(false), dialog = useRef<HTMLDialogElement>(null), mapNow = useRef<ConfigurationAssignmentMap | undefined>(undefined);
@@ -42,12 +48,13 @@ export function ConfigurationVersionPage({ applicationId, configurationId, schem
   const sessionKey = session.context === undefined ? undefined : portalContextKey(session.context);
   const sessionVerified = !session.blocked && session.verification === undefined && sessionKey !== undefined;
   const scope = JSON.stringify([applicationId, configurationId, schemaVersion, sessionKey]);
+  const embeddedEditing = embedded && editing?.scope === scope;
   const pages = usePages(scope + "/saved-versions", undefined);
   const versionsUrl = queryUrl(base + "/releases", { schemaVersion, pageSize: "10", cursor: pages.cursor });
-  const versionsState = usePortalRead<Page<ConfigurationRelease>>(versionsUrl, revision);
-  const mapState = usePortalRead<ConfigurationAssignmentMap>(queryUrl(base + "/assignments", { schemaVersion }), revision);
-  const actionsState = usePortalRead<ConfigurationActions>(queryUrl(base + "/binding-actions", { schemaVersion }), revision);
-  const appState = usePortalRead<PortalApplication>(`/api/portal/applications/${applicationId}`, revision);
+  const versionsState = usePortalRead<Page<ConfigurationRelease>>(embeddedEditing ? null : versionsUrl, revision);
+  const mapState = usePortalRead<ConfigurationAssignmentMap>(embeddedEditing ? null : queryUrl(base + "/assignments", { schemaVersion }), revision);
+  const actionsState = usePortalRead<ConfigurationActions>(embeddedEditing ? null : queryUrl(base + "/binding-actions", { schemaVersion }), revision);
+  const appState = usePortalRead<PortalApplication>(embedded ? null : `/api/portal/applications/${applicationId}`, revision);
   const application = ready(appState)?.applicationId === applicationId ? ready(appState) : undefined;
   const received = ready(versionsState);
   const versions = received !== undefined && received.items.every(item => configurationVersionMatches(item, applicationId, configurationId, schemaVersion)) ? received : undefined;
@@ -56,17 +63,17 @@ export function ConfigurationVersionPage({ applicationId, configurationId, schem
   mapNow.current = map;
   const currentDeployment = !mapState.busy && !mapState.stale && !session.blocked ? map : undefined;
   const deployedOnPage = currentDeployment?.defaultReleaseId === undefined ? undefined : versions?.items.find(item => item.releaseId === currentDeployment.defaultReleaseId);
-  const deployedMetadataState = usePortalRead<ConfigurationRelease>(currentDeployment === undefined || currentDeployment.defaultReleaseId === undefined || currentDeployment.overrides.length !== 0 || deployedOnPage !== undefined ? null
+  const deployedMetadataState = usePortalRead<ConfigurationRelease>(embedded || currentDeployment === undefined || currentDeployment.defaultReleaseId === undefined || currentDeployment.overrides.length !== 0 || deployedOnPage !== undefined ? null
     : `/api/portal/configuration/releases/${currentDeployment.defaultReleaseId}`, revision);
   const deployedMetadata = ready(deployedMetadataState);
   const selectedId = selected?.scope === scope ? selected.id : initialReleaseId ?? versions?.items[0]?.releaseId;
-  const contentUrl = selectedId === undefined ? null : queryUrl(base + `/versions/${selectedId}`, { schemaVersion });
+  const contentUrl = embeddedEditing || selectedId === undefined ? null : queryUrl(base + `/versions/${selectedId}`, { schemaVersion });
   const contentState = usePortalRead<ConfigurationVersionSnapshot>(contentUrl, revision);
   const receivedContent = ready(contentState);
   const content = receivedContent !== undefined && contentState.reply !== retiredContentReply && receivedContent.release.releaseId === selectedId && configurationVersionContentMatches(receivedContent)
     && configurationVersionMatches(receivedContent.release, applicationId, configurationId, schemaVersion, map?.environment) ? receivedContent : undefined;
   const compareId = map === undefined || mapState.busy || mapState.stale || map.overrides.length !== 0 ? undefined : map.defaultReleaseId;
-  const compareState = usePortalRead<ConfigurationVersionSnapshot>(!compareOpen || compareId === undefined || compareId === selectedId ? null : queryUrl(base + `/versions/${compareId}`, { schemaVersion }), revision);
+  const compareState = usePortalRead<ConfigurationVersionSnapshot>(embeddedEditing || !compareOpen || compareId === undefined || compareId === selectedId ? null : queryUrl(base + `/versions/${compareId}`, { schemaVersion }), revision);
   const compareValue = ready(compareState);
   const compared = compareId === selectedId && !contentState.busy && !contentState.stale ? content : compareValue !== undefined && compareValue.release.releaseId === compareId && configurationVersionContentMatches(compareValue) && !compareState.busy && !compareState.stale
     && configurationVersionMatches(compareValue.release, applicationId, configurationId, schemaVersion, content?.release.environment) ? compareValue : undefined;
@@ -98,8 +105,9 @@ export function ConfigurationVersionPage({ applicationId, configurationId, schem
     else if (!current.open) { current.showModal(); }
   }, [deploy, sessionVerified]);
   function discardLocal(prompt: string) {
-    if (portal.navigationBlocked && !window.confirm(prompt)) { return false; }
-    portal.discardLocalDrafts(); return true;
+    if ((embedded ? localBlocked : portal.navigationBlocked) && !window.confirm(prompt)) { return false; }
+    if (!embedded) { portal.discardLocalDrafts(); }
+    return true;
   }
   function chooseVersion(id: string) {
     if (busy || !discardLocal("Discard unsaved JSON and inspect this saved version?")) { return; }
@@ -192,15 +200,15 @@ export function ConfigurationVersionPage({ applicationId, configurationId, schem
   }
   const comparisonResult = map === undefined || mapState.busy || mapState.stale || content === undefined || compared === undefined || contentState.busy || contentState.stale
     ? undefined : compareWithDeployedConfiguration(map, content, compared);
-  return <Shell wide signedIn={!session.blocked} footer="Configuration versions">
-    <nav className="configuration-breadcrumb" aria-label="Configuration breadcrumb"><button className="item-link" onClick={leave}>Configuration</button><span>/</span><span>{reportedLabel(configurationId, "Configuration")}</span></nav>
+  const body = <>
+    {embedded ? null : <nav className="configuration-breadcrumb" aria-label="Configuration breadcrumb"><button className="item-link" onClick={leave}>Configuration</button><span>/</span><span>{reportedLabel(configurationId, "Configuration")}</span></nav>}
     <div className="page-heading"><div><h1>{reportedLabel(configurationId, "Configuration")}</h1><p>{appName ?? "Application"}{environment === undefined ? "" : ` · ${environment}`}</p></div>
       <button disabled={busy} onClick={() => refresh(value => value + 1)}>Refresh</button></div>
     {message === undefined ? null : <p className="notice" role="status">{message}</p>}
     <div className="configuration-deployment-bar"><div>{currentDeployment === undefined ? <Badge>Deployment unavailable</Badge> : currentDeployment.overrides.length > 0 ? <Badge>Varies by target</Badge>
       : currentDeployment.defaultReleaseId === undefined ? <Badge>Not deployed</Badge> : <><Badge tone="good">Deployed</Badge><strong>{deployed === undefined ? "Saved version outside this page" : configurationVersionLabel(deployed)}</strong></>}</div>
-      <button className="item-link" aria-expanded={statusOpen} onClick={() => showStatus(value => !value)}>Instance status</button></div>
-    {!statusOpen ? null : <ConfigurationInstanceStatus applicationId={applicationId} configurationId={configurationId} schemaVersion={schemaVersion} revision={revision}
+      <button className="item-link" disabled={embeddedEditing} aria-expanded={statusOpen && !embeddedEditing} onClick={() => showStatus(value => !value)}>Instance status</button></div>
+    {!statusOpen || embeddedEditing ? null : <ConfigurationInstanceStatus applicationId={applicationId} configurationId={configurationId} schemaVersion={schemaVersion} revision={revision}
       releases={[...(!versionsState.busy && !versionsState.stale ? versions?.items ?? [] : []), ...(!deployedMetadataState.busy && !deployedMetadataState.stale && deployedMetadata !== undefined ? [deployedMetadata] : [])]} />}
     <div className="configuration-version-grid"><section className="card configuration-version-list" aria-label="Saved versions"><h2>Saved versions</h2><ReadNotice state={versionsState} restart={() => pages.reset()} />
       {versions === undefined ? null : <>{versions.items.length === 0 ? <p>No saved versions on this page.</p> : versions.items.map(item => <article key={item.releaseId} data-version-id={item.releaseId}
@@ -211,6 +219,7 @@ export function ConfigurationVersionPage({ applicationId, configurationId, schem
         <Pager pages={pages} nextCursor={versions.nextCursor} busy={versionsState.busy || busy} changed={() => select(undefined)} label={`${versions.items.length} saved versions on this page`} /></>}
     </section><section className="configuration-version-content" aria-label="Selected version">
       {selectedEditing !== undefined ? <ConfigurationVersionEditor key={scope + (selectedEditing.version?.release.releaseId ?? "first")} applicationId={applicationId} configurationId={configurationId} schemaVersion={schemaVersion}
+        {...(fields === undefined ? {} : { fields })} onDirty={setChildDirty}
         {...(selectedEditing.version === undefined ? {} : { baseVersion: selectedEditing.version })} firstVersion={selectedEditing.first === true} refreshRevision={revision} onBusy={setBusy} onCancel={() => { if (discardLocal("Discard unsaved JSON?")) { edit(undefined); } }}
         onContentLost={() => { retireContentReply(contentState.reply); edit(undefined); refresh(value => value + 1); }}
         onSaved={(completion, keepEditing) => { showCompare(false); setCompleted(completion); if (!keepEditing) { edit(undefined); } select({ scope, id: completion.savedReleaseId }); refresh(value => value + 1); }} />
@@ -224,12 +233,12 @@ export function ConfigurationVersionPage({ applicationId, configurationId, schem
           <p className="muted">Saving a version does not deploy it.</p></>}
         </section>}
     </section></div>
-    <details className="configuration-comparison" open={compareOpen} onToggle={event => showCompare(event.currentTarget.open)}><summary>Differences from deployed version</summary>
+    {embeddedEditing ? null : <details className="configuration-comparison" open={compareOpen} onToggle={event => showCompare(event.currentTarget.open)}><summary>Differences from deployed version</summary>
       {map === undefined || mapState.busy || mapState.stale ? <p>Current deployment is unavailable for comparison.</p> : map.overrides.length !== 0
         ? <p>Deployment varies by target. There is no single deployed version to compare.</p> : map.defaultReleaseId === undefined ? <p>No version is currently deployed.</p>
           : <><p>Selected: {content === undefined ? "Not available" : configurationVersionLabel(content.release)} · Deployed: {compared === undefined ? "Loading" : configurationVersionLabel(compared.release)}</p>
             {compareId === selectedId ? null : <ReadNotice state={compareState} />}{comparisonResult === undefined ? null : <ConfigurationDiff result={comparisonResult} />}</>}
-    </details>
+    </details>}
     {originals.length === 0 ? null : <details className="configuration-recovery"><summary>Deployment original result</summary>{originals.map(receipt => <div key={receipt.key}>
       {operation.observation?.key === receipt.key ? <ConfigurationOperationStatus value={operation.observation} /> : <p>Original result not recovered in this view.</p>}
       <div className="metadata-actions"><button disabled={busy || !operation.canRecover(receipt)} onClick={() => { void operation.recover(receipt, queryUrl(base + `/assignment-operations/${receipt.key}`, { schemaVersion })).then(() => refresh(value => value + 1)); }}>Recover original deployment</button>
@@ -253,7 +262,8 @@ export function ConfigurationVersionPage({ applicationId, configurationId, schem
         <p className="muted">Instances report adoption separately; deployment does not confirm immediate activation.</p><div className="metadata-actions"><button disabled={busy} onClick={() => setDeployment(undefined)}>Cancel</button>
           <button className="primary" disabled={!canDeploy || unresolvedDeployment} onClick={() => { void confirmDeploy(); }}>Deploy {configurationVersionLabel(deploy.version)}</button></div></>}
     </dialog>
-  </Shell>;
+  </>;
+  return embedded ? <section aria-label="Configuration versions">{body}</section> : <Shell wide signedIn={!session.blocked} footer="Configuration versions">{body}</Shell>;
 }
 function formatted(raw: string) { const result = formatConfigurationJson(raw); return result.valid ? result.json : raw; }
 export function VersionTime({ value }: { value: string }) {

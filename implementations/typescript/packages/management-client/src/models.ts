@@ -20,10 +20,19 @@ export interface Feature {
 export interface ServiceInfo {
   readonly serviceVersion: string; readonly protocolMajors: readonly number[]; readonly features: readonly Feature[];
   readonly maximumInventoryRequestBytes?: number;
+  /** Version 1 explicitly offers the complete-v1 paged API-discovery companion. */
+  readonly apiDiscoveryVersion?: number;
 }
 export interface Capabilities {
   readonly applicationId: string; readonly implementedApis: readonly Feature[];
   readonly callerHints: readonly { readonly operationId: string; readonly allowed: boolean }[];
+  readonly apiDiscoveryVersion?: number;
+}
+/** One complete-profile API descriptor and advisory hint; this never grants execution authority. */
+export interface ApiCapability { readonly feature: Feature; readonly allowed: boolean; }
+export interface ServiceFeaturePage { readonly profile: string; readonly items: readonly Feature[]; readonly nextCursor?: string; }
+export interface ApplicationApiCapabilityPage {
+  readonly applicationId: string; readonly profile: string; readonly items: readonly ApiCapability[]; readonly nextCursor?: string;
 }
 export interface RegistrationRequest { readonly protocolMajor: 1; readonly reportedInstanceId: string; readonly processStartedAtUtc: string; readonly applicationVersion: string; }
 export interface RegistrationReceipt { readonly registrationId: string; readonly applicationId: string; readonly registeredAtUtc: string; }
@@ -61,6 +70,12 @@ export interface JobInventory {
 export interface InventorySnapshot {
   readonly sequence: string; readonly observedAtUtc: string; readonly modules: readonly ModuleInventory[];
   readonly categories: readonly CategoryInventory[]; readonly jobs: readonly JobInventory[];
+  readonly capabilities?: readonly CapabilityInventory[];
+}
+/** Exact explicitly installed version/build metadata; it installs no trusted definition or handler. */
+export interface CapabilityInventory {
+  readonly key: import("./scheduler-models.js").CapabilityKey; readonly availability: string; readonly draining?: boolean;
+  readonly build?: import("./scheduler-models.js").WorkerBuildReference; readonly definitionDigest?: string;
 }
 export interface InventoryItem { readonly registrationId: string; readonly applicationVersion: string; readonly receivedAtUtc: string; readonly inventory: InventorySnapshot; }
 export interface MetadataCommand { readonly commandVersion: 1; readonly displayName: string; readonly description?: string; }

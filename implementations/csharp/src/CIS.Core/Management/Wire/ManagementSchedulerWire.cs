@@ -69,7 +69,8 @@ public static partial class ManagementSchedulerWire
         ArgumentNullException.ThrowIfNull(preview);
         return maximumCount is >= 1 and <= 100 && preview.NextOccurrencesUtc.Count <= maximumCount
             && preview.Definition is null && preview.DraftDigest is null && preview.TriggerETag is null
-            && preview.TaskETag is null && preview.Preconditions is null && preview.AffectedTasks.Count == 0;
+            && preview.TaskETag is null && preview.Preconditions is null && preview.InheritedExecutionIdentity is null
+            && preview.AffectedTasks.Count == 0;
     }
 
     private static byte[] Encode<T>(T value, bool request, ManagementSchedulerWireLimits limits) where T : class

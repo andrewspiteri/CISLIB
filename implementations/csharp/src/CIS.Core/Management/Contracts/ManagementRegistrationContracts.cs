@@ -9,7 +9,17 @@ public sealed record ManagementObservationContent(string Lifecycle, string Healt
 /// <summary>A complete reported catalog without a reporter-owned sequence or timestamp.</summary>
 /// <remarks>Capture returns the whole selected catalog. The reporting owner validates and detaches it before retention.</remarks>
 public sealed record ManagementInventoryContent(IReadOnlyList<ManagementModuleInventory> Modules,
-    IReadOnlyList<ManagementCategoryInventory> Categories, IReadOnlyList<ManagementJobInventory> Jobs);
+    IReadOnlyList<ManagementCategoryInventory> Categories, IReadOnlyList<ManagementJobInventory> Jobs)
+{
+    private readonly IReadOnlyList<ManagementCapabilityInventory>? capabilities;
+
+    /// <summary>Gets complete explicit local declarations without reporter-owned sequence, time or authority.</summary>
+    public IReadOnlyList<ManagementCapabilityInventory>? Capabilities
+    {
+        get => capabilities;
+        init => capabilities = ManagementCapabilityInventory.Capture(value);
+    }
+}
 
 /// <summary>Copies current local observation facts without I/O, collector execution or authority changes.</summary>
 public interface IManagementObservationSource

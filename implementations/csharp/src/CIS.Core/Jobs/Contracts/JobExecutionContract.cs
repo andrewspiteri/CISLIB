@@ -56,6 +56,9 @@ public sealed class JobExecutionContract
         get;
     }
 
+    /// <summary>Gets an explicitly declared typed original result; null establishes no result-recovery agreement.</summary>
+    public MessageContract? OriginalResultContract { get; init; }
+
     /// <summary>Tests exact contract identity and version, without inferring compatibility from release numbers.</summary>
     public bool SupportsStart(MessageContract contract)
     {

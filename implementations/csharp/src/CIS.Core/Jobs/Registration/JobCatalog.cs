@@ -160,16 +160,20 @@ public sealed class JobCatalog : IJobCatalog
                 continue;
             }
 
-            if (settings.Execution.Schedule is not { } schedule || source is null
+            if (source is null
                 || source.Capabilities != JobRunSourceCapabilities.ExternallyAdmittedOccurrences)
             {
-                throw new InvalidOperationException("Enabled scheduled work requires a descriptor and an explicitly selected trusted admitted-run source.");
+                throw new InvalidOperationException("Enabled scheduled work requires an explicitly selected trusted admitted-run source.");
             }
 
             _ = JobText.Text(source.SourceId, 128, nameof(source));
-            ValidateTimeZone(schedule);
+            if (settings.Execution.Schedule is { } schedule)
+            {
+                ValidateTimeZone(schedule);
+            }
+
             if (settings.Execution.ScheduledActivation == JobScheduledActivation.AutomaticRecurrence
-                && (evaluator is null || !evaluator.CanEvaluate(schedule)))
+                && (settings.Execution.Schedule is not { } recurring || evaluator is null || !evaluator.CanEvaluate(recurring)))
             {
                 throw new InvalidOperationException("AutomaticRecurrence requires a separate evaluator supporting the complete schedule contract.");
             }

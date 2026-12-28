@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "targets": [
+    {
+      "defaultSchema": "cis_operations",
+      "sources": [
+        {
+          "path": "contracts/postgresql/operations.schema-export.json",
+          "format": "export"
+        }
+      ],
+      "id": "operations"
+    },
+    {
+      "defaultSchema": "cis_coordination",
+      "sources": [
+        {
+          "path": "contracts/postgresql/coordination.schema-export.json",
+          "format": "export"
+        }
+      ],
+      "id": "coordination"
+    },
+    {
+      "defaultSchema": "cis_messaging",
+      "sources": [
+        {
+          "path": "contracts/postgresql/messaging.schema-export.json",
+          "format": "export"
+        }
+      ],
+      "id": "messaging"
+    },
+    {
+      "defaultSchema": "public",
+      "sources": [
+        {
+          "path": "implementations/typescript/applications/management-portal/sql/001-sessions.sql",
+          "format": "sql"
+        }
+      ],
+      "id": "portal"
+    },
+    {
+      "id": "management",
+      "sources": [
+        {
+          "format": "export",
+          "path": "contracts/postgresql/management.schema-export.json"
+        }
+      ],
+      "defaultSchema": "cis_management"
+    }
+  ]
+}

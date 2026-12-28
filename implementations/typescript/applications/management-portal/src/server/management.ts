@@ -5,8 +5,11 @@ import { borrowRuntime, PortalStoppingError } from "./runtime.ts";
 import { managementAuthorization, PortalAuthenticationRequired } from "./auth.ts";
 import { portalContextHeader, portalContextKey, samePortalSession } from "../portal-context.ts";
 import type { PortalSessionContext } from "../portal-context.ts";
+import type { CapabilityKey, CapabilityQuery } from "@cislib/management-client";
+import { catalogQuery } from "../portal-catalog.ts";
 import { guid } from "./config.ts";
-import { projectApplication, projectCapabilities, projectDefinition, projectInstance, projectInventory, projectPage } from "./projection.ts";
+import { projectApplication, projectCapabilities, projectDefinition, projectFeatureDefinition, projectFeatureParticipation,
+  projectInstance, projectInventory, projectPage } from "./projection.ts";
 
 /** A closed read boundary. There is no route to metadata/configuration mutations or arbitrary API forwarding. */
 export async function handlePortalRead(request: Request, path: readonly string[]): Promise<Response> {
@@ -67,6 +70,43 @@ export async function handlePortalRead(request: Request, path: readonly string[]
       return respond(await runtime.management.getApplication(applicationId, context), projectApplication);
     }
     switch (path[2]) {
+      case "capability-definitions":
+      case "capability-definition":
+      case "capability-participation": {
+        let fields: Record<string, string>;
+        try { fields = catalogQuery(parameters, path[2] === "capability-definition", url.search); }
+        catch { throw new PortalQueryInvalid(); }
+        const application = await runtime.management.getApplication(applicationId, context);
+        if (application.kind !== "http" || application.status !== 200 || application.value === undefined || !application.cleanupSucceeded) {
+          return respond(application, projectApplication);
+        }
+        const owner = application.value.application;
+        const query: CapabilityQuery = {
+          ...(fields.kind === undefined ? {} : { kind: fields.kind }),
+          ...(fields.executionScope === undefined ? {} : { executionScope: fields.executionScope }),
+          ...(fields.definitionId === undefined ? {} : { definitionId: fields.definitionId }),
+          ...(fields.definitionVersion === undefined ? {} : { definitionVersion: fields.definitionVersion })
+        };
+        const checked = (key: CapabilityKey): void => {
+          if (key.ownerApplication !== owner || Object.entries(query).some(([name, value]) => key[name as keyof CapabilityKey] !== value)) {
+            throw new Error("Unrelated trusted feature response.");
+          }
+        };
+        if (path[2] === "capability-definition") {
+          if (fields.ownerApplication !== owner) { throw new PortalQueryInvalid(); }
+          const key: CapabilityKey = { ownerApplication: owner, kind: fields.kind!, executionScope: fields.executionScope!,
+            definitionId: fields.definitionId!, definitionVersion: fields.definitionVersion! };
+          return respond(await runtime.applicationCatalog.getCapabilityDefinition(applicationId, key, context), value => {
+            checked(value.key); return projectFeatureDefinition(value);
+          });
+        }
+        if (path[2] === "capability-definitions") {
+          return respond(await runtime.applicationCatalog.getCapabilityDefinitions(applicationId, query, page, context), value =>
+            projectPage(value, item => { checked(item.key); return projectFeatureDefinition(item); }));
+        }
+        return respond(await runtime.applicationCatalog.getCapabilityParticipation(applicationId, query, page, context), value =>
+          projectPage(value, item => { checked(item.key); return projectFeatureParticipation(item); }));
+      }
       case "instances":
         only(parameters, ["cursor"]);
         return respond(await runtime.management.listInstances(applicationId, page, context), value => projectPage(value, projectInstance));

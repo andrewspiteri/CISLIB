@@ -112,6 +112,15 @@ ordinary local transaction. It is separate from serving traffic and is not a
 schema repair loop. The current executable also requires its cursor-key input in
 migration mode, although no cursor or server private key is used by migration.
 
+The current application schema is **15**. Ordinary startup only validates the
+installed versions. A selected Scheduler needs its own absolute trusted manifest
+and positive logical quota; that quota is distinct from physical database,
+outbox and deployment storage limits. Built-in calendar definitions additionally
+require a compiled native `CalendarAuthentication` supplier. The settings file
+alone cannot supply a workload identity or make the calendar producer ready.
+Review the [service selection notes](../README.md) before enabling it; these local
+fixtures and commands do not establish external deployment qualification.
+
 Create the runtime role explicitly in the new local database, using `psql`'s
 interactive password prompt so the password is not a command argument:
 

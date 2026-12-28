@@ -1,7 +1,7 @@
 {
   "contract": "cis.management.scheduler",
   "version": 1,
-  "caseCount": 98,
+  "caseCount": 176,
   "validationBoundary": "Literal independently authored wire inputs. schemaValid proves only the existing structural evaluator/JSON parser boundary. valid additionally requires native duplicate/Unicode/UTF-8/range/calendar/reference rules; neither flag proves provider authorization, atomicity, truth of provenance or cleanup.",
   "cases": [
     {
@@ -837,6 +837,630 @@
       "valid": false,
       "schemaValid": false,
       "json": "{\"commandVersion\":1,\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"role\":\"recovery\",\"executionContract\":{\"name\":\"customer.execution\",\"version\":1},\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"ownershipGeneration\":\"1\",\"acquisitionId\":\"99999999-9999-9999-9999-999999999999\",\"effectivePolicy\":\"policy-1\",\"bearerToken\":\"not-authority\"}"
+    },
+    {
+      "id": "scheduler-task-distinguishes-desired-and-active",
+      "schema": "SchedulerTask",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"desiredRevision\":\"2\",\"activeRevision\":\"1\",\"eTag\":\"\\\"task-2\\\"\",\"definition\":{\"name\":\"Desired new settings\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"state\":\"pending\",\"activeSnapshot\":{\"revision\":\"1\",\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"}}"
+    },
+    {
+      "id": "scheduler-task-active-snapshot-independent",
+      "schema": "SchedulerTaskSnapshot",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"revision\":\"1\",\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"}"
+    },
+    {
+      "id": "scheduler-task-rejects-active-snapshot-revision-mismatch",
+      "schema": "SchedulerTask",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"desiredRevision\":\"2\",\"activeRevision\":\"1\",\"eTag\":\"\\\"task-2\\\"\",\"definition\":{\"name\":\"Desired new settings\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"state\":\"pending\",\"activeSnapshot\":{\"revision\":\"2\",\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"}}"
+    },
+    {
+      "id": "scheduler-task-rejects-snapshot-without-active-revision",
+      "schema": "SchedulerTask",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"desiredRevision\":\"2\",\"eTag\":\"\\\"task-2\\\"\",\"definition\":{\"name\":\"Desired new settings\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"state\":\"pending\",\"activeSnapshot\":{\"revision\":\"1\",\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"}}"
+    },
+    {
+      "id": "scheduler-task-legacy-active-revision-without-snapshot",
+      "schema": "SchedulerTask",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"desiredRevision\":\"2\",\"activeRevision\":\"1\",\"eTag\":\"\\\"task-2\\\"\",\"definition\":{\"name\":\"Desired new settings\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"state\":\"pending\"}"
+    },
+    {
+      "id": "scheduler-preview-inherited-job-identity",
+      "schema": "SchedulerTaskPreview",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"valid\":true,\"issues\":[],\"affectedTasks\":[],\"impactFullyDisclosed\":true,\"nextOccurrencesUtc\":[],\"activationState\":\"pending\",\"draftDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"triggerETag\":\"\\\"trigger-1\\\"\",\"preconditions\":[{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"}],\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"inheritedExecutionIdentity\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"}}"
+    },
+    {
+      "id": "scheduler-preview-rejects-wrong-inherited-owner",
+      "schema": "SchedulerTaskPreview",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"valid\":true,\"issues\":[],\"affectedTasks\":[],\"impactFullyDisclosed\":true,\"nextOccurrencesUtc\":[],\"activationState\":\"pending\",\"draftDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"triggerETag\":\"\\\"trigger-1\\\"\",\"preconditions\":[{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"}],\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"inheritedExecutionIdentity\":{\"application\":\"Wrong.App\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"}}"
+    },
+    {
+      "id": "scheduler-preview-rejects-wrong-inherited-profile",
+      "schema": "SchedulerTaskPreview",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"valid\":true,\"issues\":[],\"affectedTasks\":[],\"impactFullyDisclosed\":true,\"nextOccurrencesUtc\":[],\"activationState\":\"pending\",\"draftDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"triggerETag\":\"\\\"trigger-1\\\"\",\"preconditions\":[{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"}],\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"inheritedExecutionIdentity\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"other\"}}"
+    },
+    {
+      "id": "scheduler-preview-rejects-identity-without-selected-job",
+      "schema": "SchedulerTaskPreview",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"valid\":true,\"issues\":[],\"affectedTasks\":[],\"impactFullyDisclosed\":true,\"nextOccurrencesUtc\":[],\"activationState\":\"pending\",\"inheritedExecutionIdentity\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"}}"
+    },
+    {
+      "id": "scheduler-attempt-clock-skew-and-business-outcome",
+      "schema": "SchedulerAttempt",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:10.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"acquisitionId\":\"99999999-9999-9999-9999-999999999999\",\"durationMs\":\"0\",\"businessOutcome\":\"failed\",\"observedAtUtc\":\"2026-11-24T12:00:01.0000000Z\",\"receivedAtUtc\":\"2026-11-24T12:00:00.0000000Z\",\"reportedInstanceId\":\"worker-α\",\"admissionKind\":\"execution\"}"
+    },
+    {
+      "id": "scheduler-attempt-rejects-overlong-reported-instance",
+      "schema": "SchedulerAttempt",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:10.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"acquisitionId\":\"99999999-9999-9999-9999-999999999999\",\"durationMs\":\"0\",\"businessOutcome\":\"failed\",\"observedAtUtc\":\"2026-11-24T12:00:01.0000000Z\",\"receivedAtUtc\":\"2026-11-24T12:00:00.0000000Z\",\"reportedInstanceId\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"admissionKind\":\"execution\"}"
+    },
+    {
+      "id": "scheduler-original-effect-provenance-established",
+      "schema": "SchedulerEffectProvenance",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"state\":\"established\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"}}"
+    },
+    {
+      "id": "scheduler-original-effect-provenance-unknown",
+      "schema": "SchedulerEffectProvenance",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"state\":\"unknown\"}"
+    },
+    {
+      "id": "scheduler-original-effect-provenance-redacted",
+      "schema": "SchedulerEffectProvenance",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"state\":\"redacted\"}"
+    },
+    {
+      "id": "scheduler-original-effect-provenance-unavailable",
+      "schema": "SchedulerEffectProvenance",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"state\":\"unavailable\"}"
+    },
+    {
+      "id": "scheduler-original-effect-provenance-futureState",
+      "schema": "SchedulerEffectProvenance",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"state\":\"futureState\"}"
+    },
+    {
+      "id": "scheduler-provenance-rejects-redacted-details",
+      "schema": "SchedulerEffectProvenance",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"state\":\"redacted\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"}}"
+    },
+    {
+      "id": "scheduler-provenance-rejects-incomplete-established",
+      "schema": "SchedulerEffectProvenance",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"state\":\"established\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\"}"
+    },
+    {
+      "id": "scheduler-run-original-provenance-matches-in-page-attempt",
+      "schema": "SchedulerRunDetail",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"run\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"}},\"attempts\":[{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:10.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"acquisitionId\":\"99999999-9999-9999-9999-999999999999\",\"durationMs\":\"0\"}],\"capturedContentAccess\":\"redacted\",\"originalEffectProvenance\":{\"state\":\"established\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"}}}"
+    },
+    {
+      "id": "scheduler-run-rejects-mismatched-original-build",
+      "schema": "SchedulerRunDetail",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"run\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"}},\"attempts\":[{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:10.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"acquisitionId\":\"99999999-9999-9999-9999-999999999999\",\"durationMs\":\"0\"}],\"capturedContentAccess\":\"redacted\",\"originalEffectProvenance\":{\"state\":\"established\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"different-original-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"}}}"
+    },
+    {
+      "id": "scheduler-original-attempt-can-be-on-another-page",
+      "schema": "SchedulerRunDetail",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"run\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"}},\"attempts\":[],\"capturedContentAccess\":\"redacted\",\"originalEffectProvenance\":{\"state\":\"established\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"}}}"
+    },
+    {
+      "id": "scheduler-terminal-reconciliation-fresh-committed-result",
+      "schema": "SchedulerReconciliationCommand",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"commandVersion\":1,\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"executionContract\":{\"name\":\"customer.execution\",\"version\":1},\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"originalOperation\":{\"operationName\":\"customer.dormancy\",\"requestedScope\":\"customer-service/Europe\",\"key\":\"business:key/with?punctuation\"},\"originalAttemptId\":\"66666666-6666-6666-6666-666666666666\",\"resultContract\":{\"name\":\"customer.result\",\"version\":1},\"observedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessOutcome\":\"succeeded\",\"summaryJson\":\"{\\\"changed\\\":1}\"}"
+    },
+    {
+      "id": "scheduler-reconciliation-rejects-same-attempt-id",
+      "schema": "SchedulerReconciliationCommand",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"commandVersion\":1,\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"executionContract\":{\"name\":\"customer.execution\",\"version\":1},\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"originalOperation\":{\"operationName\":\"customer.dormancy\",\"requestedScope\":\"customer-service/Europe\",\"key\":\"business:key/with?punctuation\"},\"originalAttemptId\":\"66666666-6666-6666-6666-666666666666\",\"resultContract\":{\"name\":\"customer.result\",\"version\":1},\"observedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessOutcome\":\"succeeded\",\"summaryJson\":\"{\\\"changed\\\":1}\"}"
+    },
+    {
+      "id": "scheduler-reconciliation-rejects-unknown-outcome",
+      "schema": "SchedulerReconciliationCommand",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"commandVersion\":1,\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"executionContract\":{\"name\":\"customer.execution\",\"version\":1},\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"originalOperation\":{\"operationName\":\"customer.dormancy\",\"requestedScope\":\"customer-service/Europe\",\"key\":\"business:key/with?punctuation\"},\"originalAttemptId\":\"66666666-6666-6666-6666-666666666666\",\"resultContract\":{\"name\":\"customer.result\",\"version\":1},\"observedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessOutcome\":\"unknown\",\"summaryJson\":\"{\\\"changed\\\":1}\"}"
+    },
+    {
+      "id": "scheduler-reconciliation-rejects-claimed-lease",
+      "schema": "SchedulerReconciliationCommand",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"commandVersion\":1,\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"executionContract\":{\"name\":\"customer.execution\",\"version\":1},\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"originalOperation\":{\"operationName\":\"customer.dormancy\",\"requestedScope\":\"customer-service/Europe\",\"key\":\"business:key/with?punctuation\"},\"originalAttemptId\":\"66666666-6666-6666-6666-666666666666\",\"resultContract\":{\"name\":\"customer.result\",\"version\":1},\"observedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessOutcome\":\"succeeded\",\"summaryJson\":\"{\\\"changed\\\":1}\",\"ownershipGeneration\":\"1\"}"
+    },
+    {
+      "id": "scheduler-reconciliation-rejects-nonobject-summary",
+      "schema": "SchedulerReconciliationCommand",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"commandVersion\":1,\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"executionContract\":{\"name\":\"customer.execution\",\"version\":1},\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"originalOperation\":{\"operationName\":\"customer.dormancy\",\"requestedScope\":\"customer-service/Europe\",\"key\":\"business:key/with?punctuation\"},\"originalAttemptId\":\"66666666-6666-6666-6666-666666666666\",\"resultContract\":{\"name\":\"customer.result\",\"version\":1},\"observedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessOutcome\":\"succeeded\",\"summaryJson\":\"[]\"}"
+    },
+    {
+      "id": "scheduler-reconciliation-settled-terminal-record",
+      "schema": "SchedulerReconciliationResult",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"disposition\":\"settled\",\"attempt\":{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"durationMs\":\"0\",\"admissionKind\":\"terminalReconciliation\",\"businessOutcome\":\"succeeded\"}}"
+    },
+    {
+      "id": "scheduler-reconciliation-unchanged-has-no-record",
+      "schema": "SchedulerReconciliationResult",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"disposition\":\"unchanged\"}"
+    },
+    {
+      "id": "scheduler-reconciliation-rejects-unchanged-with-record",
+      "schema": "SchedulerReconciliationResult",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"disposition\":\"unchanged\",\"attempt\":{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"durationMs\":\"0\",\"admissionKind\":\"terminalReconciliation\",\"businessOutcome\":\"succeeded\"}}"
+    },
+    {
+      "id": "scheduler-reconciliation-rejects-uncommitted-proof",
+      "schema": "SchedulerReconciliationResult",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"disposition\":\"settled\",\"attempt\":{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessCompletion\":\"unknown\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"durationMs\":\"0\",\"admissionKind\":\"terminalReconciliation\",\"businessOutcome\":\"succeeded\"}}"
+    },
+    {
+      "id": "scheduler-reconciliation-rejects-unsettled-proof",
+      "schema": "SchedulerReconciliationResult",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"disposition\":\"settled\",\"attempt\":{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"durationMs\":\"0\",\"admissionKind\":\"terminalReconciliation\",\"businessOutcome\":\"succeeded\"}}"
+    },
+    {
+      "id": "scheduler-terminal-record-rejects-callback-entry",
+      "schema": "SchedulerAttempt",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"durationMs\":\"0\",\"admissionKind\":\"terminalReconciliation\",\"businessOutcome\":\"succeeded\",\"enteredAtUtc\":\"2026-11-25T01:00:00.0000000Z\"}"
+    },
+    {
+      "id": "scheduler-terminal-record-rejects-current-lease",
+      "schema": "SchedulerAttempt",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"durationMs\":\"0\",\"admissionKind\":\"terminalReconciliation\",\"businessOutcome\":\"succeeded\",\"acquisitionId\":\"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb\"}"
+    },
+    {
+      "id": "scheduler-attempt-future-admission-kind-is-inert",
+      "schema": "SchedulerAttempt",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"66666666-6666-6666-6666-666666666666\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:10.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"acquisitionId\":\"99999999-9999-9999-9999-999999999999\",\"durationMs\":\"0\",\"admissionKind\":\"futureAdmission\"}"
+    },
+    {
+      "id": "scheduler-original-effect-cannot-be-terminal-reconciliation",
+      "schema": "SchedulerRunDetail",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"run\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"}},\"attempts\":[{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"durationMs\":\"0\",\"admissionKind\":\"terminalReconciliation\",\"businessOutcome\":\"succeeded\"}],\"capturedContentAccess\":\"redacted\",\"originalEffectProvenance\":{\"state\":\"established\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"}}}"
+    },
+    {
+      "id": "scheduler-capsule-retains-original-result-contract",
+      "schema": "SchedulerRunCapsule",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"inputEnvelopeJson\":\"{\\\"envelopeVersion\\\":1,\\\"messageId\\\":\\\"55555555-5555-5555-5555-555555555555\\\",\\\"kind\\\":\\\"command\\\",\\\"messageType\\\":\\\"customer.dormancy.input\\\",\\\"schemaVersion\\\":1,\\\"producerApplication\\\":\\\"CIS.Management\\\",\\\"producerEnvironment\\\":\\\"Development\\\",\\\"createdAtUtc\\\":\\\"2026-11-25T01:00:00.0000000Z\\\",\\\"payload\\\":{\\\"PartitionId\\\":\\\"Europe\\\"},\\\"operation\\\":{\\\"operationName\\\":\\\"customer.dormancy\\\",\\\"requestedScope\\\":\\\"customer-service/Europe\\\",\\\"key\\\":\\\"business:key/with?punctuation\\\"}}\",\"executionContract\":{\"name\":\"customer.execution\",\"version\":1},\"originalOperation\":{\"operationName\":\"customer.dormancy\",\"requestedScope\":\"customer-service/Europe\",\"key\":\"business:key/with?punctuation\"},\"jobSettings\":{\"selection\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"payloadJson\":\"{}\",\"sha256\":\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\"},\"executionIdentity\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"producer\":{\"kind\":\"application\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"calendar-workload\",\"application\":\"CIS.Management\",\"environment\":\"Development\"},\"scheduledAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"eventOccurredAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"eventReceivedAtUtc\":\"2026-11-25T01:00:01.0000000Z\",\"executionSettings\":{\"idleDelayTicks\":\"1\",\"timeoutTicks\":\"42336000000000\",\"maximumDrainTicks\":\"300000000\",\"acquisitionRetryDelayTicks\":\"50000000\"},\"originalResultContract\":{\"name\":\"customer.result\",\"version\":1}}"
+    },
+    {
+      "id": "scheduler-ordinary-admission-rejects-terminalReconciliation",
+      "schema": "SchedulerAttemptAdmission",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"disposition\":\"admitted\",\"attempt\":{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"durationMs\":\"0\",\"admissionKind\":\"terminalReconciliation\",\"businessOutcome\":\"succeeded\"}}"
+    },
+    {
+      "id": "scheduler-ordinary-admission-rejects-futureAdmission",
+      "schema": "SchedulerAttemptAdmission",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"disposition\":\"admitted\",\"attempt\":{\"runId\":\"55555555-5555-5555-5555-555555555555\",\"attemptId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"number\":\"9007199254740993\",\"role\":\"recovery\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"2.4.1\",\"buildId\":\"resolver-build\",\"handlerId\":\"customer.dormancy/2026.11.24.1\"},\"executor\":{\"application\":\"Demo.CountryData\",\"environment\":\"Development\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"country-workload\",\"bindingId\":\"country-workload-v1\",\"profileId\":\"app-default\"},\"registrationId\":\"77777777-7777-7777-7777-777777777777\",\"effectivePolicy\":\"policy-1\",\"sequence\":\"2\",\"settledAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"businessCompletion\":\"committed\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"durationMs\":\"0\",\"admissionKind\":\"futureAdmission\",\"businessOutcome\":\"succeeded\"}}"
+    },
+    {
+      "id": "scheduler-trigger-legacy-actions-omitted",
+      "schema": "SchedulerTrigger",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\",\"revision\":\"1\",\"eTag\":\"\\\"trigger-1\\\"\",\"definition\":{\"name\":\"Daily customer source\",\"provider\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"triggerProvider\",\"executionScope\":\"customer-service\",\"definitionId\":\"calendar.daily\",\"definitionVersion\":\"1\"},\"enabled\":false},\"state\":\"disabled\",\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"}"
+    },
+    {
+      "id": "scheduler-trigger-actions-current-advisory",
+      "schema": "SchedulerTrigger",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\",\"revision\":\"1\",\"eTag\":\"\\\"trigger-1\\\"\",\"definition\":{\"name\":\"Daily customer source\",\"provider\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"triggerProvider\",\"executionScope\":\"customer-service\",\"definitionId\":\"calendar.daily\",\"definitionVersion\":\"1\"},\"enabled\":false},\"state\":\"disabled\",\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"actions\":[{\"operationId\":\"updateSchedulerTrigger\",\"supported\":true,\"allowed\":false,\"reasonCode\":\"management.scheduler.authorization_denied\"}]}"
+    },
+    {
+      "id": "scheduler-trigger-actions-duplicate-operation-refused",
+      "schema": "SchedulerTrigger",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\",\"revision\":\"1\",\"eTag\":\"\\\"trigger-1\\\"\",\"definition\":{\"name\":\"Daily customer source\",\"provider\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"triggerProvider\",\"executionScope\":\"customer-service\",\"definitionId\":\"calendar.daily\",\"definitionVersion\":\"1\"},\"enabled\":false},\"state\":\"disabled\",\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"actions\":[{\"operationId\":\"updateSchedulerTrigger\",\"supported\":true,\"allowed\":false,\"reasonCode\":\"management.scheduler.authorization_denied\"},{\"operationId\":\"updateSchedulerTrigger\",\"supported\":true,\"allowed\":false,\"reasonCode\":\"management.scheduler.authorization_denied\"}]}"
+    },
+    {
+      "id": "scheduler-trigger-actions-unsupported-not-allowed",
+      "schema": "SchedulerTrigger",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\",\"revision\":\"1\",\"eTag\":\"\\\"trigger-1\\\"\",\"definition\":{\"name\":\"Daily customer source\",\"provider\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"triggerProvider\",\"executionScope\":\"customer-service\",\"definitionId\":\"calendar.daily\",\"definitionVersion\":\"1\"},\"enabled\":false},\"state\":\"disabled\",\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"actions\":[{\"operationId\":\"updateSchedulerTrigger\",\"supported\":false,\"allowed\":true}]}"
+    },
+    {
+      "id": "scheduler-trigger-actions-explicit-null-refused",
+      "schema": "SchedulerTrigger",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\",\"revision\":\"1\",\"eTag\":\"\\\"trigger-1\\\"\",\"definition\":{\"name\":\"Daily customer source\",\"provider\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"triggerProvider\",\"executionScope\":\"customer-service\",\"definitionId\":\"calendar.daily\",\"definitionVersion\":\"1\"},\"enabled\":false},\"state\":\"disabled\",\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"actions\":null}"
+    },
+    {
+      "id": "scheduler-trigger-actions-finite-bound",
+      "schema": "SchedulerTrigger",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\",\"revision\":\"1\",\"eTag\":\"\\\"trigger-1\\\"\",\"definition\":{\"name\":\"Daily customer source\",\"provider\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"triggerProvider\",\"executionScope\":\"customer-service\",\"definitionId\":\"calendar.daily\",\"definitionVersion\":\"1\"},\"enabled\":false},\"state\":\"disabled\",\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"actions\":[{\"operationId\":\"future0\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future1\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future2\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future3\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future4\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future5\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future6\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future7\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future8\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future9\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future10\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future11\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future12\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future13\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future14\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future15\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future16\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future17\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future18\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future19\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future20\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future21\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future22\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future23\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future24\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future25\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future26\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future27\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future28\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future29\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future30\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future31\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future32\",\"supported\":false,\"allowed\":false}]}"
+    },
+    {
+      "id": "scheduler-task-actions-current-advisory",
+      "schema": "SchedulerTask",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"desiredRevision\":\"2\",\"activeRevision\":\"1\",\"eTag\":\"\\\"task-2\\\"\",\"definition\":{\"name\":\"Desired new settings\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"state\":\"pending\",\"activeSnapshot\":{\"revision\":\"1\",\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"},\"actions\":[{\"operationId\":\"runSchedulerTaskNow\",\"supported\":true,\"allowed\":false,\"reasonCode\":\"management.scheduler.authorization_denied\"}]}"
+    },
+    {
+      "id": "scheduler-task-actions-duplicate-operation-refused",
+      "schema": "SchedulerTask",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"desiredRevision\":\"2\",\"activeRevision\":\"1\",\"eTag\":\"\\\"task-2\\\"\",\"definition\":{\"name\":\"Desired new settings\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"state\":\"pending\",\"activeSnapshot\":{\"revision\":\"1\",\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"},\"actions\":[{\"operationId\":\"runSchedulerTaskNow\",\"supported\":true,\"allowed\":false,\"reasonCode\":\"management.scheduler.authorization_denied\"},{\"operationId\":\"runSchedulerTaskNow\",\"supported\":true,\"allowed\":false,\"reasonCode\":\"management.scheduler.authorization_denied\"}]}"
+    },
+    {
+      "id": "scheduler-task-actions-unsupported-not-allowed",
+      "schema": "SchedulerTask",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"desiredRevision\":\"2\",\"activeRevision\":\"1\",\"eTag\":\"\\\"task-2\\\"\",\"definition\":{\"name\":\"Desired new settings\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"state\":\"pending\",\"activeSnapshot\":{\"revision\":\"1\",\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"},\"actions\":[{\"operationId\":\"runSchedulerTaskNow\",\"supported\":false,\"allowed\":true}]}"
+    },
+    {
+      "id": "scheduler-task-actions-explicit-null-refused",
+      "schema": "SchedulerTask",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"desiredRevision\":\"2\",\"activeRevision\":\"1\",\"eTag\":\"\\\"task-2\\\"\",\"definition\":{\"name\":\"Desired new settings\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"state\":\"pending\",\"activeSnapshot\":{\"revision\":\"1\",\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"},\"actions\":null}"
+    },
+    {
+      "id": "scheduler-task-actions-finite-bound",
+      "schema": "SchedulerTask",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"desiredRevision\":\"2\",\"activeRevision\":\"1\",\"eTag\":\"\\\"task-2\\\"\",\"definition\":{\"name\":\"Desired new settings\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"state\":\"pending\",\"activeSnapshot\":{\"revision\":\"1\",\"definition\":{\"name\":\"Daily customer check\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resource\":{\"kind\":\"constant\",\"constant\":\"Europe\"},\"inputMappings\":[{\"targetPath\":\"/PartitionId\",\"kind\":\"constant\",\"constantJson\":\"\\\"Europe\\\"\"}],\"jobConfiguration\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"configurationId\":\"customer.settings\",\"schemaVersion\":\"1\",\"releaseId\":\"88888888-8888-8888-8888-888888888888\",\"assignmentGeneration\":\"9007199254740993\"},\"executionProfileId\":\"app-default\",\"enabled\":false},\"configuredBy\":{\"kind\":\"user\",\"issuer\":\"https://issuer.example.invalid/v2.0\",\"subject\":\"operator-object\",\"displayName\":\"Demo operations\"},\"changedAtUtc\":\"2026-11-25T01:00:00.0000000Z\"},\"actions\":[{\"operationId\":\"future0\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future1\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future2\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future3\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future4\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future5\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future6\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future7\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future8\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future9\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future10\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future11\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future12\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future13\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future14\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future15\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future16\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future17\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future18\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future19\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future20\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future21\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future22\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future23\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future24\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future25\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future26\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future27\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future28\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future29\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future30\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future31\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future32\",\"supported\":false,\"allowed\":false}]}"
+    },
+    {
+      "id": "scheduler-run-actions-current-advisory",
+      "schema": "SchedulerRun",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"actions\":[{\"operationId\":\"cancelSchedulerRun\",\"supported\":true,\"allowed\":false,\"reasonCode\":\"management.scheduler.authorization_denied\"}]}"
+    },
+    {
+      "id": "scheduler-run-actions-duplicate-operation-refused",
+      "schema": "SchedulerRun",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"actions\":[{\"operationId\":\"cancelSchedulerRun\",\"supported\":true,\"allowed\":false,\"reasonCode\":\"management.scheduler.authorization_denied\"},{\"operationId\":\"cancelSchedulerRun\",\"supported\":true,\"allowed\":false,\"reasonCode\":\"management.scheduler.authorization_denied\"}]}"
+    },
+    {
+      "id": "scheduler-run-actions-unsupported-not-allowed",
+      "schema": "SchedulerRun",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"actions\":[{\"operationId\":\"cancelSchedulerRun\",\"supported\":false,\"allowed\":true}]}"
+    },
+    {
+      "id": "scheduler-run-actions-explicit-null-refused",
+      "schema": "SchedulerRun",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"actions\":null}"
+    },
+    {
+      "id": "scheduler-run-actions-finite-bound",
+      "schema": "SchedulerRun",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"actions\":[{\"operationId\":\"future0\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future1\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future2\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future3\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future4\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future5\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future6\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future7\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future8\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future9\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future10\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future11\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future12\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future13\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future14\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future15\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future16\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future17\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future18\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future19\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future20\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future21\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future22\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future23\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future24\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future25\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future26\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future27\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future28\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future29\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future30\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future31\",\"supported\":false,\"allowed\":false},{\"operationId\":\"future32\",\"supported\":false,\"allowed\":false}]}"
+    },
+    {
+      "id": "worker-session-waiting-compatible-missing-version",
+      "schema": "SchedulerWaitingObservation",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"commandVersion\":1,\"reasonCode\":\"noCompatibleWorkerVersion\"}"
+    },
+    {
+      "id": "worker-session-waiting-clear-is-scoped",
+      "schema": "SchedulerWaitingObservation",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"commandVersion\":1,\"reasonCode\":\"compatible\"}"
+    },
+    {
+      "id": "worker-session-waiting-arbitrary-reason-refused",
+      "schema": "SchedulerWaitingObservation",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"commandVersion\":1,\"reasonCode\":\"fleetDead\"}"
+    },
+    {
+      "id": "worker-session-waiting-forged-registration-refused",
+      "schema": "SchedulerWaitingObservation",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"commandVersion\":1,\"reasonCode\":\"compatible\",\"registrationId\":\"11111111-1111-1111-1111-111111111111\"}"
+    },
+    {
+      "id": "run-retains-one-actual-session-waiting-observation",
+      "schema": "SchedulerRun",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"workerWaitingReason\":\"noCompatibleWorkerVersion\",\"workerWaitingRegistrationId\":\"99999999-9999-9999-9999-999999999999\",\"workerWaitingReceivedAtUtc\":\"2026-11-28T10:00:00.0000000Z\"}"
+    },
+    {
+      "id": "run-session-waiting-cannot-lose-source",
+      "schema": "SchedulerRun",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"workerWaitingReason\":\"noCompatibleWorkerVersion\",\"workerWaitingReceivedAtUtc\":\"2026-11-28T10:00:00.0000000Z\"}"
+    },
+    {
+      "id": "run-session-waiting-invalid-registration",
+      "schema": "SchedulerRun",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"runId\":\"55555555-5555-5555-5555-555555555555\",\"taskId\":\"33333333-3333-3333-3333-333333333333\",\"taskRevision\":\"9007199254740993\",\"eventId\":\"44444444-4444-4444-4444-444444444444\",\"job\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"customer-service\",\"definitionId\":\"customer.dormancy\",\"definitionVersion\":\"1\"},\"resourceId\":\"Europe\",\"state\":\"retryPending\",\"createdAtUtc\":\"2026-11-25T01:00:00.0000000Z\",\"attemptCount\":\"9007199254740993\",\"nextAttemptAtUtc\":\"2026-11-25T01:01:00.0000000Z\",\"trigger\":{\"applicationId\":\"11111111-1111-1111-1111-111111111111\",\"triggerId\":\"22222222-2222-2222-2222-222222222222\"},\"workerWaitingReason\":\"noCompatibleWorkerVersion\",\"workerWaitingRegistrationId\":\"bad\",\"workerWaitingReceivedAtUtc\":\"2026-11-28T10:00:00.0000000Z\"}"
+    },
+    {
+      "id": "participation-presence-freshness-and-conflict-independent",
+      "schema": "CapabilityParticipation",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"registrationId\":\"99999999-9999-9999-9999-999999999999\",\"inventorySequence\":\"9007199254740993\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"receivedAtUtc\":\"2026-11-28T10:00:01.0000000Z\",\"availability\":\"available\",\"presence\":\"active\",\"observationState\":\"stale\",\"definitionState\":\"conflict\",\"reportedDefinitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "id": "participation-future-observation-state-is-inert",
+      "schema": "CapabilityParticipation",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"registrationId\":\"99999999-9999-9999-9999-999999999999\",\"inventorySequence\":\"9007199254740993\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"receivedAtUtc\":\"2026-11-28T10:00:01.0000000Z\",\"availability\":\"available\",\"presence\":\"futurePresence\",\"observationState\":\"stale\",\"definitionState\":\"futureAgreement\",\"reportedDefinitionDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "id": "participation-invalid-reported-digest",
+      "schema": "CapabilityParticipation",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"key\":{\"ownerApplication\":\"Demo.CountryData\",\"kind\":\"job\",\"executionScope\":\"billing\",\"definitionId\":\"close-year\",\"definitionVersion\":\"9007199254740993\"},\"registrationId\":\"99999999-9999-9999-9999-999999999999\",\"inventorySequence\":\"9007199254740993\",\"observedAtUtc\":\"2026-11-28T10:00:00.0000000Z\",\"receivedAtUtc\":\"2026-11-28T10:00:01.0000000Z\",\"availability\":\"available\",\"presence\":\"active\",\"observationState\":\"stale\",\"definitionState\":\"conflict\",\"reportedDefinitionDigest\":\"bad\"}"
+    },
+    {
+      "id": "scheduler-checkpoint-reference-is-an-exact-passive-original-boundary",
+      "schema": "CommandSchedulerCheckpointReference",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"runId\":\"11111111-1111-1111-1111-111111111111\",\"originalOperation\":{\"operationName\":\"Debit\",\"requestedScope\":\"ledger\",\"key\":\"original-key\"},\"contract\":{\"name\":\"ledger.checkpoint\",\"version\":1},\"originalAttemptId\":\"22222222-2222-2222-2222-222222222222\",\"boundary\":\"batch-1\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "id": "scheduler-continuation-retains-explicit-captured-checkpoint-reference",
+      "schema": "SchedulerAttemptCommand",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"commandVersion\":1,\"attemptId\":\"33333333-3333-3333-3333-333333333333\",\"registrationId\":\"44444444-4444-4444-4444-444444444444\",\"role\":\"continuation\",\"executionContract\":{\"name\":\"ledger.execution\",\"version\":1},\"build\":{\"applicationVersion\":\"2\",\"buildId\":\"build-b\",\"handlerId\":\"handler-b\"},\"ownershipGeneration\":\"2\",\"checkpoint\":{\"runId\":\"11111111-1111-1111-1111-111111111111\",\"originalOperation\":{\"operationName\":\"Debit\",\"requestedScope\":\"ledger\",\"key\":\"original-key\"},\"contract\":{\"name\":\"ledger.checkpoint\",\"version\":1},\"originalAttemptId\":\"22222222-2222-2222-2222-222222222222\",\"boundary\":\"batch-1\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}"
+    },
+    {
+      "id": "scheduler-continuation-without-captured-reference-is-closed-invalid",
+      "schema": "SchedulerAttemptCommand",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"commandVersion\":1,\"attemptId\":\"33333333-3333-3333-3333-333333333333\",\"registrationId\":\"44444444-4444-4444-4444-444444444444\",\"role\":\"continuation\",\"executionContract\":{\"name\":\"ledger.execution\",\"version\":1},\"build\":{\"applicationVersion\":\"2\",\"buildId\":\"build-b\",\"handlerId\":\"handler-b\"},\"ownershipGeneration\":\"2\"}"
+    },
+    {
+      "id": "scheduler-outcome-intent-retains-committed-business-failure-without-cleanup",
+      "schema": "SchedulerOutcomeIntent",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"55555555-5555-5555-5555-555555555555\",\"runId\":\"11111111-1111-1111-1111-111111111111\",\"attemptId\":\"22222222-2222-2222-2222-222222222222\",\"registrationId\":\"44444444-4444-4444-4444-444444444444\",\"executor\":{\"application\":\"Ledger\",\"environment\":\"Development\",\"issuer\":\"https://issuer\",\"subject\":\"worker\",\"bindingId\":\"binding\",\"profileId\":\"native\"},\"entered\":{\"commandVersion\":1,\"sequence\":\"2\",\"observedAtUtc\":\"2026-11-28T11:59:59.0000000Z\",\"phase\":\"entered\"},\"report\":{\"commandVersion\":1,\"sequence\":\"3\",\"observedAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"phase\":\"settled\",\"businessOutcome\":\"failed\",\"businessCompletion\":\"committed\",\"callbackSettled\":false}}"
+    },
+    {
+      "id": "scheduler-outcome-intent-cannot-invent-actual-callback-settlement",
+      "schema": "SchedulerOutcomeIntent",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"55555555-5555-5555-5555-555555555555\",\"runId\":\"11111111-1111-1111-1111-111111111111\",\"attemptId\":\"22222222-2222-2222-2222-222222222222\",\"registrationId\":\"44444444-4444-4444-4444-444444444444\",\"executor\":{\"application\":\"Ledger\",\"environment\":\"Development\",\"issuer\":\"https://issuer\",\"subject\":\"worker\",\"bindingId\":\"binding\",\"profileId\":\"native\"},\"entered\":{\"commandVersion\":1,\"sequence\":\"2\",\"observedAtUtc\":\"2026-11-28T11:59:59.0000000Z\",\"phase\":\"entered\"},\"report\":{\"commandVersion\":1,\"sequence\":\"3\",\"observedAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"phase\":\"settled\",\"businessOutcome\":\"succeeded\",\"businessCompletion\":\"committed\",\"callbackSettled\":true}}"
+    },
+    {
+      "id": "scheduler-outcome-intent-cannot-invent-actual-scope-cleanup",
+      "schema": "SchedulerOutcomeIntent",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"55555555-5555-5555-5555-555555555555\",\"runId\":\"11111111-1111-1111-1111-111111111111\",\"attemptId\":\"22222222-2222-2222-2222-222222222222\",\"registrationId\":\"44444444-4444-4444-4444-444444444444\",\"executor\":{\"application\":\"Ledger\",\"environment\":\"Development\",\"issuer\":\"https://issuer\",\"subject\":\"worker\",\"bindingId\":\"binding\",\"profileId\":\"native\"},\"entered\":{\"commandVersion\":1,\"sequence\":\"2\",\"observedAtUtc\":\"2026-11-28T11:59:59.0000000Z\",\"phase\":\"entered\"},\"report\":{\"commandVersion\":1,\"sequence\":\"3\",\"observedAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"phase\":\"settled\",\"businessOutcome\":\"succeeded\",\"businessCompletion\":\"committed\",\"callbackSettled\":false,\"cleanupSucceeded\":true}}"
+    },
+    {
+      "id": "scheduler-rm04-event-retains-original-id-and-semantic-content",
+      "schema": "SchedulerEventSubmission",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"55555555-5555-5555-5555-555555555555\",\"triggerId\":\"66666666-6666-6666-6666-666666666666\",\"command\":{\"commandVersion\":1,\"eventId\":\"77777777-7777-7777-7777-777777777777\",\"occurredAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"contract\":{\"name\":\"ledger.event\",\"version\":1},\"payloadJson\":\"{}\"}}"
+    },
+    {
+      "id": "scheduler-checkpoint-progress-is-durable-without-a-terminal-business-claim",
+      "schema": "SchedulerOutcomeIntent",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"applicationId\":\"55555555-5555-5555-5555-555555555555\",\"runId\":\"11111111-1111-1111-1111-111111111111\",\"attemptId\":\"22222222-2222-2222-2222-222222222222\",\"registrationId\":\"44444444-4444-4444-4444-444444444444\",\"executor\":{\"application\":\"Ledger\",\"environment\":\"Development\",\"issuer\":\"https://issuer\",\"subject\":\"worker\",\"bindingId\":\"binding\",\"profileId\":\"native\"},\"entered\":{\"commandVersion\":1,\"sequence\":\"2\",\"observedAtUtc\":\"2026-11-28T11:59:59.0000000Z\",\"phase\":\"entered\"},\"report\":{\"commandVersion\":1,\"sequence\":\"5\",\"observedAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"phase\":\"progress\",\"progress\":{\"completed\":\"7\",\"message\":\"Committed checkpoint\"}}}"
+    },
+    {
+      "id": "scheduler-checkpoint-progress-cannot-invent-terminal-business-completion",
+      "schema": "SchedulerOutcomeIntent",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"applicationId\":\"55555555-5555-5555-5555-555555555555\",\"runId\":\"11111111-1111-1111-1111-111111111111\",\"attemptId\":\"22222222-2222-2222-2222-222222222222\",\"registrationId\":\"44444444-4444-4444-4444-444444444444\",\"executor\":{\"application\":\"Ledger\",\"environment\":\"Development\",\"issuer\":\"https://issuer\",\"subject\":\"worker\",\"bindingId\":\"binding\",\"profileId\":\"native\"},\"entered\":{\"commandVersion\":1,\"sequence\":\"2\",\"observedAtUtc\":\"2026-11-28T11:59:59.0000000Z\",\"phase\":\"entered\"},\"report\":{\"commandVersion\":1,\"sequence\":\"5\",\"observedAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"phase\":\"progress\",\"businessCompletion\":\"committed\",\"progress\":{\"completed\":\"7\"}}}"
+    },
+    {
+      "id": "scheduler-settlement-retains-actual-entry-without-inventing-invocation-time",
+      "schema": "SchedulerAttemptReport",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"commandVersion\":1,\"sequence\":\"4\",\"observedAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"phase\":\"settled\",\"businessOutcome\":\"failed\",\"businessCompletion\":\"unknown\",\"callbackSettled\":true,\"cleanupSucceeded\":true,\"callbackEntered\":true}"
+    },
+    {
+      "id": "scheduler-no-entry-settlement-explicitly-releases-potential-start",
+      "schema": "SchedulerAttemptReport",
+      "direction": "request",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"commandVersion\":1,\"sequence\":\"3\",\"observedAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"phase\":\"settled\",\"businessOutcome\":\"deferred\",\"businessCompletion\":\"notCommitted\",\"callbackSettled\":true,\"cleanupSucceeded\":true,\"callbackEntered\":false}"
+    },
+    {
+      "id": "scheduler-entered-report-cannot-also-claim-no-entry",
+      "schema": "SchedulerAttemptReport",
+      "direction": "request",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"commandVersion\":1,\"sequence\":\"2\",\"observedAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"phase\":\"entered\",\"callbackEntered\":false}"
+    },
+    {
+      "id": "scheduler-actual-start-observation-does-not-manufacture-entry-time",
+      "schema": "SchedulerAttempt",
+      "direction": "response",
+      "valid": true,
+      "schemaValid": true,
+      "json": "{\"runId\":\"11111111-1111-1111-1111-111111111111\",\"attemptId\":\"22222222-2222-2222-2222-222222222222\",\"number\":\"1\",\"role\":\"execution\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-28T11:59:59.0000000Z\",\"build\":{\"applicationVersion\":\"1\",\"buildId\":\"build-a\",\"handlerId\":\"handler-a\"},\"executor\":{\"application\":\"Ledger\",\"environment\":\"Development\",\"issuer\":\"https://issuer\",\"subject\":\"worker\",\"bindingId\":\"binding\",\"profileId\":\"native\"},\"registrationId\":\"33333333-3333-3333-3333-333333333333\",\"effectivePolicy\":\"policy\",\"sequence\":\"4\",\"businessCompletion\":\"unknown\",\"callbackSettled\":true,\"cleanupSucceeded\":false,\"callbackEntered\":true}"
+    },
+    {
+      "id": "scheduler-no-entry-observation-cannot-retain-an-invocation-timestamp",
+      "schema": "SchedulerAttempt",
+      "direction": "response",
+      "valid": false,
+      "schemaValid": false,
+      "json": "{\"runId\":\"11111111-1111-1111-1111-111111111111\",\"attemptId\":\"22222222-2222-2222-2222-222222222222\",\"number\":\"1\",\"role\":\"execution\",\"state\":\"settled\",\"admittedAtUtc\":\"2026-11-28T11:59:59.0000000Z\",\"enteredAtUtc\":\"2026-11-28T12:00:00.0000000Z\",\"build\":{\"applicationVersion\":\"1\",\"buildId\":\"build-a\",\"handlerId\":\"handler-a\"},\"executor\":{\"application\":\"Ledger\",\"environment\":\"Development\",\"issuer\":\"https://issuer\",\"subject\":\"worker\",\"bindingId\":\"binding\",\"profileId\":\"native\"},\"registrationId\":\"33333333-3333-3333-3333-333333333333\",\"effectivePolicy\":\"policy\",\"sequence\":\"4\",\"businessCompletion\":\"notCommitted\",\"callbackSettled\":true,\"cleanupSucceeded\":true,\"callbackEntered\":false}"
     }
   ]
 }

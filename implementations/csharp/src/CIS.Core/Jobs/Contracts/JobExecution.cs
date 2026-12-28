@@ -116,6 +116,7 @@ public sealed class ScheduledJobResult
 /// <summary>Explicit per-invocation data; the runtime owns the actual callback and services lifetime.</summary>
 public sealed class JobExecutionContext
 {
+    private object? capturedSettings;
     /// <summary>Copies references to the exact definition, lease, independently owned services and immutable settings.</summary>
     public JobExecutionContext(JobDefinition definition, string resourceId, ICoordinationLease lease,
         IServiceProvider services, JobExecutionSettings settings, AdmittedJobRun? admittedRun = null)
@@ -172,6 +173,36 @@ public sealed class JobExecutionContext
     public AdmittedJobRun? AdmittedRun
     {
         get;
+    }
+
+    /// <summary>Gets the runtime's actual callback invocation observation; absence never establishes entry.</summary>
+    public DateTimeOffset? CallbackEnteredAtUtc
+    {
+        get; private set;
+    }
+
+    internal void ObserveCallbackEntry(DateTimeOffset observedAtUtc)
+    {
+        if (CallbackEnteredAtUtc is not null)
+        {
+            throw new InvalidOperationException("Observe one actual callback invocation for this execution context.");
+        }
+        CallbackEnteredAtUtc = observedAtUtc.ToUniversalTime();
+    }
+
+    /// <summary>Returns the binding's detached exact-type business settings; the live Configuration root is unaffected.</summary>
+    public T CapturedSettings<T>() where T : class, CIS.Configuration.IConfigurationObject
+        => capturedSettings is T value && value.GetType() == typeof(T) ? value
+            : throw new InvalidOperationException("This exact captured business settings type was not selected by the job binding.");
+
+    internal void SetCapturedSettings(object value)
+    {
+        if (capturedSettings is not null)
+        {
+            throw new InvalidOperationException("Captured settings are bound once for one invocation.");
+        }
+
+        capturedSettings = value;
     }
 }
 

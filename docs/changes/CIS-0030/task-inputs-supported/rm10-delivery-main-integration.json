@@ -1,0 +1,26 @@
+{
+  "tasks": [
+    {
+      "title": "Integrate completed Scheduler delivery with current main",
+      "scopeIds": [
+        "scheduler",
+        "integration",
+        "portal"
+      ],
+      "paths": [
+        "implementations/csharp/applications/CIS.Management.Service",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "implementations/typescript/applications/management-portal",
+        "docs/changes/CIS-0030",
+        "docs/modules/management"
+      ],
+      "dependsOn": [
+        "WORK-170"
+      ],
+      "complexity": "medium",
+      "category": "integration",
+      "acceptanceCriteria": "Prepare the user-requested Scheduler delivery branch atop current main, preserving merged RM11 fixes and every primary/user edit. Correct explicit migration from the actual merged-main v11 layout without treating corrupt partial Scheduler metadata as a fresh installation. Preserve prior qualified results and the no-main-merge boundary; no unrelated RuleEngine changes or private launch settings in the delivery delta.",
+      "validation": "Use existing native migration fixture for true main v11 with no Scheduler tables, idempotence and partial-layout refusal. Build affected projects and run meaningful focused migration/discovery checks under an eligible bounded owner; review exact main-to-branch diff and preserved RuleEngine browser paths. Reuse final unchanged-input evidence without rerunning completed accepted adoption tests. All already-performed delivery intake, agents and checks consume redistributed unused existing time/attempts; no resource increase."
+    }
+  ]
+}

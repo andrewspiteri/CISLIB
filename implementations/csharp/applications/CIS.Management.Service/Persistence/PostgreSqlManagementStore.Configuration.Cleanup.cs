@@ -32,6 +32,7 @@ public sealed partial class PostgreSqlManagementStore
                 WHERE NOT r.pinned
                     AND NOT EXISTS(SELECT 1 FROM {Table("configuration_assignment")} a WHERE a.default_release_id=r.release_id)
                     AND NOT EXISTS(SELECT 1 FROM {Table("configuration_override")} o WHERE o.release_id=r.release_id)
+                    AND NOT EXISTS(SELECT 1 FROM {Table("scheduler_settings_reference")} s WHERE s.release_id=r.release_id)
             ), ranked AS (
                 SELECT release_id,row_number() OVER(PARTITION BY binding_id ORDER BY created_at DESC,release_id DESC) AS position
                 FROM eligible

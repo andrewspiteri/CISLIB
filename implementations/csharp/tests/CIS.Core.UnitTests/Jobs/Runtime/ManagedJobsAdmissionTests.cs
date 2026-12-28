@@ -238,11 +238,14 @@ public sealed class ManagedJobsAdmissionTests
     [DataRow("initialScope", 0)]
     [DataRow("acquisition", 1)]
     [DataRow("workScope", 1)]
+    [DataRow("durableAdmission", 1)]
     public async Task ScheduledOccurrenceRechecksAtRealAdmissionAfterEachAwaitedBoundary(string boundary, int acquisitions)
     {
         var admission = new ManualManagedWorkAdmission();
         Ready(admission, 1);
-        await using var fixture = new ScheduledDispatcherFixture(managedAdmission: admission);
+        await using var fixture = new ScheduledDispatcherFixture(managedAdmission: admission,
+            configureBinding: binding => binding.WithExecutionContract(new(ControlledJobAttemptEntry.Contract,
+                [ControlledJobAttemptEntry.Contract], [], operationName: "Dormancy")));
         fixture.AdmissionSource.Validate = (_, _) =>
         {
             if (boundary == "source")
@@ -271,7 +274,17 @@ public sealed class ManagedJobsAdmissionTests
         await fixture.Runtime.StartAsync();
         JobConfigurationSnapshot retained = fixture.Runtime.Configuration;
 
-        ScheduledJobResult result = await fixture.Dispatcher.DispatchAsync(fixture.Run());
+        var entry = new ControlledJobAttemptEntry
+        {
+            Admit = _ =>
+            {
+                Close(admission, 2);
+                return ValueTask.FromResult(new JobAttemptAdmission(JobAttemptAdmissionDisposition.Admitted,
+                    new ControlledJobAttemptEntry()));
+            }
+        };
+        ScheduledJobResult result = await fixture.Dispatcher.DispatchAsync(fixture.Run(
+            attemptEntry: boundary == "durableAdmission" ? entry : null));
 
         Assert.AreEqual(ScheduledJobOutcome.Deferred, result.Outcome);
         Assert.AreEqual(acquisitions, fixture.Acquisitions);

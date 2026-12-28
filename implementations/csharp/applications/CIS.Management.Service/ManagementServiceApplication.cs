@@ -33,6 +33,7 @@ public static partial class ManagementServiceApplication
             AddDatabase(builder.Services, options);
             frozenSecurity = ManagementSecurityComposition.Configure(builder, security,
                 policy => ConfigureMetadataSecurity(policy, options));
+            options.Scheduler?.ValidateNativeBindings(frozenSecurity);
             ConfigureMetadata(builder, options);
             builder.Services.AddScoped<PostgreSqlManagementBackend>();
             builder.Services.AddScoped<IManagementBackend>(root => root.GetRequiredService<PostgreSqlManagementBackend>());
@@ -93,6 +94,8 @@ public static partial class ManagementServiceApplication
     static partial void ConfigureMetadata(CISApplicationBuilder builder, ManagementServiceOptions options);
     static partial void ConfigureMetadataSecurity(SecurityOptions policy, ManagementServiceOptions options);
     static partial void ConfigureConfiguration(CISApplicationBuilder builder, ManagementServiceOptions options);
+    static partial void ConfigureScheduler(CISApplicationBuilder builder, ManagementServiceOptions options);
+    static partial void ConfigureSchedulerSecurity(SecurityOptions policy, ManagementServiceOptions options);
 
     private sealed class Migration(ILocalTransactionFactory transactions, ManagementServiceOptions options) : IStartable
     {

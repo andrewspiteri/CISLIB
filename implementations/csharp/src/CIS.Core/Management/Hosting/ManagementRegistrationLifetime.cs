@@ -7,6 +7,7 @@ internal sealed class ManagementRegistrationLifetime
     private TaskCompletionSource construction = Completed();
     private ManagementRegistration? runtime;
     private ManagedWorkAdmission? admission;
+    private ManagementSchedulerWorker? schedulerWorker;
     private Task? stop;
     private int constructors;
     private bool closing;
@@ -95,11 +96,13 @@ internal sealed class ManagementRegistrationLifetime
     {
         ManagementRegistration? current;
         ManagedWorkAdmission? selected;
+        ManagementSchedulerWorker? worker;
         lock (gate)
         {
             closing = true;
             current = runtime;
             selected = admission;
+            worker = schedulerWorker;
         }
         try
         {
@@ -107,7 +110,32 @@ internal sealed class ManagementRegistrationLifetime
         }
         finally
         {
-            current?.BeginStopping();
+            try
+            {
+                worker?.BeginStopping();
+            }
+            finally
+            {
+                current?.BeginStopping();
+            }
+        }
+    }
+
+    internal void BindSchedulerWorker(ManagementSchedulerWorker worker)
+    {
+        bool close;
+        lock (gate)
+        {
+            if (schedulerWorker is not null && !ReferenceEquals(schedulerWorker, worker))
+            {
+                throw new InvalidOperationException("Select one actual optional Scheduler worker owner.");
+            }
+            schedulerWorker = worker;
+            close = closing;
+        }
+        if (close)
+        {
+            worker.BeginStopping();
         }
     }
 
@@ -150,7 +178,36 @@ internal sealed class ManagementRegistrationLifetime
             }
             if (current is not null)
             {
-                await current.StopAsync().ConfigureAwait(false);
+                ManagementSchedulerWorker? worker;
+                lock (gate) { worker = schedulerWorker; }
+                Task reporting;
+                try { reporting = current.StopAsync(); }
+                catch (Exception error) { reporting = Task.FromException(error); }
+                Task work;
+                try { work = worker?.DisposeAsync().AsTask() ?? Task.CompletedTask; }
+                catch (Exception error) { work = Task.FromException(error); }
+                Task joined = Task.WhenAll(reporting, work);
+                try
+                {
+                    await joined.ConfigureAwait(false);
+                }
+                catch
+                {
+                    if (joined.Exception is { InnerExceptions.Count: > 1 } failures)
+                    {
+                        throw failures;
+                    }
+                    throw;
+                }
+            }
+            else
+            {
+                ManagementSchedulerWorker? worker;
+                lock (gate) { worker = schedulerWorker; }
+                if (worker is not null)
+                {
+                    await worker.DisposeAsync().ConfigureAwait(false);
+                }
             }
             completion.TrySetResult();
         }

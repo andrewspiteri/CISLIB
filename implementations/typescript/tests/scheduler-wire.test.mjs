@@ -9,7 +9,7 @@ import {
 import { parseWireJson } from "../packages/management-client/dist/wire-json.js";
 
 const catalog = JSON.parse(await readFile(new URL("../../../conformance/management/v1/scheduler-cases.json", import.meta.url), "utf8"));
-assert.equal(catalog.caseCount, 98);
+assert.equal(catalog.caseCount, 176);
 assert.equal(catalog.cases.length, catalog.caseCount);
 for (const vector of catalog.cases) {
   test("portable scheduler semantics: " + vector.id, async () => {
@@ -29,6 +29,70 @@ const fixture = id => JSON.parse(catalog.cases.find(row => row.id === id).json);
 const capsule = () => fixture("scheduler-capsule-existing-command-and-original-business-key");
 const attempt = () => fixture("scheduler-recovery-number-is-not-business-retry-ceiling");
 const run = () => fixture("scheduler-run-attempt-counter-is-lossless");
+
+test("attempt progress retains exact large counters and unknown total with legacy omission", async () => {
+  const original = attempt();
+  assert.equal(Object.hasOwn(original, "progress"), false);
+  const progress = { completed: "9007199254740993", message: "Committed batch" };
+  const decoded = await decodeScheduler("SchedulerAttempt", await encodeScheduler("SchedulerAttempt", { ...original, progress }, "response"), "response");
+  assert.deepEqual(decoded.progress, progress);
+  assert.equal(Object.hasOwn(decoded.progress, "total"), false);
+  await assert.rejects(encodeScheduler("SchedulerAttempt", { ...original, progress: { completed: "2", total: "1" } }, "response"), SchedulerWireError);
+});
+
+test("callback entry omission stays unknown and a settled true fact needs no invented timestamp", async () => {
+  const original = attempt();
+  assert.equal(Object.hasOwn(original, "callbackEntered"), false);
+  const settlement = { commandVersion: 1, sequence: "4", observedAtUtc: "2026-11-28T12:00:00.0000000Z", phase: "settled",
+    businessOutcome: "failed", businessCompletion: "unknown", callbackSettled: true, cleanupSucceeded: true };
+  assert.equal(Object.hasOwn(await decodeScheduler("SchedulerAttemptReport",
+    await encodeScheduler("SchedulerAttemptReport", settlement, "request"), "request"), "callbackEntered"), false);
+  const actual = await decodeScheduler("SchedulerAttemptReport",
+    await encodeScheduler("SchedulerAttemptReport", { ...settlement, callbackEntered: true }, "request"), "request");
+  assert.equal(actual.callbackEntered, true);
+  const observed = { ...original, state: "settled", callbackEntered: true }; delete observed.enteredAtUtc;
+  const decoded = await decodeScheduler("SchedulerAttempt", await encodeScheduler("SchedulerAttempt", observed, "response"), "response");
+  assert.equal(decoded.callbackEntered, true); assert.equal(Object.hasOwn(decoded, "enteredAtUtc"), false);
+  const noEntry = { ...settlement, businessCompletion: "notCommitted", callbackEntered: false };
+  assert.equal((await decodeScheduler("SchedulerAttemptReport",
+    await encodeScheduler("SchedulerAttemptReport", noEntry, "request"), "request")).callbackEntered, false);
+  for (const change of [{ businessCompletion: "committed" }, { phase: "entered" }, { callbackSettled: false }]) {
+    await assert.rejects(encodeScheduler("SchedulerAttemptReport", { ...noEntry, ...change }, "request"), SchedulerWireError);
+  }
+  await assert.rejects(encodeScheduler("SchedulerAttempt", { ...observed, callbackEntered: false }, "response"), SchedulerWireError);
+});
+
+test("scheduler actions are optional detached advisory data across all observation models", async () => {
+  for (const kind of ["Trigger", "Task", "Run"]) {
+    const value = fixture("scheduler-" + kind.toLowerCase() + "-actions-current-advisory");
+    const bytes = await encodeScheduler("Scheduler" + kind, value, "response");
+    value.actions[0].allowed = true;
+    const decoded = await decodeScheduler("Scheduler" + kind, bytes, "response");
+    assert.equal(decoded.actions[0].allowed, false);
+    assert.ok(Object.isFrozen(decoded.actions));
+    assert.ok(Object.isFrozen(decoded.actions[0]));
+    delete value.actions;
+    assert.equal(Object.hasOwn(await decodeScheduler("Scheduler" + kind,
+      await encodeScheduler("Scheduler" + kind, value, "response"), "response"), "actions"), false);
+  }
+});
+
+test("typed original result metadata is explicit, requires its operation, and preserves legacy omission", async () => {
+  const legacy = { currentContract: { name: "job.execution", version: 1 },
+    supportedStarts: [{ name: "job.execution", version: 1 }], supportedRecoveries: [], operationName: "AdmittedJob" };
+  for (const [schema, direction] of [["JobExecutionSupport", "response"], ["CommandJobExecutionSupport", "request"]]) {
+    const bytes = await encodeScheduler(schema, legacy, direction);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(bytes)), legacy);
+    assert.equal(new TextDecoder().decode(bytes).includes("originalResultContract"), false);
+    const typed = { ...legacy, originalResultContract: { name: "job.original-result", version: 3 } };
+    const decoded = await decodeScheduler(schema, await encodeScheduler(schema, typed, direction), direction);
+    assert.deepEqual(decoded.originalResultContract, typed.originalResultContract);
+    assert.ok(Object.isFrozen(decoded.originalResultContract));
+    const missing = { ...typed }; delete missing.operationName;
+    await assert.rejects(decodeScheduler(schema, JSON.stringify(missing), direction), SchedulerWireError);
+    await assert.rejects(decodeScheduler(schema, JSON.stringify({ ...legacy, originalResultContract: null }), direction), SchedulerWireError);
+  }
+});
 
 test("wire capture is deeply immutable and does not retain the mutable encode input", async () => {
   const value = fixture("scheduler-capability-logical-job-definition");
@@ -87,6 +151,27 @@ test("capsule identity and one attempt page cannot describe a different run or e
     value => { value.capsule.trigger.triggerId = value.run.runId; }, value => { value.capsule.job.definitionVersion = "2"; }]) {
     const changed = structuredClone(detail); mutate(changed);
     await assert.rejects(decodeScheduler("SchedulerRunDetail", JSON.stringify(changed), "response"), SchedulerWireError);
+  }
+});
+
+test("established original attribution matches every known build and executor field in the returned attempt page", async () => {
+  for (const mutate of [
+    value => { value.build.applicationVersion = "another-version"; },
+    value => { value.build.buildId = "another-build"; },
+    value => { value.build.handlerId = "another-handler"; },
+    value => { value.build.sourceRevision = "another-source"; },
+    value => { value.executor.application = "Another.Application"; },
+    value => { value.executor.environment = "AnotherEnvironment"; },
+    value => { value.executor.issuer = "https://another-issuer.invalid"; },
+    value => { value.executor.subject = "another-subject"; },
+    value => { value.executor.bindingId = "another-binding"; },
+    value => { value.executor.profileId = "another-profile"; }
+  ]) {
+    const value = fixture("scheduler-run-original-provenance-matches-in-page-attempt");
+    mutate(value.originalEffectProvenance);
+    assert.notDeepEqual([value.originalEffectProvenance.build, value.originalEffectProvenance.executor],
+      [value.attempts[0].build, value.attempts[0].executor]);
+    await assert.rejects(decodeScheduler("SchedulerRunDetail", JSON.stringify(value), "response"), SchedulerWireError);
   }
 });
 

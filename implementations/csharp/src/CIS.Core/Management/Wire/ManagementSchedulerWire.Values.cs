@@ -44,6 +44,7 @@ public static partial class ManagementSchedulerWire
         [typeof(ManagementSchedulerTaskDraft)] = TaskDraft,
         [typeof(ManagementSchedulerTrigger)] = Trigger,
         [typeof(ManagementSchedulerTask)] = Task,
+        [typeof(ManagementSchedulerTaskSnapshot)] = TaskSnapshot,
         [typeof(ManagementSchedulerTriggerCommand)] = TriggerCommand,
         [typeof(ManagementSchedulerTaskCommand)] = TaskCommand,
         [typeof(ManagementSchedulerStateCommand)] = StateCommand,
@@ -56,10 +57,17 @@ public static partial class ManagementSchedulerWire
         [typeof(ManagementSchedulerRunCapsule)] = Capsule,
         [typeof(ManagementSchedulerRun)] = Run,
         [typeof(ManagementSchedulerAttempt)] = Attempt,
+        [typeof(ManagementSchedulerEffectProvenance)] = EffectProvenance,
         [typeof(ManagementSchedulerProgress)] = Progress,
         [typeof(ManagementSchedulerAttemptReport)] = AttemptReport,
         [typeof(ManagementSchedulerAttemptCommand)] = AttemptCommand,
+        [typeof(ManagementSchedulerCheckpointReference)] = Checkpoint,
+        [typeof(ManagementSchedulerEventSubmission)] = EventSubmission,
+        [typeof(ManagementSchedulerOutcomeIntent)] = OutcomeIntent,
         [typeof(ManagementSchedulerAttemptAdmission)] = AttemptAdmission,
+        [typeof(ManagementSchedulerReconciliationCommand)] = ReconciliationCommand,
+        [typeof(ManagementSchedulerWaitingObservation)] = WaitingObservation,
+        [typeof(ManagementSchedulerReconciliationResult)] = ReconciliationResult,
         [typeof(ManagementSchedulerRunDetail)] = RunDetail,
         [typeof(ManagementSchedulerEvent)] = Event,
         [typeof(ManagementSchedulerHistoryQuery)] = History,
@@ -80,7 +88,9 @@ public static partial class ManagementSchedulerWire
         typeof(ManagementSchedulerTriggerCommand), typeof(ManagementSchedulerTaskCommand),
         typeof(ManagementSchedulerStateCommand), typeof(ManagementSchedulerTaskPreviewCommand),
         typeof(ManagementSchedulerCalendarPreviewCommand), typeof(ManagementSchedulerEventCommand),
-        typeof(ManagementSchedulerManualRunCommand), typeof(ManagementSchedulerAttemptReport), typeof(ManagementSchedulerAttemptCommand)
+        typeof(ManagementSchedulerManualRunCommand), typeof(ManagementSchedulerAttemptReport), typeof(ManagementSchedulerAttemptCommand),
+        typeof(ManagementSchedulerReconciliationCommand), typeof(ManagementSchedulerWaitingObservation),
+        typeof(ManagementSchedulerEventSubmission), typeof(ManagementSchedulerOutcomeIntent)
     ];
 
     private static readonly HashSet<Type> Fragments =
@@ -92,7 +102,8 @@ public static partial class ManagementSchedulerWire
         typeof(ManagementSchedulerSettingsSelection), typeof(ManagementSchedulerExecutionSettings),
         typeof(ManagementSchedulerInputMapping), typeof(ManagementSchedulerResourceMapping),
         typeof(ManagementSchedulerRetryPolicy), typeof(ManagementSchedulerCalendar), typeof(ManagementSchedulerTriggerDraft),
-        typeof(ManagementSchedulerTaskDraft), typeof(ManagementSchedulerProgress), typeof(ManagementSchedulerHistoryQuery)
+        typeof(ManagementSchedulerTaskDraft), typeof(ManagementSchedulerProgress), typeof(ManagementSchedulerHistoryQuery),
+        typeof(ManagementSchedulerCheckpointReference)
     ];
 
     private static void Supported(Type type, bool request)
@@ -246,7 +257,7 @@ public static partial class ManagementSchedulerWire
     }
     private static void ExecutionSupport(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
     {
-        Shape(value, closed, ["currentContract", "supportedStarts", "supportedRecoveries"], "checkpointContract", "operationName");
+        Shape(value, closed, ["currentContract", "supportedStarts", "supportedRecoveries"], "checkpointContract", "operationName", "originalResultContract");
         Contract(Field(value, "currentContract"), closed, limits);
         var current = Field(value, "currentContract").Deserialize<MessageContract>(Json)!;
         var starts = new HashSet<MessageContract>();
@@ -264,6 +275,11 @@ public static partial class ManagementSchedulerWire
         }
         Optional(value, "checkpointContract", item => Contract(item, closed, limits));
         Optional(value, "operationName", _ => OperationText.Alias(Text(value, "operationName"), "operationName"));
+        Optional(value, "originalResultContract", item =>
+        {
+            Require(Has(value, "operationName"));
+            Contract(item, closed, limits);
+        });
     }
     private static void PageOf<T>(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
     {

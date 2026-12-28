@@ -1,0 +1,104 @@
+{
+  "status": "APPROVED_ALLOCATED",
+  "changeId": "CIS-0030",
+  "additionalSeconds": 230400,
+  "additionalAttempts": 72,
+  "totalSeconds": 662400,
+  "totalAttempts": 200,
+  "totalRestorationSeconds": 18000,
+  "totalRestorationAttempts": 5,
+  "storageMaximumBytes": 6442450944,
+  "restorationBytes": 67108864,
+  "dockerMaximumBytes": 2147483648,
+  "alreadyPerformedIntakeIncluded": true,
+  "preserveHistoricalCosts": true,
+  "ordinaryTaskBudgets": [
+    {
+      "taskId": "WORK-204",
+      "hours": 5,
+      "attempts": 6
+    },
+    {
+      "taskId": "WORK-157",
+      "hours": 7,
+      "attempts": 6
+    },
+    {
+      "taskId": "WORK-172",
+      "hours": 3,
+      "attempts": 4
+    },
+    {
+      "taskId": "WORK-158",
+      "hours": 6,
+      "attempts": 6
+    },
+    {
+      "taskId": "WORK-160",
+      "hours": 6,
+      "attempts": 6
+    },
+    {
+      "taskId": "WORK-161",
+      "hours": 5,
+      "attempts": 6
+    },
+    {
+      "taskId": "WORK-159",
+      "hours": 5,
+      "attempts": 6
+    },
+    {
+      "taskId": "WORK-162",
+      "hours": 5,
+      "attempts": 6
+    },
+    {
+      "taskId": "WORK-169",
+      "hours": 4,
+      "attempts": 5
+    },
+    {
+      "taskId": "WORK-175",
+      "hours": 3,
+      "attempts": 4
+    },
+    {
+      "taskId": "WORK-165",
+      "hours": 5,
+      "attempts": 5
+    },
+    {
+      "taskId": "WORK-166",
+      "hours": 4,
+      "attempts": 4
+    },
+    {
+      "taskId": "WORK-170",
+      "hours": 2,
+      "attempts": 2
+    }
+  ],
+  "allocationRule": "Budgets are one shared allocation, not per-agent grants. Resolve current accounting ancestry and add each group once to its existing canonical owner; do not allocate both a parent and its leaves or reset earlier consumption. Remaining original allowance is retained. No native build/test/run before amendment and eligible owner admission.",
+  "decisionReference": "USER-RM10-PROFILE-PLAN-64H72-20261127",
+  "authorityAmendmentApplied": true,
+  "allocatedCurrentRoots": [
+    "WORK-204",
+    "WORK-040",
+    "WORK-090",
+    "WORK-140",
+    "WORK-100-BACKOFFICE",
+    "WORK-110"
+  ],
+  "remainingAllocationHold": null,
+  "appliedAllocation": "rm10-owner-delta-allocation.json",
+  "allocationProof": "rm10-cis-accounting-repair.md",
+  "sourceRepairSubset": {
+    "change": "CIS-0006",
+    "repository": "change-impact-studio",
+    "hours": 2,
+    "attempts": 4,
+    "decisionReference": "USER-RM10-CIS-REPAIR-2H4-20261127",
+    "rule": "Subtract onehour/twoattempts each from future157/160; productordinary60h/66attempts plus source2h/4attempts retains original62h/70ordinary. Globalrestoration and64h/72increment unchanged. Source900seconds is a stricter internalfence inside its2h allocation."
+  }
+}

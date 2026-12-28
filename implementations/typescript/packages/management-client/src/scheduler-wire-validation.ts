@@ -15,7 +15,7 @@ const maxTicks = 42336000000000n;
 export function validateScheduler(schema: SchedulerSchema, value: unknown, request: boolean, limits: SchedulerWireLimits,
   checks: SchedulerIntegrityCheck[], nonIntegerNumbers: ReadonlySet<string>, rawValues: ReadonlyMap<string, string>): void {
   const command = schema.startsWith("Command") || schema.endsWith("Command")
-    || ["SchedulerAttemptReport", "SchedulerHistoryQuery", "CapabilityQuery"].includes(schema);
+    || ["SchedulerAttemptReport", "SchedulerHistoryQuery", "CapabilityQuery", "SchedulerWaitingObservation", "SchedulerEventSubmission", "SchedulerOutcomeIntent"].includes(schema);
   if (request !== command) { throw new TypeError("Select the declared scheduler request or response direction."); }
   const validator = new SchedulerValidator(request, limits, checks, nonIntegerNumbers, rawValues);
   validator.index(value, "");
@@ -71,6 +71,7 @@ class SchedulerValidator {
       case "SchedulerActor": this.actor(value); return;
       case "SchedulerTrigger": this.trigger(value); return;
       case "SchedulerTask": this.task(value); return;
+      case "SchedulerTaskSnapshot": this.taskSnapshot(value); return;
       case "SchedulerTriggerCommand": this.triggerCommand(value); return;
       case "SchedulerTaskCommand": this.taskCommand(value); return;
       case "SchedulerStateCommand": this.stateCommand(value, ["enable", "disable", "retire", "activate", "resume", "cancel"]); return;
@@ -90,8 +91,35 @@ class SchedulerValidator {
       case "SchedulerAttempt": this.attempt(value); return;
       case "SchedulerAttemptReport": this.report(value); return;
       case "SchedulerAttemptCommand": this.attemptCommand(value); return;
+      case "SchedulerCheckpointReference": this.checkpoint(value); return;
+      case "SchedulerEventSubmission": {
+        const row = this.shape(value, ["applicationId", "triggerId", "command"], [], true);
+        id(row.applicationId); id(row.triggerId); this.eventCommand(row.command); return;
+      }
+      case "SchedulerOutcomeIntent": {
+        const row = this.shape(value, ["applicationId", "runId", "attemptId", "registrationId", "executor", "entered", "report"], [], true);
+        id(row.applicationId); id(row.runId); id(row.attemptId); id(row.registrationId); this.identity(row.executor); this.report(row.report);
+        const entered = this.shape(row.entered, ["commandVersion", "sequence", "observedAtUtc", "phase"], [], true);
+        this.report(entered); need(entered.sequence === "2" && entered.phase === "entered");
+        const report = row.report as Row;
+        if (report.phase === "progress") {
+          need(BigInt(report.sequence as string) >= 5n && has(report, "progress")
+            && !["businessCompletion", "businessOutcome", "callbackSettled", "cleanupSucceeded", "summaryJson", "durationMs"].some(name => has(report, name)));
+          return;
+        }
+        need(report.phase === "settled" && report.sequence === "3" && report.businessCompletion === "committed"
+          && ["succeeded", "failed", "cancelled"].includes(report.businessOutcome as string) && report.callbackSettled === false
+          && !["cleanupSucceeded", "progress", "summaryJson", "durationMs"].some(name => has(report, name))); return;
+      }
       case "SchedulerAttemptAdmission": this.admission(value); return;
       case "SchedulerRunDetail": this.runDetail(value); return;
+      case "SchedulerEffectProvenance": this.effectProvenance(value); return;
+      case "SchedulerReconciliationCommand": this.reconciliationCommand(value); return;
+      case "SchedulerReconciliationResult": this.reconciliationResult(value); return;
+      case "SchedulerWaitingObservation": {
+        const row = this.shape(value, ["commandVersion", "reasonCode"]); this.command(row);
+        need(row.reasonCode === "noCompatibleWorkerVersion" || row.reasonCode === "compatible"); return;
+      }
       case "SchedulerEvent": this.event(value); return;
       case "SchedulerHistoryQuery": this.history(value); return;
       case "SchedulerTriggerPage": this.page(value, row => this.trigger(row)); return;
@@ -170,13 +198,14 @@ class SchedulerValidator {
     optional(row, "sourceRevision", item => text(item, 128));
   }
   private support(value: unknown): void {
-    const row = this.shape(value, ["currentContract", "supportedStarts", "supportedRecoveries"], ["checkpointContract", "operationName"]);
+    const row = this.shape(value, ["currentContract", "supportedStarts", "supportedRecoveries"], ["checkpointContract", "operationName", "originalResultContract"]);
     this.contract(row.currentContract);
     for (const key of ["supportedStarts", "supportedRecoveries"]) {
       const contracts = array(row[key], 16); contracts.forEach(item => this.contract(item)); distinct(contracts, contractIdentity);
     }
     need((row.supportedStarts as unknown[]).some(item => contractIdentity(item) === contractIdentity(row.currentContract)));
     optional(row, "checkpointContract", item => this.contract(item)); optional(row, "operationName", alias);
+    optional(row, "originalResultContract", item => { need(has(row, "operationName")); this.contract(item); });
   }
   private key(value: unknown): void {
     const row = this.shape(value, ["ownerApplication", "kind", "executionScope", "definitionId", "definitionVersion"]);
@@ -267,9 +296,12 @@ class SchedulerValidator {
     this.bounded(value, this.limits.maximumDefinitionBytes);
   }
   private participation(value: unknown): void {
-    const row = this.shape(value, ["key", "registrationId", "inventorySequence", "observedAtUtc", "receivedAtUtc", "availability"], ["draining", "build"]);
+    const row = this.shape(value, ["key", "registrationId", "inventorySequence", "observedAtUtc", "receivedAtUtc", "availability"],
+      ["draining", "build", "presence", "definitionState", "reportedDefinitionDigest", "observationState"]);
     this.key(row.key); id(row.registrationId); integer(row.inventorySequence); time(row.observedAtUtc); time(row.receivedAtUtc); token(row.availability);
     optional(row, "draining", bool); optional(row, "build", item => this.build(item));
+    optional(row, "presence", token); optional(row, "definitionState", token); optional(row, "observationState", token);
+    optional(row, "reportedDefinitionDigest", digest => need(typeof digest === "string" && /^[0-9a-f]{64}$/u.test(digest)));
   }
   private triggerReference(value: unknown): void {
     const row = this.shape(value, ["applicationId", "triggerId"]); id(row.applicationId); id(row.triggerId);
@@ -378,14 +410,21 @@ class SchedulerValidator {
     optional(row, "application", item => scalar(item, 255)); optional(row, "environment", item => scalar(item, 255));
   }
   private trigger(value: unknown): void {
-    const row = this.shape(value, ["applicationId", "triggerId", "revision", "eTag", "definition", "state", "configuredBy", "changedAtUtc"], ["calendar", "waitingReason"]);
+    const row = this.shape(value, ["applicationId", "triggerId", "revision", "eTag", "definition", "state", "configuredBy", "changedAtUtc"], ["calendar", "waitingReason", "actions"]);
     id(row.applicationId); id(row.triggerId); integer(row.revision); etag(row.eTag); this.triggerDraft(row.definition); token(row.state);
     this.actor(row.configuredBy); time(row.changedAtUtc); optional(row, "calendar", item => this.calendar(item)); optional(row, "waitingReason", item => text(item, 128));
+    optional(row, "actions", item => this.actionItems(item));
   }
   private task(value: unknown): void {
-    const row = this.shape(value, ["applicationId", "taskId", "desiredRevision", "eTag", "definition", "state", "configuredBy", "changedAtUtc"], ["activeRevision", "waitingReason"]);
+    const row = this.shape(value, ["applicationId", "taskId", "desiredRevision", "eTag", "definition", "state", "configuredBy", "changedAtUtc"], ["activeRevision", "waitingReason", "activeSnapshot", "actions"]);
     id(row.applicationId); id(row.taskId); integer(row.desiredRevision); optional(row, "activeRevision", integer); etag(row.eTag);
     this.taskDraft(row.definition); token(row.state); this.actor(row.configuredBy); time(row.changedAtUtc); optional(row, "waitingReason", item => text(item, 128));
+    optional(row, "activeSnapshot", item => { this.taskSnapshot(item); need((item as Row).revision === row.activeRevision); });
+    optional(row, "actions", item => this.actionItems(item));
+  }
+  private taskSnapshot(value: unknown): void {
+    const row = this.shape(value, ["revision", "definition", "configuredBy", "changedAtUtc"]);
+    integer(row.revision); this.taskDraft(row.definition); this.actor(row.configuredBy); time(row.changedAtUtc);
   }
   private triggerCommand(value: unknown): void {
     const row = this.shape(value, ["commandVersion", "triggerId", "definition", "reason"], [], true);
@@ -416,13 +455,17 @@ class SchedulerValidator {
   }
   private preview(value: unknown): void {
     const row = this.shape(value, ["valid", "issues", "affectedTasks", "impactFullyDisclosed", "nextOccurrencesUtc", "activationState"],
-      ["draftDigest", "taskETag", "triggerETag", "preconditions", "definition"]);
+      ["draftDigest", "taskETag", "triggerETag", "preconditions", "definition", "inheritedExecutionIdentity"]);
     bool(row.valid); bool(row.impactFullyDisclosed); token(row.activationState);
     const issues = array(row.issues, 128); issues.forEach(item => this.issue(item));
     const affected = array(row.affectedTasks, this.limits.maximumAffectedTasks); affected.forEach(item => this.affectedTask(item));
     distinct(affected, item => JSON.stringify([(item as Row).applicationId, (item as Row).taskId]));
     array(row.nextOccurrencesUtc, 100).forEach(time); optional(row, "draftDigest", digest); optional(row, "taskETag", etag); optional(row, "triggerETag", etag);
     optional(row, "preconditions", item => array(item, 16).forEach(item => this.selection(item))); optional(row, "definition", item => this.taskDraft(item));
+    optional(row, "inheritedExecutionIdentity", item => {
+      this.identity(item); need(has(row, "definition")); const definition = row.definition as Row; const identity = item as Row;
+      need(identity.application === (definition.job as Row).ownerApplication && identity.profileId === (definition.executionProfileId ?? "app-default"));
+    });
     if (row.valid === true) {
       need(issues.length === 0);
       const context = ["draftDigest", "triggerETag", "preconditions", "definition"].filter(key => has(row, key));
@@ -458,13 +501,15 @@ class SchedulerValidator {
   private capsule(value: unknown): void {
     const row = this.shape(value, ["runId", "applicationId", "taskId", "taskRevision", "trigger", "eventId", "job", "resourceId", "inputEnvelopeJson",
       "executionContract", "originalOperation", "jobSettings", "executionIdentity", "configuredBy", "producer", "executionSettings"],
-      ["triggerSettings", "requestedBy", "scheduledAtUtc", "eventOccurredAtUtc", "eventReceivedAtUtc", "correlationId", "causationId"]);
+      ["triggerSettings", "requestedBy", "scheduledAtUtc", "eventOccurredAtUtc", "eventReceivedAtUtc", "correlationId", "causationId", "originalResultContract", "checkpointContract"]);
     id(row.runId); id(row.applicationId); id(row.taskId); integer(row.taskRevision); this.triggerReference(row.trigger); id(row.eventId);
     this.key(row.job); if (this.request) { need((row.job as Row).kind === "job"); }
     text(row.resourceId, 512); this.contract(row.executionContract); this.businessOperation(row.originalOperation);
     this.envelope(row.inputEnvelopeJson, row.originalOperation); this.captured(row.jobSettings); this.identity(row.executionIdentity); this.actor(row.configuredBy); this.actor(row.producer);
     this.executionSettings(row.executionSettings); optional(row, "triggerSettings", item => this.captured(item)); optional(row, "requestedBy", item => this.actor(item));
     optional(row, "eventOccurredAtUtc", time); optional(row, "eventReceivedAtUtc", time); this.context(row); this.bounded(value, this.limits.maximumCapsuleBytes);
+    optional(row, "originalResultContract", item => this.contract(item));
+    optional(row, "checkpointContract", item => this.contract(item));
   }
   private envelope(value: unknown, original: unknown): void {
     this.payload(value, true, 81920);
@@ -495,49 +540,107 @@ class SchedulerValidator {
   }
   private run(value: unknown): void {
     const row = this.shape(value, ["applicationId", "runId", "taskId", "taskRevision", "trigger", "eventId", "job", "resourceId", "state", "createdAtUtc", "attemptCount"],
-      ["businessOutcome", "completedAtUtc", "waitingReason", "cancellationRequested", "scheduledAtUtc", "nextAttemptAtUtc", "correlationId", "causationId"]);
+      ["businessOutcome", "completedAtUtc", "waitingReason", "cancellationRequested", "scheduledAtUtc", "nextAttemptAtUtc", "correlationId", "causationId", "actions",
+        "workerWaitingReason", "workerWaitingRegistrationId", "workerWaitingReceivedAtUtc"]);
     id(row.applicationId); id(row.runId); id(row.taskId); integer(row.taskRevision); this.triggerReference(row.trigger); id(row.eventId); this.key(row.job);
     if (this.request) { need((row.job as Row).kind === "job"); }
     text(row.resourceId, 512); token(row.state); time(row.createdAtUtc); integer(row.attemptCount, true);
     optional(row, "businessOutcome", token); optional(row, "completedAtUtc", time); optional(row, "waitingReason", item => text(item, 128));
     optional(row, "cancellationRequested", bool); optional(row, "nextAttemptAtUtc", time); this.context(row);
+    optional(row, "actions", item => this.actionItems(item));
+    need(has(row, "workerWaitingReason") === has(row, "workerWaitingRegistrationId")
+      && has(row, "workerWaitingReason") === has(row, "workerWaitingReceivedAtUtc"));
+    optional(row, "workerWaitingReason", token); optional(row, "workerWaitingRegistrationId", id); optional(row, "workerWaitingReceivedAtUtc", time);
   }
   private attempt(value: unknown): void {
     const row = this.shape(value, ["runId", "attemptId", "number", "role", "state", "admittedAtUtc", "build", "executor", "registrationId", "effectivePolicy", "sequence"],
-      ["enteredAtUtc", "settledAtUtc", "businessCompletion", "callbackSettled", "cleanupSucceeded", "summaryJson", "acquisitionId", "durationMs"]);
+      ["enteredAtUtc", "settledAtUtc", "businessCompletion", "callbackSettled", "cleanupSucceeded", "summaryJson", "acquisitionId", "durationMs",
+        "businessOutcome", "observedAtUtc", "receivedAtUtc", "reportedInstanceId", "admissionKind", "progress", "callbackEntered"]);
     id(row.runId); id(row.attemptId); integer(row.number); token(row.role); token(row.state); time(row.admittedAtUtc); this.build(row.build);
     this.identity(row.executor); id(row.registrationId); scalar(row.effectivePolicy, 1024); integer(row.sequence);
     optional(row, "enteredAtUtc", time); optional(row, "settledAtUtc", time); optional(row, "businessCompletion", item => scalar(item, 64));
     optional(row, "callbackSettled", bool); optional(row, "cleanupSucceeded", bool); optional(row, "summaryJson", item => this.payload(item, true, this.limits.maximumSummaryBytes));
     optional(row, "acquisitionId", id); optional(row, "durationMs", item => integer(item, true));
+    optional(row, "businessOutcome", token); optional(row, "observedAtUtc", time); optional(row, "receivedAtUtc", time);
+    optional(row, "reportedInstanceId", item => scalar(item, 1024)); optional(row, "admissionKind", token);
+    optional(row, "progress", item => this.progress(item));
+    optional(row, "callbackEntered", bool);
+    need(!has(row, "callbackEntered") || row.callbackEntered === true
+      || !has(row, "enteredAtUtc") && row.state === "settled" && row.callbackSettled === true && row.businessCompletion === "notCommitted");
+    if (row.admissionKind === "terminalReconciliation") { need(row.role === "recovery" && !has(row, "enteredAtUtc") && !has(row, "acquisitionId")); }
   }
   private report(value: unknown): void {
     const row = this.shape(value, ["commandVersion", "sequence", "observedAtUtc", "phase"],
-      ["businessOutcome", "businessCompletion", "callbackSettled", "cleanupSucceeded", "progress", "summaryJson", "durationMs"], true);
+      ["businessOutcome", "businessCompletion", "callbackSettled", "cleanupSucceeded", "progress", "summaryJson", "durationMs", "callbackEntered"], true);
     this.command(row); integer(row.sequence); time(row.observedAtUtc); need(["entered", "progress", "settled", "interrupted"].includes(String(row.phase)));
     optional(row, "businessOutcome", token); optional(row, "businessCompletion", item => scalar(item, 64)); optional(row, "callbackSettled", bool); optional(row, "cleanupSucceeded", bool);
     optional(row, "progress", item => this.progress(item)); optional(row, "summaryJson", item => this.payload(item, true, this.limits.maximumSummaryBytes)); optional(row, "durationMs", item => integer(item, true));
+    optional(row, "callbackEntered", bool);
+    need(!has(row, "callbackEntered")
+      || row.callbackEntered === true && (row.phase === "entered" || row.phase === "settled" && row.callbackSettled === true)
+      || row.callbackEntered === false && row.phase === "settled" && row.callbackSettled === true && row.businessCompletion === "notCommitted");
   }
   private attemptCommand(value: unknown): void {
-    const row = this.shape(value, ["commandVersion", "attemptId", "registrationId", "role", "executionContract", "build", "ownershipGeneration"], ["acquisitionId", "effectivePolicy"], true);
-    this.command(row); id(row.attemptId); id(row.registrationId); need(row.role === "execution" || row.role === "recovery"); this.contract(row.executionContract); this.build(row.build);
+    const row = this.shape(value, ["commandVersion", "attemptId", "registrationId", "role", "executionContract", "build", "ownershipGeneration"], ["acquisitionId", "effectivePolicy", "checkpoint"], true);
+    this.command(row); id(row.attemptId); id(row.registrationId); need(row.role === "execution" || row.role === "recovery" || row.role === "continuation"); this.contract(row.executionContract); this.build(row.build);
     integer(row.ownershipGeneration); optional(row, "acquisitionId", id); optional(row, "effectivePolicy", item => scalar(item, 1024));
+    optional(row, "checkpoint", item => this.checkpoint(item)); need((row.role === "continuation") === has(row, "checkpoint"));
+  }
+  private checkpoint(value: unknown): void {
+    const row = this.shape(value, ["runId", "originalOperation", "contract", "originalAttemptId", "boundary", "sha256"]);
+    id(row.runId); this.businessOperation(row.originalOperation); this.contract(row.contract); id(row.originalAttemptId);
+    scalar(row.boundary, 256); digest(row.sha256);
   }
   private admission(value: unknown): void {
     const row = this.shape(value, ["disposition"], ["reasonCode", "attempt"]); token(row.disposition); optional(row, "reasonCode", item => text(item, 128));
-    optional(row, "attempt", item => this.attempt(item)); if (row.disposition === "admitted" || row.disposition === "replayed") { need(has(row, "attempt")); }
+    optional(row, "attempt", item => this.attempt(item));
+    if (row.disposition === "admitted" || row.disposition === "replayed") {
+      need(has(row, "attempt")); const attempt = row.attempt as Row;
+      need(!has(attempt, "admissionKind") || attempt.admissionKind === "execution");
+    }
   }
   private runDetail(value: unknown): void {
-    const row = this.shape(value, ["run", "attempts", "capturedContentAccess"], ["capsule", "nextAttemptCursor"]); this.run(row.run); token(row.capturedContentAccess);
+    const row = this.shape(value, ["run", "attempts", "capturedContentAccess"], ["capsule", "nextAttemptCursor", "originalEffectProvenance"]); this.run(row.run); token(row.capturedContentAccess);
     const run = row.run as Row; const attempts = array(row.attempts, this.limits.maximumPageSize);
     attempts.forEach(item => { this.attempt(item); need((item as Row).runId === run.runId); }); distinct(attempts, item => String((item as Row).attemptId));
     optional(row, "nextAttemptCursor", item => need(isCursor(item)));
+    optional(row, "originalEffectProvenance", item => {
+      this.effectProvenance(item); const provenance = item as Row;
+      if (provenance.state === "established") {
+        const original = attempts.find(item => (item as Row).attemptId === provenance.attemptId) as Row | undefined;
+        if (original !== undefined) { need(original.admissionKind !== "terminalReconciliation" && buildIdentity(original.build) === buildIdentity(provenance.build)
+          && executionIdentity(original.executor) === executionIdentity(provenance.executor)); }
+      }
+    });
     need((row.capturedContentAccess === "allowed") === has(row, "capsule"));
     if (has(row, "capsule")) {
       this.capsule(row.capsule); const capsule = row.capsule as Row;
       for (const key of ["applicationId", "runId", "taskId", "taskRevision", "eventId", "resourceId"]) { need(capsule[key] === run[key]); }
       need(triggerIdentity(capsule.trigger) === triggerIdentity(run.trigger) && keyIdentity(capsule.job) === keyIdentity(run.job));
     }
+  }
+  private effectProvenance(value: unknown): void {
+    const row = this.shape(value, ["state"], ["attemptId", "build", "executor"]); token(row.state);
+    if (row.state === "established") {
+      need(has(row, "attemptId") && has(row, "build") && has(row, "executor")); id(row.attemptId); this.build(row.build); this.identity(row.executor);
+    } else { need(!has(row, "attemptId") && !has(row, "build") && !has(row, "executor")); }
+  }
+  private reconciliationCommand(value: unknown): void {
+    const row = this.shape(value, ["commandVersion", "attemptId", "registrationId", "executionContract", "build", "originalOperation", "originalAttemptId", "resultContract", "observedAtUtc", "businessOutcome"], ["summaryJson"], true);
+    this.command(row); id(row.attemptId); id(row.registrationId); this.contract(row.executionContract); this.build(row.build);
+    this.businessOperation(row.originalOperation); id(row.originalAttemptId); need(row.attemptId !== row.originalAttemptId);
+    this.contract(row.resultContract); time(row.observedAtUtc); need(["succeeded", "failed", "cancelled"].includes(String(row.businessOutcome)));
+    optional(row, "summaryJson", item => this.payload(item, true, this.limits.maximumSummaryBytes));
+  }
+  private reconciliationResult(value: unknown): void {
+    const row = this.shape(value, ["runId", "disposition"], ["attempt"]); id(row.runId); token(row.disposition);
+    optional(row, "attempt", item => { this.attempt(item); need((item as Row).runId === row.runId); });
+    if (row.disposition === "settled") {
+      need(has(row, "attempt")); const attempt = row.attempt as Row;
+      need(attempt.role === "recovery" && attempt.admissionKind === "terminalReconciliation" && attempt.state === "settled"
+        && attempt.businessCompletion === "committed" && has(attempt, "settledAtUtc")
+        && ["succeeded", "failed", "cancelled"].includes(String(attempt.businessOutcome)));
+    } else { need(!has(row, "attempt")); }
   }
   private event(value: unknown): void {
     const row = this.shape(value, ["applicationId", "triggerId", "eventId", "occurredAtUtc", "receivedAtUtc", "contract", "producer", "payloadAccess"],
@@ -590,7 +693,10 @@ class SchedulerValidator {
     optional(row, "reasonCode", item => text(item, 128)); need(row.supported === true || row.allowed === false);
   }
   private actions(value: unknown): void {
-    const row = this.shape(value, ["resourceId", "actions"]); scalar(row.resourceId, 1024); const actions = array(row.actions, 32);
+    const row = this.shape(value, ["resourceId", "actions"]); scalar(row.resourceId, 1024); this.actionItems(row.actions);
+  }
+  private actionItems(value: unknown): void {
+    const actions = array(value, 32);
     actions.forEach(item => this.action(item)); distinct(actions, item => String((item as Row).operationId));
   }
   private cohort(value: unknown): void { const row = this.shape(value, ["cohortId", "displayName"]); need(isOperationKey(row.cohortId)); scalar(row.displayName, 256); }
@@ -626,6 +732,8 @@ function keyIdentity(value: unknown): string { const row = value as Row; return 
 function triggerIdentity(value: unknown): string { const row = value as Row; return JSON.stringify([row.applicationId, row.triggerId]); }
 function operationIdentity(value: unknown): string { const row = value as Row; return JSON.stringify([row.name, row.scope, row.key]); }
 function selectionIdentity(value: unknown): string { const row = value as Row; return JSON.stringify([row.applicationId, row.configurationId, row.schemaVersion, row.releaseId, row.assignmentGeneration]); }
+function buildIdentity(value: unknown): string { const row = value as Row; return JSON.stringify([row.applicationVersion, row.buildId, row.handlerId, row.sourceRevision]); }
+function executionIdentity(value: unknown): string { const row = value as Row; return JSON.stringify([row.application, row.environment, row.issuer, row.subject, row.bindingId, row.profileId]); }
 function escapePointer(value: string): string { return value.replace(/~/gu, "~0").replace(/\//gu, "~1"); }
 function resolve(root: unknown, path: string): Row {
   let current = root as Row;

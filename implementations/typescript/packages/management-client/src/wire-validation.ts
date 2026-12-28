@@ -5,7 +5,7 @@ type ObjectValue = Record<string, unknown>;
 export type ManagementSchema = "RegistrationRequest" | "Observation" | "InventorySnapshot" | "MetadataCommand"
   | "Application" | "MetadataResult" | "Problem" | "RegistrationReceipt" | "ReportReceipt" | "CloseReceipt"
   | "ServiceInfo" | "ControlConfirmation" | "Capabilities" | "Instance" | "InventoryItem" | "ApplicationPage" | "InstancePage" | "InventoryPage"
-  | "EnvironmentEntry" | "EnvironmentPage";
+  | "EnvironmentEntry" | "EnvironmentPage" | "ServiceFeaturePage" | "ApplicationApiCapabilityPage";
 
 const encoder = new TextEncoder();
 const lifecycle = new Set(["starting", "ready", "stopping", "stopped", "unknown"]);
@@ -105,17 +105,29 @@ export function validateManagement(schema: ManagementSchema, value: unknown, req
       id(object.registrationId); time(object.closedAtUtc); return;
     }
     case "ServiceInfo": {
-      const object = shape(value, false, ["serviceVersion", "protocolMajors", "features"], ["maximumInventoryRequestBytes"]);
+      const object = shape(value, false, ["serviceVersion", "protocolMajors", "features"], ["maximumInventoryRequestBytes", "apiDiscoveryVersion"]);
       scalar(object.serviceVersion, 512);
       const majors = array(object.protocolMajors, 16, 1); unique(majors.map(positiveInt)); features(object.features);
-      optional(object, "maximumInventoryRequestBytes", item => requireValue(positiveInt(item) <= 16 * 1024 * 1024)); return;
+      optional(object, "maximumInventoryRequestBytes", item => requireValue(positiveInt(item) <= 16 * 1024 * 1024));
+      optional(object, "apiDiscoveryVersion", positiveInt); return;
     }
     case "Capabilities": {
-      const object = shape(value, false, ["applicationId", "implementedApis", "callerHints"]);
-      id(object.applicationId); features(object.implementedApis);
+      const object = shape(value, false, ["applicationId", "implementedApis", "callerHints"], ["apiDiscoveryVersion"]);
+      id(object.applicationId); features(object.implementedApis); optional(object, "apiDiscoveryVersion", positiveInt);
       unique(array(object.callerHints, 64).map(item => {
         const hint = shape(item, false, ["operationId", "allowed"]); boolean(hint.allowed); return alias(hint.operationId, 128);
       })); return;
+    }
+    case "ServiceFeaturePage": {
+      const object = shape(value, false, ["profile", "items"], ["nextCursor"]);
+      requireValue(object.profile === "complete-v1"); features(object.items); optional(object, "nextCursor", item => requireValue(isCursor(item))); return;
+    }
+    case "ApplicationApiCapabilityPage": {
+      const object = shape(value, false, ["applicationId", "profile", "items"], ["nextCursor"]);
+      id(object.applicationId); requireValue(object.profile === "complete-v1");
+      const rows = array(object.items, 64).map(item => shape(item, false, ["feature", "allowed"]));
+      rows.forEach(item => boolean(item.allowed)); features(rows.map(item => item.feature));
+      optional(object, "nextCursor", item => requireValue(isCursor(item))); return;
     }
     case "Instance": instance(value); return;
     case "InventoryItem": inventoryItem(value, limits); return;
@@ -145,8 +157,9 @@ function observation(value: unknown, request: boolean): void {
   if (request) { requireValue(lifecycle.has(object.lifecycle as string) && health.has(object.health as string)); }
 }
 function inventory(value: unknown, request: boolean, limits: ManagementWireLimits): void {
-  const object = shape(value, request, ["sequence", "observedAtUtc", "modules", "categories", "jobs"]);
+  const object = shape(value, request, ["sequence", "observedAtUtc", "modules", "categories", "jobs"], ["capabilities"]);
   integer(object.sequence); time(object.observedAtUtc);
+  optional(object, "capabilities", item => unique(array(item, 1024).map(capability => capabilityInventory(capability, request))));
   unique(array(object.modules, limits.maximumModules).map(item => {
     const module = shape(item, request, ["kind", "version"], ["details"]);
     const kind = alias(module.kind, 128); scalar(module.version, 128);
@@ -186,6 +199,21 @@ function inventory(value: unknown, request: boolean, limits: ManagementWireLimit
       unique(resources);
     });
   }
+}
+function capabilityInventory(value: unknown, request: boolean): string {
+  const item = shape(value, request, ["key", "availability"], ["draining", "build", "definitionDigest"]);
+  const key = shape(item.key, request, ["ownerApplication", "kind", "executionScope", "definitionId", "definitionVersion"]);
+  scalar(key.ownerApplication, 255); bytes(key.executionScope, 256); bytes(key.definitionId, 128); integer(key.definitionVersion);
+  requireValue(typeof key.kind === "string" && /^[A-Za-z0-9._-]{1,128}$/u.test(key.kind));
+  requireValue(typeof item.availability === "string" && /^[A-Za-z0-9._-]{1,128}$/u.test(item.availability));
+  optional(item, "draining", boolean);
+  optional(item, "definitionDigest", digest => requireValue(typeof digest === "string" && /^[0-9a-f]{64}$/u.test(digest)));
+  optional(item, "build", value => {
+    const build = shape(value, request, ["applicationVersion", "buildId", "handlerId"], ["sourceRevision"]);
+    for (const name of ["applicationVersion", "buildId", "handlerId"]) { bytes(build[name], 512); }
+    optional(build, "sourceRevision", revision => bytes(revision, 128));
+  });
+  return tuple(key.ownerApplication, key.kind, key.executionScope, key.definitionId, key.definitionVersion);
 }
 function jobObservation(value: unknown, request: boolean): void {
   const object = shape(value, request, ["resourceId", "mode", "state"], ["lastOutcome", "observedOwner", "lastOccurrenceUtc", "nextOccurrenceUtc"]);

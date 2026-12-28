@@ -29,7 +29,10 @@ export function usePortalRead<T>(url: string | null, revision = 0, target?: Prot
   const targetKey = JSON.stringify(target ?? null);
   const [state, setState] = useState<ReadState<T>>({ url, epoch: session.epoch, targetKey, busy: url !== null });
   const previousRevision = useRef(revision);
-  useEffect(() => portal.register(reader), [portal, reader]);
+  // An absent endpoint owns no transport or protected record. Re-registering a
+  // selected endpoint adopts the current epoch before its ordinary request.
+  const selectedEndpoint = url !== null;
+  useEffect(() => selectedEndpoint ? portal.register(reader) : undefined, [portal, reader, selectedEndpoint]);
   useEffect(() => {
     let alive = true;
     let acceptedEpoch = session.epoch;

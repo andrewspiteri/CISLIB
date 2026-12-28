@@ -22,8 +22,9 @@ public sealed class ManagementSchedulerContentCodec : IRestContentCodec
         => format == RestResponseFormat.Json && (resultType == typeof(ManagementSchedulerTrigger)
             || resultType == typeof(ManagementSchedulerTask) || resultType == typeof(ManagementSchedulerTaskPreview)
             || resultType == typeof(ManagementSchedulerOperationResult) || resultType == typeof(ManagementSchedulerEventReceipt)
-            || resultType == typeof(ManagementSchedulerEvent) || resultType == typeof(ManagementSchedulerRunDetail)
+            || resultType == typeof(ManagementSchedulerEvent) || resultType == typeof(ManagementSchedulerRunDetail) || resultType == typeof(ManagementSchedulerRun)
             || resultType == typeof(ManagementSchedulerRunCapsule) || resultType == typeof(ManagementSchedulerAttemptAdmission)
+            || resultType == typeof(ManagementSchedulerReconciliationResult)
             || resultType == typeof(ManagementReportReceipt) || resultType == typeof(ManagementCapabilityDefinition)
             || resultType == typeof(ManagementConfigurationActions)
             || resultType == typeof(ManagementPage<ManagementSchedulerTrigger>)
@@ -53,6 +54,8 @@ public sealed class ManagementSchedulerContentCodec : IRestContentCodec
             ManagementSchedulerManualRunCommand value => ManagementSchedulerWire.EncodeRequest(value, limits),
             ManagementSchedulerAttemptCommand value => ManagementSchedulerWire.EncodeRequest(value, limits),
             ManagementSchedulerAttemptReport value => ManagementSchedulerWire.EncodeRequest(value, limits),
+            ManagementSchedulerReconciliationCommand value => ManagementSchedulerWire.EncodeRequest(value, limits),
+            ManagementSchedulerWaitingObservation value => ManagementSchedulerWire.EncodeRequest(value, limits),
             _ => throw new ArgumentException("Select one declared Scheduler command.", nameof(body))
         };
         cancellationToken.ThrowIfCancellationRequested();
@@ -85,6 +88,7 @@ public sealed class ManagementSchedulerContentCodec : IRestContentCodec
         cancellationToken.ThrowIfCancellationRequested();
         ReadOnlyMemory<byte> json = bytes.GetBuffer().AsMemory(0, checked((int)bytes.Length));
         object? value = typeof(T) == typeof(ManagementSchedulerTrigger) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerTrigger>(json, limits)
+            : typeof(T) == typeof(ManagementSchedulerRun) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerRun>(json, limits)
             : typeof(T) == typeof(ManagementSchedulerTask) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerTask>(json, limits)
             : typeof(T) == typeof(ManagementSchedulerTaskPreview) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerTaskPreview>(json, limits)
             : typeof(T) == typeof(ManagementSchedulerOperationResult) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerOperationResult>(json, limits)
@@ -93,6 +97,7 @@ public sealed class ManagementSchedulerContentCodec : IRestContentCodec
             : typeof(T) == typeof(ManagementSchedulerRunDetail) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerRunDetail>(json, limits)
             : typeof(T) == typeof(ManagementSchedulerRunCapsule) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerRunCapsule>(json, limits)
             : typeof(T) == typeof(ManagementSchedulerAttemptAdmission) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerAttemptAdmission>(json, limits)
+            : typeof(T) == typeof(ManagementSchedulerReconciliationResult) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerReconciliationResult>(json, limits)
             : typeof(T) == typeof(ManagementReportReceipt) ? ManagementSchedulerWire.DecodeResponse<ManagementReportReceipt>(json, limits)
             : typeof(T) == typeof(ManagementCapabilityDefinition) ? ManagementSchedulerWire.DecodeResponse<ManagementCapabilityDefinition>(json, limits)
             : typeof(T) == typeof(ManagementConfigurationActions) ? ManagementSchedulerWire.DecodeResponse<ManagementConfigurationActions>(json, limits)

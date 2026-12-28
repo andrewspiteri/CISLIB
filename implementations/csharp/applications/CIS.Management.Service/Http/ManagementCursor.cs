@@ -14,6 +14,33 @@ internal sealed class ManagementCursor(ManagementServiceOptions options, Func<Ma
     internal string Encode(string endpoint, string actor, int size, string last)
         => EncodeCore(endpoint, actor, size, last, "uuid-ordinal");
 
+    internal string EncodeSchedulerAttempt(string endpoint, string actor, int size, string last)
+        => EncodeCore(endpoint, actor, size, last, "scheduler-attempt-number");
+
+    internal bool TryDecodeSchedulerAttempt(string? value, string endpoint, string actor, int size, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, "scheduler-attempt-number", out after);
+
+    internal string EncodeSchedulerDefinition(string endpoint, string actor, int size, string last)
+        => EncodeCore(endpoint, actor, size, last, "scheduler-definition-tuple");
+
+    internal bool TryDecodeSchedulerDefinition(string? value, string endpoint, string actor, int size, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, "scheduler-definition-tuple", out after);
+
+    internal string EncodeSchedulerParticipation(string endpoint, string actor, int size, string last)
+        => EncodeCore(endpoint, actor, size, last, "scheduler-participation-tuple");
+
+    internal bool TryDecodeSchedulerParticipation(string? value, string endpoint, string actor, int size, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, "scheduler-participation-tuple", out after);
+
+    internal string EncodeApiFeature(string endpoint, string actor, int size, string last)
+    {
+        if (!ManagementWire.IsOperationKey(last))
+        {
+            throw new ArgumentException("Use an exact disclosed API operation position.", nameof(last));
+        }
+        return EncodeCore(endpoint, actor, size, last, "api-feature-operation-ordinal");
+    }
+
     internal string EncodeEnvironment(string endpoint, string actor, int size, string last)
     {
         if (!ManagementWire.IsScalarText(last, 255))
@@ -22,6 +49,21 @@ internal sealed class ManagementCursor(ManagementServiceOptions options, Func<Ma
         }
         return EncodeCore(endpoint, actor, size, last, "environment-utf8-ordinal");
     }
+
+    internal string EncodeRuleEngineRuleset(string endpoint, string actor, int size, string last)
+    {
+        if (!ManagementRuleEngineWire.IsRuleId(last))
+        {
+            throw new ArgumentException("Supply the exact disclosed ruleset position.", nameof(last));
+        }
+        return EncodeCore(endpoint, actor, size, last, "rule-engine-ruleset-utf8-ordinal");
+    }
+
+    internal string EncodeRuleEngineExecution(string endpoint, string actor, int size, RuleEngineExecutionPosition last)
+        => EncodeCore(endpoint, actor, size, last.CursorKey, "rule-engine-execution-start-desc");
+
+    internal string EncodeRuleEngineCounter(string endpoint, string actor, int size, string last)
+        => EncodeCore(endpoint, actor, size, last, "rule-engine-counter-rule-ordinal");
 
     internal string EncodeConfigurationAdoption(string endpoint, string actor, int size, string last)
     {
@@ -61,8 +103,25 @@ internal sealed class ManagementCursor(ManagementServiceOptions options, Func<Ma
     internal bool TryDecode(string? value, string endpoint, string actor, int size, out string? after)
         => TryDecodeCore(value, endpoint, actor, size, "uuid-ordinal", out after);
 
+    internal bool TryDecodeApiFeature(string? value, string endpoint, string actor, int size, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, "api-feature-operation-ordinal", out after);
+
     internal bool TryDecodeEnvironment(string? value, string endpoint, string actor, int size, out string? after)
         => TryDecodeCore(value, endpoint, actor, size, "environment-utf8-ordinal", out after);
+
+    internal bool TryDecodeRuleEngineRuleset(string? value, string endpoint, string actor, int size, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, "rule-engine-ruleset-utf8-ordinal", out after);
+
+    internal bool TryDecodeRuleEngineExecution(string? value, string endpoint, string actor, int size,
+        out RuleEngineExecutionPosition? after)
+    {
+        after = null;
+        return TryDecodeCore(value, endpoint, actor, size, "rule-engine-execution-start-desc", out string? raw)
+            && (raw is null || RuleEngineExecutionPosition.TryRead(raw, out after));
+    }
+
+    internal bool TryDecodeRuleEngineCounter(string? value, string endpoint, string actor, int size, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, "rule-engine-counter-rule-ordinal", out after);
 
     internal bool TryDecodeConfigurationAdoption(string? value, string endpoint, string actor, int size, out string? after)
         => TryDecodeCore(value, endpoint, actor, size, "configuration-adoption-ordinal", out after);
@@ -119,12 +178,52 @@ internal sealed class ManagementCursor(ManagementServiceOptions options, Func<Ma
 
     private static bool ValidPosition(string order, string last) => order switch
     {
+        "scheduler-attempt-number" => ManagementWire.IsOrderedInteger(last)
+            && long.TryParse(last, out long number) && number <= ManagementSchedulerLimits.MaximumAttemptRecords,
+        "scheduler-definition-tuple" => IsSchedulerDefinitionPosition(last),
+        "scheduler-participation-tuple" => IsSchedulerParticipationPosition(last),
+        "api-feature-operation-ordinal" => ManagementWire.IsOperationKey(last),
         "configuration-adoption-ordinal" => IsAdoptionPosition(last),
         "configuration-cohort-ordinal" => ManagementWire.IsOperationKey(last),
         "configuration-release-created-desc" => ManagementConfigurationReleasePosition.TryRead(last, out _, out _),
         "environment-utf8-ordinal" => ManagementWire.IsScalarText(last, 255),
+        "rule-engine-ruleset-utf8-ordinal" => ManagementRuleEngineWire.IsRuleId(last),
+        "rule-engine-execution-start-desc" => RuleEngineExecutionPosition.TryRead(last, out _),
+        "rule-engine-counter-rule-ordinal" => ManagementRuleEngineWire.IsRuleId(last),
         _ => ManagementWire.IsUuid(last)
     };
+
+    private static bool IsSchedulerParticipationPosition(string last)
+    {
+        try
+        {
+            string[]? fields = JsonSerializer.Deserialize<string[]>(last);
+            return fields is { Length: 6 } && ManagementWire.IsUuid(fields[5])
+                && IsSchedulerDefinitionPosition(JsonSerializer.Serialize(fields.Take(5).ToArray()));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSchedulerDefinitionPosition(string last)
+    {
+        try
+        {
+            string[]? fields = JsonSerializer.Deserialize<string[]>(last);
+            if (fields is not { Length: 5 })
+            {
+                return false;
+            }
+            ManagementSchedulerWire.EncodeResponse(new CIS.Management.ManagementCapabilityKey(fields[0], fields[1], fields[2], fields[3], fields[4]));
+            return true;
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private static bool IsAdoptionPosition(string value)
     {

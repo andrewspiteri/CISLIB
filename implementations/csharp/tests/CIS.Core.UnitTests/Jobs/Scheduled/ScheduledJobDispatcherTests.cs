@@ -7,7 +7,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace CIS.Tests.UnitTests.Jobs.Scheduled;
 
 [TestClass]
-public sealed class ScheduledJobDispatcherTests
+public sealed partial class ScheduledJobDispatcherTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
@@ -67,7 +67,8 @@ public sealed class ScheduledJobDispatcherTests
             "source" => fixture.Run(source: "unselected-source"),
             "target" => fixture.Run(job: "unknown-job"),
             "contract" => fixture.Run(contract: new("unregistered-input", 1)),
-            "schedule" => fixture.Run(settings: new(JobExecutionMode.Scheduled)),
+            "schedule" => fixture.Run(settings: new(JobExecutionMode.Scheduled,
+                scheduledActivation: JobScheduledActivation.AutomaticRecurrence)),
             _ => fixture.Run()
         };
         fixture.AdmissionSource.Validate = (_, _) => ValueTask.FromResult(new JobAdmissionValidation(false));

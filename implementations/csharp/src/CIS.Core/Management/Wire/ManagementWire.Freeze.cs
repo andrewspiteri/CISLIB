@@ -4,6 +4,14 @@ public static partial class ManagementWire
 {
     private static object Freeze(object value) => value switch
     {
+        ManagementServiceFeaturePage page => page with
+        {
+            Items = Array.AsReadOnly(page.Items.Select(FreezeFeature).ToArray())
+        },
+        ManagementApplicationApiCapabilityPage page => page with
+        {
+            Items = Array.AsReadOnly(page.Items.Select(item => item with { Feature = FreezeFeature(item.Feature) }).ToArray())
+        },
         ManagementServiceInfo service => service with
         {
             ProtocolMajors = Copy(service.ProtocolMajors),
@@ -45,6 +53,7 @@ public static partial class ManagementWire
         {
             Modules = Array.AsReadOnly(value.Modules.Select(module => module with { Details = module.Details?.Clone() }).ToArray()),
             Categories = Copy(value.Categories),
+            Capabilities = ManagementCapabilityInventory.Capture(value.Capabilities),
             Jobs = Array.AsReadOnly(value.Jobs.Select(job => job with
             {
                 SupportedModes = Copy(job.SupportedModes),

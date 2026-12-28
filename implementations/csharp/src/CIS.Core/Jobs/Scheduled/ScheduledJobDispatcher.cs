@@ -50,7 +50,8 @@ public sealed class ScheduledJobDispatcher : IScheduledJobDispatcher
 
             if (source is null || source.Capabilities != JobRunSourceCapabilities.ExternallyAdmittedOccurrences
                 || !string.Equals(source.SourceId, run.SourceId, StringComparison.Ordinal)
-                || run.Settings.Schedule is null || run.Input.Envelope.Kind != MessageKind.Command
+                || run.Settings.ScheduledActivation == JobScheduledActivation.AutomaticRecurrence && run.Settings.Schedule is null
+                || run.Input.Envelope.Kind != MessageKind.Command
                 || run.Input.Envelope.Operation != run.Operation || run.Input.Envelope.Contract != binding.InputContract
                 || run.Input.Length > MessagingLimits.MaximumSupportedPayloadBytes + MessagingLimits.MaximumMetadataBytes)
             {
@@ -97,6 +98,9 @@ public sealed class ScheduledJobDispatcher : IScheduledJobDispatcher
     {
         ScheduledJobResult result = new(ScheduledJobOutcome.Failed, "jobs.invocation.failed");
         JobAuthorizedScope? workScope = null;
+        IJobAttemptObservation? attemptObservation = null;
+        Task? enteredObservation = null;
+        bool callbackEntered = false;
         await using (duty.ConfigureAwait(false))
         {
             try
@@ -126,6 +130,62 @@ public sealed class ScheduledJobDispatcher : IScheduledJobDispatcher
                 }
 
                 ICoordinationLease lease = duty.Lease!;
+                if (lease.State is CoordinationLeaseState.Lost or CoordinationLeaseState.Released)
+                {
+                    result = new(ScheduledJobOutcome.OwnershipLost, "jobs.ownership_lost_before_preparation");
+                    return result;
+                }
+
+                if (caller.IsCancellationRequested)
+                {
+                    result = new(ScheduledJobOutcome.Cancelled, "jobs.cancelled_before_preparation");
+                    return result;
+                }
+
+                if (lease.State != CoordinationLeaseState.Owned || duty.IsDraining || !runtime.CanAdmitManagedWork()
+                    || !runtime.IsEnabled(duty.Target))
+                {
+                    result = new(ScheduledJobOutcome.Deferred, "jobs.callback_preparation.closed");
+                    return result;
+                }
+
+                var context = new JobExecutionContext(duty.Binding.Definition, run.ResourceId, lease, workScope.Services,
+                    invocation.Settings, run);
+                IJobAttemptEntry? entry = run.AttemptEntry;
+                if (entry is not null && !duty.Binding.BindCapturedSettings(context, entry))
+                {
+                    result = new(ScheduledJobOutcome.Unsupported, "jobs.execution_contract.unsupported");
+                    return result;
+                }
+
+                JobPreparedScheduledInvocation? prepared = duty.Binding.PrepareScheduled(context, acquiring.Token);
+                if (prepared is null)
+                {
+                    result = new(ScheduledJobOutcome.Unsupported, "jobs.payload_unsupported");
+                    return result;
+                }
+
+                if (entry is not null)
+                {
+                    JobAttemptAdmission admission = await entry.AdmitAsync(new(run, context, prepared.HandlerType,
+                        duty.Binding.ExecutionContract!), acquiring.Token).ConfigureAwait(false);
+                    if (admission.Disposition != JobAttemptAdmissionDisposition.Admitted)
+                    {
+                        result = new(admission.Disposition == JobAttemptAdmissionDisposition.Unknown
+                            ? ScheduledJobOutcome.Indeterminate : ScheduledJobOutcome.Deferred,
+                            admission.ReasonCode ?? "jobs.durable_admission.closed");
+                        return result;
+                    }
+
+                    attemptObservation = admission.Observation;
+                    JobAdmissionOutcome current = await runtime.ReauthorizeScopeAsync(duty, workScope, acquiring.Token).ConfigureAwait(false);
+                    if (current != JobAdmissionOutcome.Accepted)
+                    {
+                        result = AdmissionResult(current);
+                        return result;
+                    }
+                }
+
                 CoordinationLeaseState leaseState = lease.State;
                 if (leaseState is CoordinationLeaseState.Lost or CoordinationLeaseState.Released)
                 {
@@ -139,21 +199,33 @@ public sealed class ScheduledJobDispatcher : IScheduledJobDispatcher
                     return result;
                 }
 
-                if (leaseState != CoordinationLeaseState.Owned || duty.IsDraining || !runtime.TryEnterInvocation(invocation))
+                using var timeout = invocation.EffectiveTimeout is { } duration
+                    ? new CancellationTokenSource(duration, runtime.Clock) : new CancellationTokenSource();
+                using var callbackCancellation = CancellationTokenSource.CreateLinkedTokenSource(caller, lease.OwnershipLost, timeout.Token);
+                if (lease.State != CoordinationLeaseState.Owned || duty.IsDraining || !runtime.TryEnterInvocation(invocation))
                 {
                     result = new(ScheduledJobOutcome.Deferred, "jobs.callback_admission.closed");
                     return result;
                 }
 
-                using var timeout = invocation.EffectiveTimeout is { } duration
-                    ? new CancellationTokenSource(duration, runtime.Clock) : new CancellationTokenSource();
-                using var callbackCancellation = CancellationTokenSource.CreateLinkedTokenSource(caller, lease.OwnershipLost, timeout.Token);
-                var context = new JobExecutionContext(duty.Binding.Definition, run.ResourceId, lease, workScope.Services,
-                    invocation.Settings, run);
                 try
                 {
-                    result = await duty.Binding.InvokeScheduledAsync(context, callbackCancellation.Token).ConfigureAwait(false)
-                        ?? new(ScheduledJobOutcome.Failed, "jobs.handler.no_result");
+                    Task<ScheduledJobResult> callback;
+                    try
+                    {
+                        callbackEntered = true;
+                        context.ObserveCallbackEntry(runtime.Clock.GetUtcNow());
+                        callback = prepared.InvokeAsync(callbackCancellation.Token);
+                    }
+                    finally
+                    {
+                        if (attemptObservation is not null)
+                        {
+                            enteredObservation = PublishEnteredAsync(attemptObservation);
+                        }
+                    }
+
+                    result = await callback.ConfigureAwait(false) ?? new(ScheduledJobOutcome.Failed, "jobs.handler.no_result");
                 }
                 catch (OperationCanceledException) when (callbackCancellation.IsCancellationRequested)
                 {
@@ -182,9 +254,27 @@ public sealed class ScheduledJobDispatcher : IScheduledJobDispatcher
             }
             finally
             {
+                if (enteredObservation is not null)
+                {
+                    await enteredObservation.ConfigureAwait(false);
+                }
+
                 if (workScope is not null)
                 {
                     await workScope.DisposeAsync().ConfigureAwait(false);
+                }
+
+                if (attemptObservation is not null)
+                {
+                    try
+                    {
+                        await attemptObservation.SettledAsync(result, callbackEntered,
+                            workScope?.CleanupFailed != true, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception error) when (IsOrdinary(error))
+                    {
+                        runtime.RecordCleanupDiagnostic("jobs.attempt_settlement_observation_failed");
+                    }
                 }
 
                 if (invocation.Entered)
@@ -202,6 +292,18 @@ public sealed class ScheduledJobDispatcher : IScheduledJobDispatcher
                 invocation.Complete(ObservationOutcome(result), scopeCleanupSucceeded: workScope?.CleanupFailed != true);
                 await runtime.ReleaseLeaseAsync(duty).ConfigureAwait(false);
             }
+        }
+    }
+
+    private async Task PublishEnteredAsync(IJobAttemptObservation observation)
+    {
+        try
+        {
+            await observation.EnteredAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception error) when (IsOrdinary(error))
+        {
+            runtime.RecordCleanupDiagnostic("jobs.attempt_entry_observation_failed");
         }
     }
 

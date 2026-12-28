@@ -13,15 +13,16 @@ the portable client foundation and Management SDK, plus a separate private
 The portal owns its Next.js, React, OIDC/session and database dependencies;
 the portable SDKs gain none of them. Desktop inspection includes
 Applications, Instances, Configuration metadata, Capabilities and reported
-Scheduled jobs with quick details and full Job details. Run history and typed Task/Event services
-remain unavailable until their RM-10 contracts are delivered. See the portal
+Scheduled jobs with quick details and full Job details. The optional Scheduler
+adds whole-Task editing, exact Trigger/Job configuration and separately paged
+Task, Job and source-event run history over the native service. See the portal
 guide for its explicit build, session-schema migration and run commands.
 
 The portal also contains explicitly authorized display metadata and Configuration
 authoring: exact source preview/publication, separate coherent releases, reviewed
 whole-map assignment and bounded adoption observations. Current implementation
 and native proof limits are recorded in the linked module guides and CIS-0030;
-these workflows do not implement the Scheduler or make publication imply adoption.
+publication, assignment, local adoption and Scheduler activation remain separate facts.
 
 Run commands from `implementations/csharp` so `global.json` selects SDK **10.0.401**. The selected qualification runtime is **10.0.12**; install its ASP.NET Core shared framework as well.
 
@@ -116,7 +117,7 @@ The owner-safe Heartbeat implementation is tracked under [CIS-0006](docs/changes
 
 Use a verified CIS build containing [`464dcb8255f9a0c4a01652f290bae680e2e7afc0`](https://github.com/andrewspiteri/CIS/commit/464dcb8255f9a0c4a01652f290bae680e2e7afc0). Here `cis` means that installed command, or `dotnet` followed by its verified `cis.dll`. Preserve the native commands and toolchain above; CIS is not a shipping runtime dependency. Agent skill references are in [AGENTS.md](AGENTS.md#cis-integration). The [incremental test manual](https://github.com/andrewspiteri/CIS/blob/464dcb8255f9a0c4a01652f290bae680e2e7afc0/docs/manual/cis_test_incremental.md) defines current result reuse and verification.
 
-The verified build in this checkout is installed under ignored `.cis/local/tools/cis/`.
+The verified local build reports [`0.3.0+a1c8a876e30f387a20e6690286e7a18a0abb22b8`](https://github.com/andrewspiteri/CIS/commit/a1c8a876e30f387a20e6690286e7a18a0abb22b8) and is installed under ignored `.cis/local/tools/cis/`.
 From the repository root, replace `cis` below with `dotnet .cis/local/tools/cis/cis.dll`.
 Fresh checkouts need their own verified installation; generated binaries are not committed.
 
@@ -130,6 +131,8 @@ cis change list --repo . --format json
 cis technical-intent status --workspace . --format json
 cis test inventory --repo . --format agent
 cis graph build --repo . --format agent
+cis docs refresh --repo . --dry-run --format agent
+cis docs validate --repo . --strict --format agent
 cis test incremental plan --repo . --profile .cis/local/testing/profiles/healthcheck-diagnostic-unit.json --layer unit --format agent
 cis test incremental status --repo . --profile .cis/local/testing/profiles/healthcheck-diagnostic-unit.json --layer unit --format agent
 cis test incremental verify --repo . --profile .cis/local/testing/profiles/healthcheck-diagnostic-unit.json --layer unit --format json

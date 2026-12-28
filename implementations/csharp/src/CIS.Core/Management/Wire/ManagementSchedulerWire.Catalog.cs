@@ -150,7 +150,8 @@ public static partial class ManagementSchedulerWire
 
     private static void Participation(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
     {
-        Shape(value, closed, ["key", "registrationId", "inventorySequence", "observedAtUtc", "receivedAtUtc", "availability"], "draining", "build");
+        Shape(value, closed, ["key", "registrationId", "inventorySequence", "observedAtUtc", "receivedAtUtc", "availability"], "draining", "build",
+            "presence", "definitionState", "reportedDefinitionDigest", "observationState");
         CapabilityKey(Field(value, "key"), closed, limits);
         Id(value, "registrationId");
         Integer(value, "inventorySequence");
@@ -159,6 +160,10 @@ public static partial class ManagementSchedulerWire
         Token(value, "availability");
         Optional(value, "draining", _ => Boolean(value, "draining"));
         Optional(value, "build", item => Build(item, closed, limits));
+        Optional(value, "presence", _ => Token(value, "presence"));
+        Optional(value, "definitionState", _ => Token(value, "definitionState"));
+        Optional(value, "observationState", _ => Token(value, "observationState"));
+        Optional(value, "reportedDefinitionDigest", _ => Digest(value, "reportedDefinitionDigest"));
     }
 
     private static void CapabilityQuery(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
@@ -184,6 +189,11 @@ public static partial class ManagementSchedulerWire
     {
         Shape(value, closed, ["resourceId", "actions"]);
         Scalar(value, "resourceId", 1024);
+        AdministrativeActions(value, closed, limits);
+    }
+
+    private static void AdministrativeActions(JsonElement value, bool closed, ManagementSchedulerWireLimits limits)
+    {
         var operations = new HashSet<string>(StringComparer.Ordinal);
         foreach (JsonElement item in Items(value, "actions", 32).EnumerateArray())
         {

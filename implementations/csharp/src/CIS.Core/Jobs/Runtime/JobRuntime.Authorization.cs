@@ -6,6 +6,26 @@ namespace CIS.Jobs;
 
 public sealed partial class JobRuntime
 {
+    internal async Task<JobAdmissionOutcome> ReauthorizeScopeAsync(JobDutyReservation duty, JobAuthorizedScope scope,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var request = new CoordinationRequest(duty.Target.ExecutionScope, duty.Target.JobId, duty.Target.ResourceId);
+        CoordinationTarget? resolved = await scope.Services.GetRequiredService<ICoordinationTargetResolver>()
+            .ResolveAsync(request, application, cancellationToken).ConfigureAwait(false);
+        if (resolved is null || resolved.Key != scope.Target.Key || resolved.Resource != scope.Target.Resource)
+        {
+            return JobAdmissionOutcome.Unsupported;
+        }
+
+        AuthorizationDecision decision = await scope.Services.GetRequiredService<ICapabilityAuthorizer>()
+            .AuthorizeAsync(duty.Binding.Definition.ExecuteCapabilities, resolved.Resource, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return !decision.IsAllowed ? JobAdmissionOutcome.Unauthorized
+            : duty.IsDraining || !CanAdmitManagedWork() || !IsEnabled(duty.Target) ? JobAdmissionOutcome.Deferred
+            : JobAdmissionOutcome.Accepted;
+    }
+
     internal async Task<JobAuthorizedScopeResult> OpenAuthorizedScopeAsync(JobDutyReservation duty,
         CancellationToken cancellationToken)
     {

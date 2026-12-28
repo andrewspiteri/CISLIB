@@ -28,8 +28,8 @@ compatible response additions.
   original-context Transactions/Operations/Audit integration, ETag concurrency,
   required Audit staging and original-key result recovery.
 - [Portal inspection](portal-inspection.md): readable application and report
-  context, collapsed exact technical identifiers, unavailable logical feature
-  catalog and separate Service API diagnostics.
+  context, collapsed exact technical identifiers, trusted feature catalog,
+  separate participation and Task/Job/source-event history.
 - [Portal display metadata](portal-metadata.md): finite explicit review,
   strong preconditions and original-key recovery.
 - [Portal Configuration authoring](portal-configuration.md): exact source drafts,
@@ -90,6 +90,8 @@ compatible response additions.
   awaited native integrity, scoped conditional reads and actual transport results.
 - [Optional Scheduler/catalog clients](scheduler-client.md): passive typed ports,
   strict bounded wire framing, exact preview context and original-key recovery.
+- [Complete API discovery](api-discovery.md): compatible legacy operation arrays,
+  complete installed pages and advisory application API eligibility.
 - [Operator actions](operator-actions.md): exact source/binding eligibility,
   write and original-result recovery grants, and independent value disclosure.
 - [Trusted cohort choices](configuration-cohorts.md): bounded authorized rollout

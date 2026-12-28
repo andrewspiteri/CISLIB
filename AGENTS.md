@@ -112,8 +112,21 @@ Reporting is explicit and quiet, with separate adoption sequencing/freshness;
 signal it before dependency barriers and drain REST before awaiting Heartbeat.
 Retention shares the original bounded cleanup and logical quota while preserving
 assigned/pinned references and independent operation/Audit retention. Reuse
-current public/native fixtures; portal UI, schedulers, an Audit archive and
-external deployment qualification remain separate.
+current public/native fixtures. Portal hosting and explicit Scheduler selection
+remain separate from Configuration publication; an Audit archive and external
+deployment qualification remain separate work.
+
+For the optional Scheduler, use the [current client/worker guide](docs/modules/management/scheduler-client.md)
+and maintained CountryData recipe. Keep trusted definitions, observed versioned
+participation, current native grants and captured execution contracts distinct.
+Task editing, Configuration publication/adoption and run activation are separate
+decisions. Preserve original run/operation identity, captured settings, producer
+and resolver provenance through drain and recovery. A missing result or expired
+lease never proves rollback. Checkpoints are explicit application-owned committed
+boundaries with compatible contracts, not automatic instruction-level resume.
+Reuse the existing native provider/process/browser fixtures and bounded idle
+observations; do not restart accepted adoption tests or a full qualification
+campaign to update documentation or unchanged components.
 
 ## Explicit local transactions
 
@@ -168,7 +181,7 @@ behind actual job drain.
 ## CIS integration
 
 For CIS commands and artifacts, read `.github/instructions/cis-import.instructions.md`. Existing project directives remain authoritative; unresolved overlaps are recorded in `.cis/local/import/report.json`.
-Use the headless route in [README.md](README.md#cis-commands) with the verified CIS development build `2b916962dbedef18bdde8959e3144184d37d64f9`, installed at ignored `.cis/local/tools/cis/`. README retains the compatible minimum ancestor `464dcb8255f9a0c4a01652f290bae680e2e7afc0` because it is an accepted package-profile input; the current build contains that ancestor. Unit-only incremental plan/status/verification and execution use `--layer unit`. Native execution requires a legitimate approved work owner with remaining finite time/storage allocation; setup profiles do not grant execution authority. The retained CIS-0001 acceptance checkpoint contains 2 passed, 0 failed, 0 skipped, with zero pending batches at that checkpoint. README's result statement describes that retained checkpoint. Historical reports remain preserved; see the [saved-result reuse correction](planning/cis/cleanup-disposition.md#saved-result-reuse-correction--2026-11-15) for their read-only dispositions and the separate supporting CIS-0005 verification owner. The original single fresh attempt was inconclusive; Andrew Spiteri authorized one additional two-case execution under CIS-0005/WORK-002 within the unchanged shared totals. It passed and settled; inspect the continuation record for post-closeout reuse. This does not reopen the four completed owners or permit another test launch. CIS-0001/WORK-001 is Complete with no active reservation or recovery hold; both authorized attempts are used, and its canonical plan contains only that completed task. Preserve its accepted result and accounting. The separate [CIS-0002/WORK-001](docs/changes/CIS-0002/agent-tasks/WORK-001.md) owns Type Manager package integration under its approved [plan and allocation](docs/changes/CIS-0002/plan.md); inspect that task's current eligibility and finite remaining allocation before execution.
+Use the headless route in [README.md](README.md#cis-commands) with the verified CIS build `a1c8a876e30f387a20e6690286e7a18a0abb22b8`, installed at ignored `.cis/local/tools/cis/`. README retains the compatible minimum ancestor `464dcb8255f9a0c4a01652f290bae680e2e7afc0` because it is an accepted package-profile input; the current build contains that ancestor. Unit-only incremental plan/status/verification and execution use `--layer unit`. Native execution requires a legitimate approved work owner with remaining finite time/storage allocation; setup profiles do not grant execution authority. The retained CIS-0001 acceptance checkpoint contains 2 passed, 0 failed, 0 skipped, with zero pending batches at that checkpoint. README's result statement describes that retained checkpoint. Historical reports remain preserved; see the [saved-result reuse correction](planning/cis/cleanup-disposition.md#saved-result-reuse-correction--2026-11-15) for their read-only dispositions and the separate supporting CIS-0005 verification owner. The original single fresh attempt was inconclusive; Andrew Spiteri authorized one additional two-case execution under CIS-0005/WORK-002 within the unchanged shared totals. It passed and settled; inspect the continuation record for post-closeout reuse. This does not reopen the four completed owners or permit another test launch. CIS-0001/WORK-001 is Complete with no active reservation or recovery hold; both authorized attempts are used, and its canonical plan contains only that completed task. Preserve its accepted result and accounting. The separate [CIS-0002/WORK-001](docs/changes/CIS-0002/agent-tasks/WORK-001.md) owns Type Manager package integration under its approved [plan and allocation](docs/changes/CIS-0002/plan.md); inspect that task's current eligibility and finite remaining allocation before execution.
 
 CIS-0002/WORK-001 is also Complete; preserve its accepted Type Manager package result and separate profile. [CIS-0003/WORK-001](docs/changes/CIS-0003/agent-tasks/WORK-001.md) is Complete after the Logging ConsoleHuman example and two passing package checks on each actual Windows/Ubuntu lane under its separate [plan and allocation](docs/changes/CIS-0003/plan.md). Preserve its historical profile/provenance, accepted results and settled accounting. CIS-0011 supersedes preservation of the old tutorial application source; Git history retains it. These one-task plans queue no successor; future execution needs its own eligible approved owner and finite capacity.
 

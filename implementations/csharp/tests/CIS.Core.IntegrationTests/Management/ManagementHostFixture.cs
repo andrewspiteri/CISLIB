@@ -17,7 +17,9 @@ using CIS.Management.Service.Persistence;
 using CIS.Management.Service.Metadata;
 using CIS.Management.Service.Backends;
 using CIS.Management.Service.Configuration;
+using CIS.Management.Service.Scheduler;
 using CIS.Management.Service.Security;
+using CIS.Messaging;
 using CIS.Messaging.RabbitMQ;
 using CIS.Metrics.OpenTelemetry;
 using CIS.RestClient;
@@ -70,6 +72,7 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
     private readonly List<RestHttpTransport> clientTransports = [];
 
     internal ManagementServiceOptions Options { get; private set; } = null!;
+    internal ILocalTransactionFactory Transactions => setup!.GetRequiredService<ILocalTransactionFactory>();
 
     internal PostgreSqlManagementStore CreateSetupStore()
     {
@@ -82,8 +85,10 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
     internal string RegistrationB { get; } = Guid.NewGuid().ToString("D");
     internal List<string> Origins { get; } = [];
     internal List<int> OperationalPorts { get; } = [];
+    internal IServiceProvider Services(int replica = 0) => applications[replica].Services;
     internal X509Certificate2 ServerAuthority => authority!;
     internal string ServerAuthorityFile => rootFile;
+    internal string SchedulerProcessSigningPublicKey => signing.ExportSubjectPublicKeyInfoPem();
     internal string ConsumerReportFile => Path.Combine(files.Path, "node-consumer-report.json");
 
     internal async Task<string> WriteConsumerBearerAsync(string subject)
@@ -93,9 +98,22 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
         return path;
     }
 
+    internal async Task PublishRuleAuditAsync(EncodedMessage message, bool trusted = true)
+    {
+        OwnedRabbitService owned = broker ?? throw new InvalidOperationException("The fixture has no owned RabbitMQ broker.");
+        RabbitMqSettings settings = Options.Delivery!.Broker;
+        RabbitFixturePrincipal sender = owned.CaptureInformation().Principals[trusted ? "other" : "rogue"];
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using IConnection connection = await owned.CreateConnectionFactory(sender).CreateConnectionAsync(deadline.Token);
+        await using IChannel channel = await connection.CreateChannelAsync(new CreateChannelOptions(true, true), deadline.Token);
+        await channel.BasicPublishAsync(RabbitMqTopology.GetRouteExchange(settings, ManagementDeliveryOptions.RuleEngineAuditRoute),
+            "", true, new BasicProperties { Persistent = true, UserId = sender.User }, message.CopyBytes(), deadline.Token);
+    }
+
     internal static async Task<ManagementHostFixture> CreateAsync(int replicas = 2, bool start = true,
         long maximumRetainedEnvelopeBytes = 64L * 1024 * 1024, ManagementBackendOptions? backendOptions = null,
-        ManagementConfigurationOptions? configuration = null, string? initialInstanceNameA = null, string? initialInstanceNameB = null)
+        ManagementConfigurationOptions? configuration = null, string? initialInstanceNameA = null, string? initialInstanceNameB = null,
+        ManagementSchedulerOptions? scheduler = null, string? ruleAuditManagedApplication = null)
     {
         var fixture = new ManagementHostFixture();
         try
@@ -123,18 +141,20 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
                 SecurityProfile = ManagementDeliveryOptions.BrokerScheme,
                 TrustedRootCertificatePem = broker.RootPem,
                 EndpointNamespaces = [new(EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName, "management")]
-            }, maximumRetainedEnvelopeBytes: maximumRetainedEnvelopeBytes);
+            }, ruleAuditManagedApplication is null ? [] : [new(information.Principals["other"].User,
+                EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName, ruleAuditManagedApplication)],
+                maximumRetainedEnvelopeBytes: maximumRetainedEnvelopeBytes);
             RabbitMqOptions setupBroker = delivery.CreateBrokerOptions();
             setupBroker.UserName = information.Principals["setup"].User;
             setupBroker.Password = information.Principals["setup"].Password;
             // Capture ownership before the first declaration: failed installation also owns its partial topology.
             fixture.brokerTopologyNamespace = setupBroker.Namespace;
-            await RabbitMqTopology.InstallAsync(setupBroker, delivery.CreateMessagingSnapshot());
+            await RabbitMqTopology.InstallAsync(setupBroker, delivery.CreateMessagingSnapshot(scheduler is not null));
             fixture.Options = new(database.CreateConnectionString(4), RandomNumberGenerator.GetBytes(32),
                 new("rm07_" + suffix), basePath: "/platform", operationsSchema: "rm07_op_" + suffix,
                 messagingSchema: "rm07_msg_" + suffix, delivery: delivery,
                 backend: backendOptions ?? new(mode: replicas > 1 ? ManagementDeploymentMode.Shared : ManagementDeploymentMode.Standalone),
-                configuration: configuration);
+                configuration: configuration, scheduler: scheduler);
             var services = new ServiceCollection();
             services.AddCisAdoNetDatabase("management", _ => fixture.Source, new()
             {
@@ -277,6 +297,32 @@ internal sealed class ManagementHostFixture : IAsyncDisposable
         });
         services.AddCisManagementClient(management);
         return management;
+    }
+
+    internal ManagementSchedulerClientOptions RegisterBoundSchedulerClient(IServiceCollection services,
+        string subject, string clientName, int replica = 0)
+    {
+        var scheduler = new ManagementSchedulerClientOptions(clientName) { BaseUrl = Origins[replica] + Options.BasePath };
+        var rest = new RestClientOptions(clientName) { LogCalls = false }.ConfigureCisManagementSchedulerRestClient(scheduler);
+        var binding = new RestSecurityBinding(clientName, new(Issuer, subject),
+            "management-policy-v1", RestSecurityCredentialKind.RequestAuthentication, [Origins[replica]]);
+        services.AddCisSecurityBoundRestClient(rest, binding, _ => (authentication, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            authentication.Headers.Set("Authorization", "Bearer " + Token(subject));
+            return Task.CompletedTask;
+        }, (root, selected) =>
+        {
+            RestHttpTransport transport = RestHttpTransport.CreateSecurityBound(selected,
+                root.GetRequiredService<IMeterFactory>(), serverTrust: new([ServerAuthority], X509RevocationMode.NoCheck));
+            lock (clientTransports)
+            {
+                clientTransports.Add(transport);
+            }
+            return transport;
+        });
+        services.AddCisManagementSchedulerClient(scheduler);
+        return scheduler;
     }
 
     internal HttpClient Client(string? subject = "workload-a", int replica = 0, string? explicitToken = null)

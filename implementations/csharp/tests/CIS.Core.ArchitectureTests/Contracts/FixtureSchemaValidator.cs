@@ -11,7 +11,7 @@ internal sealed class FixtureSchemaValidator
     {
         "$schema", "$id", "title", "description", "$defs", "$ref", "type", "required",
         "properties", "additionalProperties", "items", "anyOf", "oneOf", "not", "enum", "const",
-        "minLength", "maxLength", "pattern", "minimum", "maximum", "minItems", "maxItems"
+        "minLength", "maxLength", "pattern", "minimum", "maximum", "minItems", "maxItems", "dependentRequired"
     };
 
     private readonly JsonElement root;
@@ -126,6 +126,18 @@ internal sealed class FixtureSchemaValidator
         if (schema.TryGetProperty("required", out JsonElement required) && required.EnumerateArray().Any(name => !value.TryGetProperty(name.GetString()!, out _)))
         {
             return false;
+        }
+
+        if (schema.TryGetProperty("dependentRequired", out JsonElement dependencies))
+        {
+            foreach (JsonProperty dependency in dependencies.EnumerateObject())
+            {
+                if (value.TryGetProperty(dependency.Name, out _)
+                    && dependency.Value.EnumerateArray().Any(name => !value.TryGetProperty(name.GetString()!, out _)))
+                {
+                    return false;
+                }
+            }
         }
 
         bool hasProperties = schema.TryGetProperty("properties", out JsonElement properties);

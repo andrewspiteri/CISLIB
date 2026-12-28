@@ -74,6 +74,8 @@ public enum ScriptedManagementSchedulerCallKind
     GetBindingActions,
     /// <summary>The GetCohorts API.</summary>
     GetCohorts,
+    /// <summary>The terminal-only ReconcileRun API.</summary>
+    ReconcileRun,
 }
 
 /// <summary>Bounded safe identities only; no business input, values, ETag, credential or caller context is retained.</summary>
@@ -83,7 +85,7 @@ public sealed record ScriptedManagementSchedulerCall(ScriptedManagementScheduler
 
 /// <summary>A finite ordered substitute for optional ports; it proves no native wire, authority, scheduling or durability.</summary>
 public sealed class ScriptedManagementSchedulerClient : IManagementSchedulerClient, IManagementSchedulerWorkerClient,
-    IManagementApplicationCatalogClient, IManagementConfigurationAdministrationClient
+    IManagementSchedulerReconciliationClient, IManagementApplicationCatalogClient, IManagementConfigurationAdministrationClient
 {
     private readonly object gate = new();
     private readonly Queue<Step> steps = new();
@@ -290,6 +292,13 @@ public sealed class ScriptedManagementSchedulerClient : IManagementSchedulerClie
         string runId, string attemptId, ManagementSchedulerAttemptReport report,
         ManagementCallOptions? options = null, CancellationToken cancellationToken = default)
         => Dispatch<ManagementSchedulerCallResult<ManagementReportReceipt>>(new(ScriptedManagementSchedulerCallKind.ReportAttempt, ApplicationId: applicationId, ResourceId: runId, RelatedId: attemptId), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ManagementSchedulerCallResult<ManagementSchedulerReconciliationResult>> ReconcileRunAsync(string applicationId,
+        string runId, ManagementSchedulerReconciliationCommand command,
+        ManagementCallOptions? options = null, CancellationToken cancellationToken = default)
+        => Dispatch<ManagementSchedulerCallResult<ManagementSchedulerReconciliationResult>>(new(ScriptedManagementSchedulerCallKind.ReconcileRun,
+            ApplicationId: applicationId, RegistrationId: command.RegistrationId, ResourceId: runId, RelatedId: command.AttemptId), cancellationToken);
 
     /// <inheritdoc />
     public Task<ManagementCallResult<ManagementPage<ManagementCapabilityDefinition>>> GetCapabilityDefinitionsAsync(

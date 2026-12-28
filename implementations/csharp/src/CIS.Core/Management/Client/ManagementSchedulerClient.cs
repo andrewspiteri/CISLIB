@@ -6,7 +6,7 @@ namespace CIS.Management;
 
 /// <summary>Optional typed Scheduler, worker and catalog ports borrowing one native REST owner; construction starts no work.</summary>
 public sealed partial class ManagementSchedulerClient : IManagementSchedulerClient, IManagementSchedulerWorkerClient,
-    IManagementApplicationCatalogClient, IManagementConfigurationAdministrationClient
+    IManagementSchedulerReconciliationClient, IManagementApplicationCatalogClient, IManagementConfigurationAdministrationClient
 {
     internal static readonly string[] ObservationAliases = ["scheduler", "catalog", "configuration"];
     private readonly IRestClient rest;
@@ -228,8 +228,15 @@ public sealed partial class ManagementSchedulerClient : IManagementSchedulerClie
     public Task<ManagementSchedulerCallResult<ManagementReportReceipt>> ReportAttemptAsync(string applicationId, string runId, string attemptId,
         ManagementSchedulerAttemptReport report, ManagementCallOptions? options = null, CancellationToken cancellationToken = default)
         => CallAsync<ManagementReportReceipt>("PUT", Run(applicationId, runId) + "/attempts/" + Uuid(attemptId) + "/report", report,
-            check: value => Require(value is ManagementReportReceipt receipt && receipt.Stream == "scheduler-attempt"
-                && receipt.SubmittedSequence == report.Sequence && receipt.AcceptedSequence == report.Sequence),
+            check: value => CheckAttemptReportReceipt((ManagementReportReceipt)value!, report),
+            options: options, token: cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ManagementSchedulerCallResult<ManagementSchedulerReconciliationResult>> ReconcileRunAsync(string applicationId,
+        string runId, ManagementSchedulerReconciliationCommand command,
+        ManagementCallOptions? options = null, CancellationToken cancellationToken = default)
+        => CallAsync<ManagementSchedulerReconciliationResult>("POST", Run(applicationId, runId) + "/reconcile", command,
+            check: value => CheckReconciliation((ManagementSchedulerReconciliationResult)value!, runId, command),
             options: options, token: cancellationToken);
 }
 

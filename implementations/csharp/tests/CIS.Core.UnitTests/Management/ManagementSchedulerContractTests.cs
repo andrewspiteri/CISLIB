@@ -1,7 +1,10 @@
 using System.Text.Json;
+using System.Text;
 using CIS.Management;
+using CIS.Management.Wire;
 using CIS.Messaging;
 using CIS.Jobs;
+using CIS.Tests.UnitTests.Operations;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace CIS.Tests.UnitTests.Management;
@@ -82,6 +85,57 @@ public sealed class ManagementSchedulerContractTests
         Assert.IsFalse(support.SupportedRecoveries.Contains(current));
         Assert.Throws<ArgumentException>(() => new ManagementJobExecutionSupport(current, [old], []));
         Assert.Throws<ArgumentException>(() => new ManagementWorkerBuildReference("1.0", "build\nforged", "handler"));
+    }
+
+    [TestMethod]
+    public void OriginalResultMetadataComesFromTheRegisteredOperationWithoutExecutingItsParticipants()
+    {
+        using var operation = new OperationRuntimeFixture();
+        var contract = new MessageContract("scheduler.execution", 1);
+        var execution = new JobExecutionContract(contract, [contract], [contract], operationName: "Debit");
+        operation.Codec.CurrentContract = new("later-result", 2);
+        operation.Codec.ReadableContracts = [operation.Codec.CurrentContract];
+
+        ManagementJobExecutionSupport support = ManagementJobExecutionSupport.FromJobExecutionContract(execution, operation.Definition);
+        Assert.AreEqual(new MessageContract("debit-result", 1), support.OriginalResultContract);
+        Assert.AreEqual("Debit", support.OperationName);
+        var definition = new ManagementCapabilityDefinition(new("Owner", "job", "scope", "job", "1"),
+            "Job", ["inspect"], executionSupport: support);
+        Assert.AreEqual(support.OriginalResultContract, definition.ExecutionSupport!.OriginalResultContract);
+        Assert.AreEqual(support.OriginalResultContract, ManagementSchedulerWire.DecodeResponse<ManagementJobExecutionSupport>(
+            ManagementSchedulerWire.EncodeResponse(definition.ExecutionSupport))!.OriginalResultContract);
+        Assert.AreEqual(0, operation.Normalizer.Calls);
+        Assert.AreEqual(0, operation.Codec.Encodes);
+        Assert.AreEqual(0, operation.Resolver.Calls);
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementJobExecutionSupport.FromJobExecutionContract(
+            new(contract, [contract], [], operationName: "Other"), operation.Definition));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementJobExecutionSupport.FromJobExecutionContract(
+            new(contract, [contract], []), operation.Definition));
+    }
+
+    [TestMethod]
+    public void LegacyExecutionSupportRetainsItsBinaryConstructorAndExactWireBytes()
+    {
+        Assert.IsNotNull(typeof(ManagementJobExecutionSupport).GetConstructor(
+        [
+            typeof(MessageContract), typeof(IReadOnlyList<MessageContract>), typeof(IReadOnlyList<MessageContract>),
+            typeof(MessageContract), typeof(string)
+        ]));
+        var contract = new MessageContract("scheduler.execution", 1);
+        var legacy = new ManagementJobExecutionSupport(contract, [contract], [], operationName: "Debit");
+        byte[] expected = Encoding.UTF8.GetBytes("""{"currentContract":{"name":"scheduler.execution","version":1},"supportedStarts":[{"name":"scheduler.execution","version":1}],"supportedRecoveries":[],"operationName":"Debit"}""");
+        CollectionAssert.AreEqual(expected, ManagementSchedulerWire.EncodeRequest(legacy));
+        CollectionAssert.AreEqual(expected, ManagementSchedulerWire.EncodeRequest(legacy with
+        {
+            OriginalResultContract = null
+        }));
+        Assert.IsNull(ManagementSchedulerWire.DecodeRequest<ManagementJobExecutionSupport>(expected)!.OriginalResultContract);
+        Assert.ThrowsExactly<ArgumentException>(() => new ManagementCapabilityDefinition(
+            new("Owner", "job", "scope", "job", "1"), "Job", ["inspect"],
+            executionSupport: new(contract, [contract], [])
+            {
+                OriginalResultContract = new("business-result", 1)
+            }));
     }
 
     [TestMethod]

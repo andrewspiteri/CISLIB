@@ -34,6 +34,7 @@ internal sealed class ScheduledDispatcherFixture : IAsyncDisposable
     internal readonly ScheduledJobDispatcher Dispatcher;
     internal int Acquisitions;
     internal int Calls;
+    internal int HandlerConstructions;
     internal Func<JobExecutionContext, int, CancellationToken, Task<ScheduledJobResult>>? Handler;
     internal Func<CoordinationRequest, CancellationToken, Task<ManagedCoordinationResult>>? Acquire;
     internal Func<int, ValueTask>? Cleanup;
@@ -43,21 +44,27 @@ internal sealed class ScheduledDispatcherFixture : IAsyncDisposable
 
     internal ScheduledDispatcherFixture(int maximumInvocations = 2, int maximumPending = 4,
         int? categoryMaximum = null, bool enabled = true, JobExecutionSettings? settings = null,
-        IJobRunSource? source = null, IJobScheduleEvaluator? evaluator = null, IManagedWorkAdmission? managedAdmission = null)
+        IJobRunSource? source = null, IJobScheduleEvaluator? evaluator = null, IManagedWorkAdmission? managedAdmission = null,
+        Func<JobHandlerBinding, JobHandlerBinding>? configureBinding = null)
     {
         Settings = settings ?? new(JobExecutionMode.Scheduled,
             schedule: JobScheduleDescriptor.Daily(new(2, 0), "Europe/Malta", JobMissedRunPolicy.RunLatestOnce));
         var definition = new JobDefinition(Scope, Job, "Customer dormancy", "lifecycle",
             [JobExecutionMode.Scheduled], ["jobs.execute"]);
         limits = new JobRuntimeLimits(maximumInvocations: maximumInvocations, maximumPendingDispatches: maximumPending);
+        JobHandlerBinding binding = JobHandlerBinding.Scheduled<int, ScheduledHandler>(definition, new Codec());
         var catalog = new JobCatalog([new(Scope, "lifecycle", "Lifecycle")],
-            [JobHandlerBinding.Scheduled<int, ScheduledHandler>(definition, new Codec())], limits);
+            [configureBinding?.Invoke(binding) ?? binding], limits);
         var collection = new ServiceCollection();
         collection.AddScoped(_ => new ScopedState());
         collection.AddScoped<ICapabilityAuthorizer>(provider => new Authorizer(this, provider.GetRequiredService<ScopedState>()));
         collection.AddSingleton<ICoordinationTargetResolver>(new Resolver());
         collection.AddSingleton<ICoordinationService>(new Coordination(this));
-        collection.AddScoped(_ => new ScheduledHandler(this));
+        collection.AddTransient(_ =>
+        {
+            Interlocked.Increment(ref HandlerConstructions);
+            return new ScheduledHandler(this);
+        });
         services = collection.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         Runtime = new(catalog, new ScopeFactory(this), Configuration(1, enabled, categoryMaximum: categoryMaximum),
             source ?? AdmissionSource, evaluator, Clock, managedAdmission);
@@ -71,13 +78,17 @@ internal sealed class ScheduledDispatcherFixture : IAsyncDisposable
 
     internal AdmittedJobRun Run(string resource = "partition", string occurrence = "occurrence-1",
         JobExecutionSettings? settings = null, string source = "controlled-source", string? job = null,
-        MessageContract? contract = null, MessageOperationReference? operation = null, long revision = 7)
+        MessageContract? contract = null, MessageOperationReference? operation = null, long revision = 7,
+        IJobAttemptEntry? attemptEntry = null)
     {
         operation ??= new("Dormancy", "original-business-scope", "original-key-" + occurrence);
         EncodedMessage input = MessageWire.Encode(new(Guid.NewGuid(), MessageKind.Command, contract ?? Contract,
             "claimed-producer", "claimed-environment", Clock.GetUtcNow(), "7"u8.ToArray(), operation: operation));
         return new(Scope, job ?? Job, resource, occurrence, operation, revision, settings ?? Settings, input, source,
-            "admission-" + occurrence, Clock.GetUtcNow());
+            "admission-" + occurrence, Clock.GetUtcNow())
+        {
+            AttemptEntry = attemptEntry
+        };
     }
 
     internal ManualCoordinationLease NewLease(CoordinationRequest request)

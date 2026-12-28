@@ -6,6 +6,8 @@ import type {
   SchedulerAttempt, SchedulerAttemptAdmission, SchedulerAttemptCommand, SchedulerAttemptReport, SchedulerCalendarPreviewCommand,
   SchedulerCallResult, SchedulerEvent, SchedulerEventCommand, SchedulerEventReceipt, SchedulerHistoryQuery, SchedulerManualRunCommand,
   SchedulerOperationResult, SchedulerProblem, SchedulerRun, SchedulerRunCapsule, SchedulerRunDetail, SchedulerStateCommand,
+  SchedulerReconciliationCommand, SchedulerReconciliationResult,
+  SchedulerWaitingObservation,
   SchedulerSettingsSelection, SchedulerTask, SchedulerTaskCommand, SchedulerTaskDraft, SchedulerTaskPreview, SchedulerTaskPreviewCommand, SchedulerTrigger, SchedulerTriggerCommand
 } from "./scheduler-models.js";
 import { captureSchedulerWireLimits, decodeScheduler, encodeScheduler, SchedulerWireError } from "./scheduler-wire.js";
@@ -45,7 +47,7 @@ const triggerKinds = Object.freeze(["triggerCreated", "triggerUpdated", "trigger
 const taskKinds = Object.freeze(["taskCreated", "taskUpdated", "taskActivated", "taskStateChanged", "manualRunAdmitted"]);
 
 /** Passive typed transport. Selection constructs no handler, producer, worker or recurrence loop. */
-export class ManagementSchedulerClient {
+export class ManagementSchedulerClient implements SchedulerReconciliationClient {
   readonly baseUrl: string;
   readonly wireLimits: SchedulerWireLimits;
   private readonly transport: ClientTransport;
@@ -148,7 +150,7 @@ export class ManagementSchedulerClient {
       check: (value, captured) => {
         const preview = value as SchedulerTaskPreview;
         echo(preview.definition === undefined && preview.draftDigest === undefined && preview.triggerETag === undefined && preview.taskETag === undefined
-          && preview.preconditions === undefined && preview.nextOccurrencesUtc.length <= (captured?.count as number | undefined ?? 5));
+          && preview.preconditions === undefined && preview.inheritedExecutionIdentity === undefined && preview.nextOccurrencesUtc.length <= (captured?.count as number | undefined ?? 5));
       }, ...withContext(context) });
   }
 
@@ -218,6 +220,16 @@ export class ManagementSchedulerClient {
     return this.call({ method: "GET", path: () => registrationPath(registrationId) + "/ready-runs" + pageQuery(page), schema: "SchedulerRunPage", ...withContext(context) });
   }
 
+  getResponsibilities(registrationId: string, page?: PageRequest, context?: ClientCallContext): Promise<SchedulerCallResult<Page<SchedulerRun>>> {
+    return this.call({ method: "GET", path: () => registrationPath(registrationId) + "/responsibilities" + pageQuery(page), schema: "SchedulerRunPage", ...withContext(context) });
+  }
+
+  reportWaiting(registrationId: string, runId: string, command: SchedulerWaitingObservation, context?: ClientCallContext): Promise<SchedulerCallResult<SchedulerRun>> {
+    return this.call({ method: "PUT", path: () => registrationPath(registrationId) + "/runs/" + uuid(runId) + "/waiting", schema: "SchedulerRun",
+      bodySchema: "SchedulerWaitingObservation", body: command,
+      check: value => echo((value as SchedulerRun).runId === runId), ...withContext(context) });
+  }
+
   getRunCapsule(registrationId: string, runId: string, context?: ClientCallContext): Promise<SchedulerCallResult<SchedulerRunCapsule>> {
     return this.call({ method: "GET", path: () => registrationPath(registrationId) + "/runs/" + uuid(runId) + "/capsule", schema: "SchedulerRunCapsule",
       check: value => echo((value as SchedulerRunCapsule).runId === runId), ...withContext(context) });
@@ -230,6 +242,7 @@ export class ManagementSchedulerClient {
         if (attempt !== undefined) {
           const build = captured?.build as SchedulerAttempt["build"];
           echo(attempt.runId === runId && attempt.attemptId === captured?.attemptId && attempt.registrationId === captured?.registrationId
+            && (attempt.admissionKind === undefined || attempt.admissionKind === "execution")
             && attempt.role === captured?.role && attempt.build.applicationVersion === build.applicationVersion && attempt.build.buildId === build.buildId
             && attempt.build.handlerId === build.handlerId && attempt.build.sourceRevision === build.sourceRevision
             && attempt.acquisitionId === captured?.acquisitionId && (captured?.effectivePolicy === undefined || attempt.effectivePolicy === captured.effectivePolicy));
@@ -240,7 +253,35 @@ export class ManagementSchedulerClient {
   reportAttempt(applicationId: string, runId: string, attemptId: string, report: SchedulerAttemptReport, context?: ClientCallContext): Promise<SchedulerCallResult<ReportReceipt>> {
     return this.call({ method: "PUT", path: () => runPath(applicationId, runId) + "/attempts/" + uuid(attemptId) + "/report", schema: "ReportReceipt",
       bodySchema: "SchedulerAttemptReport", body: report, check: (value, captured) => {
-        const row = value as ReportReceipt; echo(row.stream === "scheduler-attempt" && row.submittedSequence === captured?.sequence && row.acceptedSequence === captured?.sequence);
+        const row = value as ReportReceipt;
+        echo(row.stream === "scheduler-attempt" && row.submittedSequence === captured?.sequence);
+        if (row.acceptedSequence !== captured?.sequence) {
+          const accepted = BigInt(row.acceptedSequence), submitted = BigInt(String(captured?.sequence));
+          const retainedProgress = captured?.phase === "progress" && row.disposition === "replayed";
+          const retainedEntry = captured?.phase === "entered" && captured?.sequence === "2"
+            && ["businessCompletion", "businessOutcome", "callbackSettled", "cleanupSucceeded", "progress", "summaryJson", "durationMs"]
+              .every(name => captured?.[name] === undefined);
+          const cleanup = captured?.phase === "settled" && captured?.sequence === "4"
+            && captured?.callbackSettled === true && captured?.businessCompletion === "unknown";
+          const terminal = captured?.phase === "settled" && captured?.businessCompletion === "committed"
+            && ["succeeded", "failed", "cancelled"].includes(String(captured?.businessOutcome));
+          echo(retainedProgress || (retainedEntry || terminal || cleanup) && accepted > submitted && ["accepted", "replayed"].includes(row.disposition));
+        }
+      }, ...withContext(context) });
+  }
+
+  reconcileRun(applicationId: string, runId: string, command: SchedulerReconciliationCommand, context?: ClientCallContext): Promise<SchedulerCallResult<SchedulerReconciliationResult>> {
+    return this.call({ method: "POST", path: () => runPath(applicationId, runId) + "/reconcile", schema: "SchedulerReconciliationResult",
+      bodySchema: "SchedulerReconciliationCommand", body: command, check: (value, captured) => {
+        const result = value as SchedulerReconciliationResult; echo(result.runId === runId);
+        if (result.attempt !== undefined) {
+          const attempt = result.attempt; const build = captured?.build as SchedulerAttempt["build"];
+          echo(attempt.attemptId === captured?.attemptId && attempt.registrationId === captured?.registrationId
+            && attempt.build.applicationVersion === build.applicationVersion && attempt.build.buildId === build.buildId
+            && attempt.build.handlerId === build.handlerId && attempt.build.sourceRevision === build.sourceRevision
+            && attempt.businessOutcome === captured?.businessOutcome && attempt.observedAtUtc === captured?.observedAtUtc
+            && attempt.summaryJson === captured?.summaryJson);
+        }
       }, ...withContext(context) });
   }
 
@@ -312,7 +353,13 @@ export class ManagementSchedulerClient {
 /** Structural optional ports keep existing Management client substitutes source-compatible. */
 export type ManagementTriggerEventPort = Pick<ManagementSchedulerClient, "submitEvent" | "getEventReceipt">;
 export type ManagementSchedulerWorkerClientPort = Pick<ManagementSchedulerClient, "getReadyRuns" | "getRunCapsule" | "admitAttempt" | "reportAttempt">;
-export type ManagementSchedulerClientPort = Omit<ManagementSchedulerClient, "baseUrl" | "wireLimits" | keyof ManagementSchedulerWorkerClientPort>;
+export type ManagementSchedulerWorkerObservationClientPort = Pick<ManagementSchedulerClient, "getResponsibilities" | "reportWaiting">;
+export interface SchedulerReconciliationClient {
+  reconcileRun(applicationId: string, runId: string, command: SchedulerReconciliationCommand, context?: ClientCallContext): Promise<SchedulerCallResult<SchedulerReconciliationResult>>;
+}
+export type ManagementSchedulerReconciliationClientPort = Pick<ManagementSchedulerClient, "reconcileRun">;
+export type ManagementSchedulerClientPort = Omit<ManagementSchedulerClient,
+  "baseUrl" | "wireLimits" | keyof ManagementSchedulerWorkerClientPort | keyof ManagementSchedulerReconciliationClientPort | keyof ManagementSchedulerWorkerObservationClientPort>;
 
 function withContext(context: ClientCallContext | undefined): { readonly context?: ClientCallContext } { return context === undefined ? {} : { context }; }
 function uuid(value: string): string { if (!isUuid(value)) { throw new TypeError("Supply a canonical nonempty lowercase UUID."); } return value; }

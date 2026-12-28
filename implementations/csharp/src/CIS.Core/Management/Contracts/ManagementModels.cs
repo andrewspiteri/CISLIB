@@ -58,6 +58,12 @@ public sealed record ManagementFeature(string OperationId, int Version, string M
 public sealed record ManagementServiceInfo(string ServiceVersion, IReadOnlyList<int> ProtocolMajors,
     IReadOnlyList<ManagementFeature> Features)
 {
+    /// <summary>Gets the optional complete API discovery version. Only version one selects complete-v1.</summary>
+    public int? ApiDiscoveryVersion
+    {
+        get; init;
+    }
+
     /// <summary>Gets the server's effective complete-inventory request byte bound, when advertised by this v1 server.</summary>
     public int? MaximumInventoryRequestBytes
     {
@@ -75,7 +81,14 @@ public sealed record ManagementOperationHint(string OperationId, bool Allowed);
 /// <param name="ImplementedApis">Installed APIs, distinct from reported instance features.</param>
 /// <param name="CallerHints">Advisory current operation hints.</param>
 public sealed record ManagementCapabilities(string ApplicationId, IReadOnlyList<ManagementFeature> ImplementedApis,
-    IReadOnlyList<ManagementOperationHint> CallerHints);
+    IReadOnlyList<ManagementOperationHint> CallerHints)
+{
+    /// <summary>Gets the optional complete API discovery version; legacy arrays remain the legacy-v1 profile.</summary>
+    public int? ApiDiscoveryVersion
+    {
+        get; init;
+    }
+}
 
 /// <summary>Immutable reported registration facts; none replaces credential identity.</summary>
 /// <param name="ProtocolMajor">The selected supported protocol major, initially one.</param>
@@ -243,7 +256,18 @@ public sealed record ManagementJobInventory(string ExecutionScope, string JobId,
 /// <param name="Jobs">Complete bounded unique native scope/job definitions.</param>
 public sealed record ManagementInventorySnapshot(string Sequence, string ObservedAtUtc,
     IReadOnlyList<ManagementModuleInventory> Modules, IReadOnlyList<ManagementCategoryInventory> Categories,
-    IReadOnlyList<ManagementJobInventory> Jobs);
+    IReadOnlyList<ManagementJobInventory> Jobs)
+{
+    private readonly IReadOnlyList<ManagementCapabilityInventory>? capabilities;
+
+    /// <summary>Gets explicit reported installed versions; omission never infers them from legacy Jobs names.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ManagementCapabilityInventory>? Capabilities
+    {
+        get => capabilities;
+        init => capabilities = ManagementCapabilityInventory.Capture(value);
+    }
+}
 
 /// <summary>One complete retained inventory with registration/version/freshness provenance.</summary>
 /// <param name="RegistrationId">The canonical registration UUID.</param>

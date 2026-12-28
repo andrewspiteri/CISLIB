@@ -52,6 +52,34 @@ local configuration convergence does not silently rewrite an admitted occurrence
 The source must resolve any category timeout default into the admitted settings.
 An admitted null timeout remains null when later local category defaults change.
 
+An optional `AdmittedJobRun.AttemptEntry` selects `IJobAttemptEntry` for a durable
+attempt boundary. The execution binding must explicitly support the captured
+execution role, operation alias, original-result contract and business-settings
+schema. Continuation additionally requires an exact captured checkpoint contract.
+The execution scope resolves and verifies the handler once before admission;
+`JobAttemptEntryContext` describes that actual instance's type, original run,
+scope and lease. The prepared invocation retains and invokes the same instance.
+The acquisition scope supplies no retained handler.
+
+`AdmitAsync` returns Admitted, Refused or Unknown. Only established Admitted
+continues to a fresh native authorization check and final local, managed, drain,
+caller-cancellation and Owned-lease checks. An awaited admission cannot carry old
+permission past those checks. Refused never enters the callback; Unknown returns
+Indeterminate and never enters it either.
+
+Actual callback invocation precedes `IJobAttemptObservation.EnteredAsync`.
+Publishing that observation cannot be a network prerequisite to invoking the
+callback. Dispatch joins the original callback and its entry publication, awaits
+actual execution-scope disposal, then calls `SettledAsync` with separate
+`callbackEntered` and `scopeCleanupSucceeded` facts. An admitted attempt stopped
+by the final gates therefore reports no callback entry. Observation failures
+retain diagnostics without replacing the original business result. Invocation
+capacity and stable-key occupancy remain owned while this work settles.
+
+The optional [Management Scheduler adapter](../management/scheduler-client.md#jobs-attempt-adapter)
+uses this boundary with the existing native worker client. An omitted
+`AttemptEntry` preserves existing source/dispatch behavior.
+
 The callback token combines caller cancellation, ownership loss and an optional
 cooperative timeout. Graceful host/configuration drain closes new admission while
 the already-entered callback can continue within its finite lease drain budget.
@@ -93,9 +121,11 @@ ownership guard in the original business transaction.
 
 All jobs are disabled by default. Disabled definitions are inspectable without a
 run source, evaluator or handler construction. Enabled scheduled activation needs
-a complete descriptor and an explicitly selected source advertising
-`ExternallyAdmittedOccurrences`. `AutomaticRecurrence` additionally requires a
-separate compatible `IJobScheduleEvaluator`; missing capability fails startup.
+an explicitly selected source advertising `ExternallyAdmittedOccurrences`.
+`ExternalOccurrences` accepts a noncalendar event without a schedule descriptor
+or fabricated scheduled instant. `AutomaticRecurrence` requires a complete
+descriptor and a separate compatible `IJobScheduleEvaluator`; missing capability
+fails startup. Supplied calendar descriptors retain their existing validation.
 
 FixedDelay means a delay from shared completion of the preceding logical
 occurrence. Daily/Weekly descriptors have explicit IANA zones; Weekly has a

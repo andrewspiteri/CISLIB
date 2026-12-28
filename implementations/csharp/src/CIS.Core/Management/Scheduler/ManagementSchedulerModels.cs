@@ -70,7 +70,10 @@ public sealed record ManagementSchedulerTaskDraft(string Name, ManagementSchedul
     ManagementSchedulerExecutionSettings? ExecutionSettings = null)
 {
     /// <summary>Gets the detached complete input mapping, never a live caller collection.</summary>
-    public IReadOnlyList<ManagementSchedulerInputMapping> InputMappings { get; }
+    public IReadOnlyList<ManagementSchedulerInputMapping> InputMappings
+    {
+        get;
+    }
         = SchedulerValue.Copy(InputMappings, ManagementSchedulerLimits.MaximumMappings, nameof(InputMappings));
 }
 
@@ -79,16 +82,46 @@ public sealed record ManagementSchedulerTrigger(string ApplicationId, string Tri
     ManagementSchedulerTriggerDraft Definition, string State, ManagementSchedulerActor ConfiguredBy,
     string ChangedAtUtc, ManagementSchedulerCalendar? Calendar = null, string? WaitingReason = null)
 {
+    private IReadOnlyList<ManagementAdministrativeAction>? _actions;
+
+    /// <summary>Gets detached advisory actions; writes and recovery recheck current authority.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ManagementAdministrativeAction>? Actions
+    {
+        get => _actions;
+        init => _actions = value is null ? null : SchedulerValue.Copy(value, 32, nameof(Actions));
+    }
+
     /// <summary>Gets the explicit known interpretation; a future value never becomes success.</summary>
     [JsonIgnore]
     public ManagementKnownValue KnownState => new(State, State is "disabled" or "enabled" or "retired" or "pending");
 }
 
-/// <summary>Desired and active revisions remain separate until coherent guarded promotion.</summary>
+/// <summary>One immutable revision, retaining its own definition and original attribution.</summary>
+public sealed record ManagementSchedulerTaskSnapshot(string Revision, ManagementSchedulerTaskDraft Definition,
+    ManagementSchedulerActor ConfiguredBy, string ChangedAtUtc);
+
+/// <summary>The definition and attribution describe desired state; active state has an independent snapshot.</summary>
 public sealed record ManagementSchedulerTask(string ApplicationId, string TaskId, string DesiredRevision,
     string? ActiveRevision, string ETag, ManagementSchedulerTaskDraft Definition, string State,
     ManagementSchedulerActor ConfiguredBy, string ChangedAtUtc, string? WaitingReason = null)
 {
+    private IReadOnlyList<ManagementAdministrativeAction>? _actions;
+
+    /// <summary>Gets detached advisory actions; writes and recovery recheck current authority.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ManagementAdministrativeAction>? Actions
+    {
+        get => _actions;
+        init => _actions = value is null ? null : SchedulerValue.Copy(value, 32, nameof(Actions));
+    }
+
+    /// <summary>Gets the exact active revision when disclosed; omission leaves its definition unknown.</summary>
+    public ManagementSchedulerTaskSnapshot? ActiveSnapshot
+    {
+        get; init;
+    }
+
     /// <summary>Gets the explicit known interpretation; a future value never becomes success.</summary>
     [JsonIgnore]
     public ManagementKnownValue KnownState => new(State, State is "disabled" or "pending" or "active" or "retired");
@@ -129,17 +162,35 @@ public sealed record ManagementSchedulerTaskPreview(bool Valid,
     IReadOnlyList<ManagementSchedulerSettingsSelection>? Preconditions = null,
     ManagementSchedulerTaskDraft? Definition = null)
 {
+    /// <summary>Gets the currently authorized selected Job's inherited binding, as advisory data rather than authentication.</summary>
+    public ManagementSchedulerExecutionIdentity? InheritedExecutionIdentity
+    {
+        get; init;
+    }
+
     /// <summary>Gets the detached issues data.</summary>
-    public IReadOnlyList<ManagementSchedulerValidationIssue> Issues { get; }
+    public IReadOnlyList<ManagementSchedulerValidationIssue> Issues
+    {
+        get;
+    }
         = SchedulerValue.Copy(Issues, 128, nameof(Issues));
     /// <summary>Gets the detached affected tasks data.</summary>
-    public IReadOnlyList<ManagementSchedulerAffectedTask> AffectedTasks { get; }
+    public IReadOnlyList<ManagementSchedulerAffectedTask> AffectedTasks
+    {
+        get;
+    }
         = SchedulerValue.Copy(AffectedTasks, ManagementSchedulerLimits.MaximumTasks, nameof(AffectedTasks));
     /// <summary>Gets the detached next occurrences utc data.</summary>
-    public IReadOnlyList<string> NextOccurrencesUtc { get; }
+    public IReadOnlyList<string> NextOccurrencesUtc
+    {
+        get;
+    }
         = SchedulerValue.Copy(NextOccurrencesUtc, 100, nameof(NextOccurrencesUtc));
     /// <summary>Gets the detached preconditions data.</summary>
-    public IReadOnlyList<ManagementSchedulerSettingsSelection>? Preconditions { get; }
+    public IReadOnlyList<ManagementSchedulerSettingsSelection>? Preconditions
+    {
+        get;
+    }
         = Preconditions is null ? null : SchedulerValue.Copy(Preconditions, 16, nameof(Preconditions));
 }
 
@@ -153,7 +204,10 @@ public sealed record ManagementSchedulerEventReceipt(string ApplicationId, strin
     string Disposition, string AcceptedAtUtc, IReadOnlyList<string>? RunIds = null, int? RunCount = null)
 {
     /// <summary>Gets the detached run ids data.</summary>
-    public IReadOnlyList<string>? RunIds { get; }
+    public IReadOnlyList<string>? RunIds
+    {
+        get;
+    }
         = RunIds is null ? null : SchedulerValue.Copy(RunIds, ManagementSchedulerLimits.MaximumFanout, nameof(RunIds));
 
     /// <summary>Gets the explicit known interpretation; a future value never becomes success.</summary>
@@ -173,7 +227,20 @@ public sealed record ManagementSchedulerRunCapsule(string RunId, string Applicat
     ManagementSchedulerActor ConfiguredBy, ManagementSchedulerActor Producer,
     ManagementSchedulerCapturedSettings? TriggerSettings = null, ManagementSchedulerActor? RequestedBy = null,
     string? ScheduledAtUtc = null, string? EventOccurredAtUtc = null, string? EventReceivedAtUtc = null,
-    string? CorrelationId = null, string? CausationId = null);
+    string? CorrelationId = null, string? CausationId = null)
+{
+    /// <summary>Gets the captured original result contract required by selected native reconciliation; legacy omission grants no recovery compatibility.</summary>
+    public MessageContract? OriginalResultContract
+    {
+        get; init;
+    }
+
+    /// <summary>Gets the explicitly captured application-owned checkpoint format; legacy omission grants no continuation agreement.</summary>
+    public MessageContract? CheckpointContract
+    {
+        get; init;
+    }
+}
 
 /// <summary>Bounded logical run facts; mutable latest reports never replace captured intent.</summary>
 public sealed record ManagementSchedulerRun(string ApplicationId, string RunId, string TaskId, string TaskRevision,
@@ -182,6 +249,34 @@ public sealed record ManagementSchedulerRun(string ApplicationId, string RunId, 
     string? WaitingReason = null, bool CancellationRequested = false, string? ScheduledAtUtc = null,
     string? NextAttemptAtUtc = null, string? CorrelationId = null, string? CausationId = null)
 {
+    /// <summary>Gets only the last accepted session's local diagnostic, not fleet availability or the core waiting cause.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkerWaitingReason
+    {
+        get; init;
+    }
+    /// <summary>Gets the exact native session that supplied the local diagnostic.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkerWaitingRegistrationId
+    {
+        get; init;
+    }
+    /// <summary>Gets its retained server receipt time, unchanged by identical observations.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkerWaitingReceivedAtUtc
+    {
+        get; init;
+    }
+    private IReadOnlyList<ManagementAdministrativeAction>? _actions;
+
+    /// <summary>Gets detached advisory actions; writes and recovery recheck current authority.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ManagementAdministrativeAction>? Actions
+    {
+        get => _actions;
+        init => _actions = value is null ? null : SchedulerValue.Copy(value, 32, nameof(Actions));
+    }
+
     /// <summary>Gets the explicit known interpretation; a future value never becomes success.</summary>
     [JsonIgnore]
     public ManagementKnownValue KnownState => new(State,
@@ -194,7 +289,54 @@ public sealed record ManagementSchedulerAttempt(string RunId, string AttemptId, 
     ManagementSchedulerExecutionIdentity Executor, string RegistrationId, string EffectivePolicy,
     string Sequence, string? EnteredAtUtc = null, string? SettledAtUtc = null, string? BusinessCompletion = null,
     bool? CallbackSettled = null, bool? CleanupSucceeded = null, string? SummaryJson = null,
-    string? AcquisitionId = null, string? DurationMs = null);
+    string? AcquisitionId = null, string? DurationMs = null)
+{
+    /// <summary>Gets the logical business result independently of transaction completion and cleanup.</summary>
+    public string? BusinessOutcome
+    {
+        get; init;
+    }
+
+    /// <summary>Gets the worker's observation time, without assuming synchronization with the server clock.</summary>
+    public string? ObservedAtUtc
+    {
+        get; init;
+    }
+
+    /// <summary>Gets the server's receipt time, independently of the worker's observation time.</summary>
+    public string? ReceivedAtUtc
+    {
+        get; init;
+    }
+
+    /// <summary>Gets the captured reported instance label; it neither authenticates nor identifies a distinct process.</summary>
+    public string? ReportedInstanceId
+    {
+        get; init;
+    }
+
+    /// <summary>Gets execution or terminalReconciliation when supplied; a terminal record grants no callback entry.</summary>
+    public string? AdmissionKind
+    {
+        get; init;
+    }
+
+    /// <summary>Gets the latest accepted bounded progress observation, independently of later outcome and cleanup facts.</summary>
+    public ManagementSchedulerProgress? Progress
+    {
+        get; init;
+    }
+
+    /// <summary>Gets actual callback entry when established; omission retains uncertainty without inventing an entry time.</summary>
+    public bool? CallbackEntered
+    {
+        get; init;
+    }
+}
+
+/// <summary>The original effect's established producer, never inferred from a later recovery worker.</summary>
+public sealed record ManagementSchedulerEffectProvenance(string State, string? AttemptId = null,
+    ManagementWorkerBuildReference? Build = null, ManagementSchedulerExecutionIdentity? Executor = null);
 
 /// <summary>One current progress sample, not an unbounded stream of retained observations.</summary>
 public sealed record ManagementSchedulerProgress(string? Completed, string? Total, string? Message = null);
@@ -203,15 +345,39 @@ public sealed record ManagementSchedulerProgress(string? Completed, string? Tota
 public sealed record ManagementSchedulerAttemptReport(int CommandVersion, string Sequence, string ObservedAtUtc,
     string Phase, string? BusinessOutcome = null, string? BusinessCompletion = null,
     bool? CallbackSettled = null, bool? CleanupSucceeded = null, ManagementSchedulerProgress? Progress = null,
-    string? SummaryJson = null, string? DurationMs = null);
+    string? SummaryJson = null, string? DurationMs = null)
+{
+    /// <summary>Gets the actual invocation fact; false is a settled no-entry observation and omission remains unknown.</summary>
+    public bool? CallbackEntered
+    {
+        get; init;
+    }
+}
 
 /// <summary>Request at the durable start serialization point, after actual local native scope and ownership.</summary>
 public sealed record ManagementSchedulerAttemptCommand(int CommandVersion, string AttemptId,
     string RegistrationId, string Role, MessageContract ExecutionContract, ManagementWorkerBuildReference Build,
-    string OwnershipGeneration, string? AcquisitionId = null, string? EffectivePolicy = null);
+    string OwnershipGeneration, string? AcquisitionId = null, string? EffectivePolicy = null)
+{
+    /// <summary>Gets a passive reference loaded and validated by the actual authorized consumer; it is neither a credential nor SQL attestation.</summary>
+    public ManagementSchedulerCheckpointReference? Checkpoint
+    {
+        get; init;
+    }
+}
 
 /// <summary>Explicit admission result; only an admitted exact attempt may proceed to final local entry checks.</summary>
 public sealed record ManagementSchedulerAttemptAdmission(string Disposition, string? ReasonCode = null,
+    ManagementSchedulerAttempt? Attempt = null);
+
+/// <summary>Authorized worker evidence from a fresh native committed-original lookup; never a callback or lease request.</summary>
+public sealed record ManagementSchedulerReconciliationCommand(int CommandVersion, string AttemptId,
+    string RegistrationId, MessageContract ExecutionContract, ManagementWorkerBuildReference Build,
+    MessageOperationReference OriginalOperation, string OriginalAttemptId, MessageContract ResultContract,
+    string ObservedAtUtc, string BusinessOutcome, string? SummaryJson = null);
+
+/// <summary>One bounded terminal reconciliation result; unchanged carries no newly admitted attempt.</summary>
+public sealed record ManagementSchedulerReconciliationResult(string RunId, string Disposition,
     ManagementSchedulerAttempt? Attempt = null);
 
 /// <summary>Run details with independently authorized captured input/settings disclosure.</summary>
@@ -219,8 +385,17 @@ public sealed record ManagementSchedulerRunDetail(ManagementSchedulerRun Run,
     IReadOnlyList<ManagementSchedulerAttempt> Attempts, string CapturedContentAccess,
     ManagementSchedulerRunCapsule? Capsule = null, string? NextAttemptCursor = null)
 {
+    /// <summary>Gets independently authorized original-effect provenance; missing evidence remains unknown.</summary>
+    public ManagementSchedulerEffectProvenance? OriginalEffectProvenance
+    {
+        get; init;
+    }
+
     /// <summary>Gets the detached attempts data.</summary>
-    public IReadOnlyList<ManagementSchedulerAttempt> Attempts { get; }
+    public IReadOnlyList<ManagementSchedulerAttempt> Attempts
+    {
+        get;
+    }
         = SchedulerValue.Copy(Attempts, ManagementSchedulerLimits.MaximumPageSize, nameof(Attempts));
 }
 

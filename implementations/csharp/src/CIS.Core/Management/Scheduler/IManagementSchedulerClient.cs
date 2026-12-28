@@ -111,3 +111,12 @@ public interface IManagementSchedulerWorkerClient
         string runId, string attemptId, ManagementSchedulerAttemptReport report,
         ManagementCallOptions? options = null, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Optional terminal-only recovery evidence, independent of ordinary callback admission and lease ownership.</summary>
+public interface IManagementSchedulerReconciliationClient
+{
+    /// <summary>Submits one authorized fresh committed-original observation; unknown or absent lookup results must not be submitted.</summary>
+    Task<ManagementSchedulerCallResult<ManagementSchedulerReconciliationResult>> ReconcileRunAsync(string applicationId,
+        string runId, ManagementSchedulerReconciliationCommand command,
+        ManagementCallOptions? options = null, CancellationToken cancellationToken = default);
+}

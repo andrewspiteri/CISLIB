@@ -141,8 +141,15 @@ public sealed partial class PostgreSqlManagementStore
 
     public Task<ManagementStoreResult<ManagementReportReceipt>> ReportInventoryAsync(ManagementRegistrationOwner owner,
         string registrationId, ManagementInventorySnapshot inventory, CancellationToken cancellationToken = default)
-        => ReportAsync(owner, registrationId, ManagementWire.EncodeRequest(inventory, Options.WireLimits),
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (inventory.Capabilities?.Any(item => item.Key.OwnerApplication != owner.Application) == true)
+        {
+            return Task.FromResult(new ManagementStoreResult<ManagementReportReceipt>(null, "management.inventory.owner_mismatch", null, false));
+        }
+        return ReportAsync(owner, registrationId, ManagementWire.EncodeRequest(inventory, Options.WireLimits),
             long.Parse(inventory.Sequence, CultureInfo.InvariantCulture), inventory: true, cancellationToken);
+    }
 
     public Task<ManagementStoreResult<ManagementCloseReceipt>> CloseAsync(ManagementRegistrationOwner owner,
         string registrationId, CancellationToken cancellationToken = default)

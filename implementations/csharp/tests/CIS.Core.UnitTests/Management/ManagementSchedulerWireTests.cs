@@ -48,6 +48,10 @@ public sealed class ManagementSchedulerWireTests
             ("OperationRejection", "response") => Response<ManagementOperationRejection>(bytes),
             ("SchedulerAttempt", "response") => Response<ManagementSchedulerAttempt>(bytes),
             ("SchedulerAttemptCommand", "request") => Request<ManagementSchedulerAttemptCommand>(bytes),
+            ("CommandSchedulerCheckpointReference", "request") => Request<ManagementSchedulerCheckpointReference>(bytes),
+            ("SchedulerEventSubmission", "request") => Request<ManagementSchedulerEventSubmission>(bytes),
+            ("SchedulerOutcomeIntent", "request") => Request<ManagementSchedulerOutcomeIntent>(bytes),
+            ("SchedulerAttemptAdmission", "response") => Response<ManagementSchedulerAttemptAdmission>(bytes),
             ("SchedulerAttemptReport", "request") => Request<ManagementSchedulerAttemptReport>(bytes),
             ("SchedulerCalendar", "response") => Response<ManagementSchedulerCalendar>(bytes),
             ("SchedulerCapturedSettings", "response") => Response<ManagementSchedulerCapturedSettings>(bytes),
@@ -61,9 +65,16 @@ public sealed class ManagementSchedulerWireTests
             ("SchedulerRunDetail", "response") => Response<ManagementSchedulerRunDetail>(bytes),
             ("SchedulerTaskCommand", "request") => Request<ManagementSchedulerTaskCommand>(bytes),
             ("SchedulerTaskPreview", "response") => Response<ManagementSchedulerTaskPreview>(bytes),
+            ("SchedulerTask", "response") => Response<ManagementSchedulerTask>(bytes),
+            ("SchedulerTaskSnapshot", "response") => Response<ManagementSchedulerTaskSnapshot>(bytes),
+            ("SchedulerEffectProvenance", "response") => Response<ManagementSchedulerEffectProvenance>(bytes),
+            ("SchedulerReconciliationCommand", "request") => Request<ManagementSchedulerReconciliationCommand>(bytes),
+            ("SchedulerWaitingObservation", "request") => Request<ManagementSchedulerWaitingObservation>(bytes),
+            ("SchedulerReconciliationResult", "response") => Response<ManagementSchedulerReconciliationResult>(bytes),
             ("SchedulerTaskPreviewCommand", "request") => Request<ManagementSchedulerTaskPreviewCommand>(bytes),
             ("SchedulerTaskStateCommand", "request") => ManagementSchedulerWire.DecodeStateCommand(bytes, ManagementSchedulerStateTarget.Task),
             ("SchedulerTriggerStateCommand", "request") => ManagementSchedulerWire.DecodeStateCommand(bytes, ManagementSchedulerStateTarget.Trigger),
+            ("SchedulerTrigger", "response") => Response<ManagementSchedulerTrigger>(bytes),
             ("TransactionFacts", "response") => Response<ManagementTransactionFacts>(bytes),
             ("WorkerBuildReference", "response") => Response<ManagementWorkerBuildReference>(bytes),
             _ => throw new AssertFailedException("Select an explicit declared codec branch for " + schema)
@@ -243,6 +254,290 @@ public sealed class ManagementSchedulerWireTests
         Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeRequest(immediate with { MaximumCatchUp = 1, CatchUpWindowMs = "5" }));
         Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeRequest(new ManagementSchedulerRetryPolicy(true, 3, "4999", "60000")));
         Assert.IsNotNull(Request<ManagementSchedulerRetryPolicy>(ManagementSchedulerWire.EncodeRequest(ManagementSchedulerRetryPolicy.Automatic())));
+    }
+
+    [TestMethod]
+    public void DesiredTaskAttributionAndActiveSnapshotRemainIndependentAndLegacyAbsenceIsUnknown()
+    {
+        ManagementSchedulerTaskDraft desired = Request<ManagementSchedulerTaskCommand>(
+            Bytes(Case("scheduler-task-command-passive-exact-settings")))!.Definition;
+        var current = new ManagementSchedulerTask("11111111-1111-1111-1111-111111111111",
+            "33333333-3333-3333-3333-333333333333", "9007199254740993", "2", "\"task-current\"", desired,
+            "pending", new("human", "issuer", "new-editor"), "2026-11-26T01:00:00.0000000Z");
+        Assert.IsNull(Response<ManagementSchedulerTask>(ManagementSchedulerWire.EncodeResponse(current))!.ActiveSnapshot);
+
+        current = current with
+        {
+            ActiveSnapshot = new("2", desired with
+            {
+                Name = "Earlier active definition"
+            },
+                new("human", "issuer", "original-editor"), "2026-11-25T01:00:00.0000000Z")
+        };
+        ManagementSchedulerTask decoded = Response<ManagementSchedulerTask>(ManagementSchedulerWire.EncodeResponse(current))!;
+        Assert.AreEqual("9007199254740993", decoded.DesiredRevision);
+        Assert.AreEqual(desired.Name, decoded.Definition.Name);
+        Assert.AreEqual("Earlier active definition", decoded.ActiveSnapshot!.Definition.Name);
+        Assert.AreEqual("original-editor", decoded.ActiveSnapshot.ConfiguredBy.Subject);
+        Assert.AreEqual("new-editor", decoded.ConfiguredBy.Subject);
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(current with { ActiveRevision = "3" }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(current with { ActiveRevision = null }));
+    }
+
+    [TestMethod]
+    public void InheritedPreviewBindingBelongsToItsSelectedJobAndCannotBecomeCalendarOrCatalogAuthority()
+    {
+        ManagementSchedulerTaskDraft definition = Request<ManagementSchedulerTaskCommand>(
+            Bytes(Case("scheduler-task-command-passive-exact-settings")))!.Definition;
+        var identity = new ManagementSchedulerExecutionIdentity(definition.Job.OwnerApplication, "Development", "issuer",
+            "native-workload", "binding-v1", definition.ExecutionProfileId);
+        var preview = new ManagementSchedulerTaskPreview(true, [], [], true, [], "pending", new string('a', 64),
+            TriggerETag: "\"trigger-v1\"", Preconditions: [definition.JobConfiguration], Definition: definition)
+        {
+            InheritedExecutionIdentity = identity
+        };
+        Assert.AreEqual(identity, Response<ManagementSchedulerTaskPreview>(ManagementSchedulerWire.EncodeResponse(preview))!.InheritedExecutionIdentity);
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(preview with
+        {
+            InheritedExecutionIdentity = identity with
+            {
+                Application = "AnotherApplication"
+            }
+        }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(preview with
+        {
+            InheritedExecutionIdentity = identity with
+            {
+                ProfileId = "another-profile"
+            }
+        }));
+        var calendar = new ManagementSchedulerTaskPreview(true, [], [], true, [], "previewOnly")
+        {
+            InheritedExecutionIdentity = identity
+        };
+        Assert.IsFalse(ManagementSchedulerWire.IsCalendarPreview(calendar));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(calendar));
+    }
+
+    [TestMethod]
+    public void AttemptReportsKeepBusinessOutcomeClockSkewAndCapturedInstanceSeparate()
+    {
+        JsonObject attempt = Node("scheduler-recovery-number-is-not-business-retry-ceiling");
+        attempt["businessOutcome"] = "failed";
+        attempt["observedAtUtc"] = "2026-11-26T01:00:00.0000000Z";
+        attempt["receivedAtUtc"] = "2026-11-25T01:00:00.0000000Z";
+        attempt["reportedInstanceId"] = new string('é', 1024);
+        attempt["admissionKind"] = "execution";
+        ManagementSchedulerAttempt decoded = Response<ManagementSchedulerAttempt>(Bytes(attempt.ToJsonString()))!;
+        Assert.IsNotNull(decoded);
+        Assert.AreEqual("failed", decoded.BusinessOutcome);
+        Assert.AreEqual("committed", decoded.BusinessCompletion);
+        Assert.IsFalse(decoded.CleanupSucceeded);
+        Assert.IsNull(decoded.DurationMs, "Independent UTC observations do not manufacture a monotonic duration.");
+        Assert.AreEqual("9007199254740993", decoded.Number, "Legacy response counters are not narrowed to the new admission profile.");
+        attempt["reportedInstanceId"] = new string('é', 1025);
+        Assert.IsNull(Response<ManagementSchedulerAttempt>(Bytes(attempt.ToJsonString())));
+        attempt["reportedInstanceId"] = "instance";
+        attempt["receivedAtUtc"] = "2026-11-25T01:00:00Z";
+        Assert.IsNull(Response<ManagementSchedulerAttempt>(Bytes(attempt.ToJsonString())));
+    }
+
+    [TestMethod]
+    public void OriginalEffectProvenanceNeverSubstitutesTheLatestRecoveryOrDisclosesRedactedDetails()
+    {
+        JsonObject detail = Node("scheduler-run-detail-attempt-page-has-continuation");
+        JsonNode attempt = detail["attempts"]![0]!;
+        var provenance = new JsonObject
+        {
+            ["state"] = "established",
+            ["attemptId"] = attempt["attemptId"]!.DeepClone(),
+            ["build"] = attempt["build"]!.DeepClone(),
+            ["executor"] = attempt["executor"]!.DeepClone()
+        };
+        detail["originalEffectProvenance"] = provenance;
+        Assert.IsNotNull(Response<ManagementSchedulerRunDetail>(Bytes(detail.ToJsonString())));
+        attempt["admissionKind"] = "terminalReconciliation";
+        Assert.IsNull(Response<ManagementSchedulerRunDetail>(Bytes(detail.ToJsonString())));
+        attempt.AsObject().Remove("admissionKind");
+        provenance["build"]!["buildId"] = "another-build";
+        Assert.IsNull(Response<ManagementSchedulerRunDetail>(Bytes(detail.ToJsonString())));
+        provenance["attemptId"] = "99999999-9999-9999-9999-999999999999";
+        Assert.IsNotNull(Response<ManagementSchedulerRunDetail>(Bytes(detail.ToJsonString())), "The original may be on another attempt page.");
+        foreach (string state in new[] { "unknown", "redacted", "unavailable", "futureState" })
+        {
+            provenance["state"] = state;
+            detail["originalEffectProvenance"] = provenance.DeepClone();
+            Assert.IsNull(Response<ManagementSchedulerRunDetail>(Bytes(detail.ToJsonString())));
+            detail["originalEffectProvenance"] = new JsonObject { ["state"] = state };
+            Assert.AreEqual(state, Response<ManagementSchedulerRunDetail>(Bytes(detail.ToJsonString()))!.OriginalEffectProvenance!.State);
+        }
+    }
+
+    [TestMethod]
+    public void TerminalReconciliationHasASeparateClosedCommittedEvidenceShapeAndNoCallbackAdmission()
+    {
+        ManagementSchedulerRunCapsule capsule = Response<ManagementSchedulerRunCapsule>(
+            Bytes(Case("scheduler-capsule-existing-command-and-original-business-key")))!;
+        var command = new ManagementSchedulerReconciliationCommand(1, "99999999-9999-9999-9999-999999999999",
+            "77777777-7777-7777-7777-777777777777", capsule.ExecutionContract, new("3.0", "resolver-build", "resolver"),
+            capsule.OriginalOperation, "66666666-6666-6666-6666-666666666666", new("customer.original-result", 1),
+            "2026-11-26T01:00:00.0000000Z", "failed", "{\"reason\":\"business rejection\"}");
+        Assert.IsNull(capsule.OriginalResultContract, "Legacy capsules do not invent result recovery compatibility.");
+        capsule = capsule with
+        {
+            OriginalResultContract = command.ResultContract
+        };
+        Assert.AreEqual(command.ResultContract, Response<ManagementSchedulerRunCapsule>(
+            ManagementSchedulerWire.EncodeResponse(capsule))!.OriginalResultContract);
+        Assert.IsNotNull(Request<ManagementSchedulerReconciliationCommand>(ManagementSchedulerWire.EncodeRequest(command)));
+        JsonObject request = JsonNode.Parse(ManagementSchedulerWire.EncodeRequest(command))!.AsObject();
+        request["ownershipGeneration"] = "1";
+        Assert.IsNull(Request<ManagementSchedulerReconciliationCommand>(Bytes(request.ToJsonString())));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeRequest(command with { AttemptId = command.OriginalAttemptId }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeRequest(command with { BusinessOutcome = "unknown" }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeRequest(command with { SummaryJson = "[]" }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeRequest(command with { SummaryJson = "{\"value\":\"" + new string('é', 8192) + "\"}" }));
+
+        ManagementSchedulerAttempt attempt = Response<ManagementSchedulerAttempt>(Bytes(Case("scheduler-recovery-number-is-not-business-retry-ceiling")))!;
+        attempt = attempt with
+        {
+            AttemptId = command.AttemptId,
+            Number = "65",
+            Build = command.Build,
+            BusinessOutcome = "failed",
+            AdmissionKind = "terminalReconciliation"
+        };
+        var result = new ManagementSchedulerReconciliationResult(capsule.RunId, "settled", attempt);
+        Assert.IsNotNull(Response<ManagementSchedulerReconciliationResult>(ManagementSchedulerWire.EncodeResponse(result)));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(result with { Disposition = "unchanged" }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(result with { Attempt = attempt with { State = "running" } }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(result with { Attempt = attempt with { BusinessCompletion = "unknown" } }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(result with { Attempt = attempt with { BusinessOutcome = "unknown" } }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(result with { Attempt = attempt with { SettledAtUtc = null } }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(result with { Attempt = attempt with { EnteredAtUtc = command.ObservedAtUtc } }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(result with { Attempt = attempt with { AcquisitionId = command.AttemptId } }));
+        Assert.IsNotNull(Response<ManagementSchedulerReconciliationResult>(ManagementSchedulerWire.EncodeResponse(new ManagementSchedulerReconciliationResult(capsule.RunId, "unchanged"))));
+        foreach (string disposition in new[] { "admitted", "replayed" })
+        {
+            foreach (string unsupportedKind in new[] { "terminalReconciliation", "futureAdmission" })
+            {
+                var admission = new ManagementSchedulerAttemptAdmission(disposition, Attempt: attempt with
+                {
+                    AdmissionKind = unsupportedKind
+                });
+                Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(admission));
+            }
+            Assert.IsNotNull(Response<ManagementSchedulerAttemptAdmission>(ManagementSchedulerWire.EncodeResponse(
+                new ManagementSchedulerAttemptAdmission(disposition, Attempt: attempt with
+                {
+                    AdmissionKind = null
+                }))));
+        }
+    }
+
+    [TestMethod]
+    public void SchedulerActionsAreDetachedAdvisoryDataAndLegacyOmissionPreservesTheContract()
+    {
+        ManagementSchedulerTrigger trigger = Response<ManagementSchedulerTrigger>(Bytes(Case("scheduler-trigger-legacy-actions-omitted")))!;
+        ManagementSchedulerTask task = Response<ManagementSchedulerTask>(Bytes(Case("scheduler-task-distinguishes-desired-and-active")))!;
+        ManagementSchedulerRun run = Response<ManagementSchedulerRun>(Bytes(Case("scheduler-run-attempt-counter-is-lossless")))!;
+        var source = new List<ManagementAdministrativeAction>
+        {
+            new("updateSchedulerTrigger", true, false, "management.scheduler.authorization_denied")
+        };
+        ManagementSchedulerTrigger withTriggerActions = trigger with
+        {
+            Actions = source
+        };
+        ManagementSchedulerTask withTaskActions = task with
+        {
+            Actions = source
+        };
+        ManagementSchedulerRun withRunActions = run with
+        {
+            Actions = source
+        };
+        source.Clear();
+
+        Assert.HasCount(1, withTriggerActions.Actions!);
+        Assert.HasCount(1, withTaskActions.Actions!);
+        Assert.HasCount(1, withRunActions.Actions!);
+        Assert.IsTrue(((ICollection<ManagementAdministrativeAction>)withTriggerActions.Actions!).IsReadOnly);
+        Assert.IsTrue(((ICollection<ManagementAdministrativeAction>)withTaskActions.Actions!).IsReadOnly);
+        Assert.IsTrue(((ICollection<ManagementAdministrativeAction>)withRunActions.Actions!).IsReadOnly);
+        Assert.IsFalse(Response<ManagementSchedulerTrigger>(ManagementSchedulerWire.EncodeResponse(withTriggerActions))!.Actions![0].Allowed);
+        Assert.IsFalse(Response<ManagementSchedulerTask>(ManagementSchedulerWire.EncodeResponse(withTaskActions))!.Actions![0].Allowed);
+        Assert.IsFalse(Response<ManagementSchedulerRun>(ManagementSchedulerWire.EncodeResponse(withRunActions))!.Actions![0].Allowed);
+        Assert.IsFalse(JsonNode.Parse(ManagementSchedulerWire.EncodeResponse(trigger))!.AsObject().ContainsKey("actions"));
+        Assert.IsFalse(JsonNode.Parse(ManagementSchedulerWire.EncodeResponse(task))!.AsObject().ContainsKey("actions"));
+        Assert.IsFalse(JsonNode.Parse(ManagementSchedulerWire.EncodeResponse(run))!.AsObject().ContainsKey("actions"));
+        Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = trigger with
+            {
+                Actions = Enumerable.Range(0, 33).Select(index => new ManagementAdministrativeAction("operation" + index, false, false)).ToArray()
+            };
+        });
+    }
+
+    [TestMethod]
+    public void AttemptProgressRetainsLosslessCompletedAndAnHonestlyUnknownTotalWithoutChangingLegacyOmission()
+    {
+        ManagementSchedulerAttempt legacy = Response<ManagementSchedulerAttempt>(Bytes(Case("scheduler-recovery-number-is-not-business-retry-ceiling")))!;
+        Assert.IsFalse(JsonNode.Parse(ManagementSchedulerWire.EncodeResponse(legacy))!.AsObject().ContainsKey("progress"));
+        var progress = new ManagementSchedulerProgress("9007199254740993", null, "Committed batch");
+        ManagementSchedulerAttempt observed = legacy with
+        {
+            Progress = progress
+        };
+        ManagementSchedulerAttempt decoded = Response<ManagementSchedulerAttempt>(ManagementSchedulerWire.EncodeResponse(observed))!;
+        Assert.AreEqual(progress, decoded.Progress);
+        Assert.IsNull(decoded.Progress!.Total);
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(observed with
+        {
+            Progress = new("2", "1")
+        }));
+    }
+
+    [TestMethod]
+    public void CallbackEntryFactPreservesLegacyOmissionAndNeverInventsAnEntryTimestamp()
+    {
+        ManagementSchedulerAttempt legacy = Response<ManagementSchedulerAttempt>(Bytes(Case("scheduler-recovery-number-is-not-business-retry-ceiling")))!;
+        Assert.IsFalse(JsonNode.Parse(ManagementSchedulerWire.EncodeResponse(legacy))!.AsObject().ContainsKey("callbackEntered"));
+        var settlement = new ManagementSchedulerAttemptReport(1, "4", "2026-11-28T12:00:00.0000000Z", "settled",
+            "failed", "unknown", true, true);
+        Assert.IsFalse(JsonNode.Parse(ManagementSchedulerWire.EncodeRequest(settlement))!.AsObject().ContainsKey("callbackEntered"));
+        ManagementSchedulerAttemptReport actual = Request<ManagementSchedulerAttemptReport>(ManagementSchedulerWire.EncodeRequest(settlement with
+        {
+            CallbackEntered = true
+        }))!;
+        Assert.IsTrue(actual.CallbackEntered);
+        ManagementSchedulerAttempt observed = Response<ManagementSchedulerAttempt>(ManagementSchedulerWire.EncodeResponse(legacy with
+        {
+            State = "settled",
+            EnteredAtUtc = null,
+            CallbackEntered = true
+        }))!;
+        Assert.IsTrue(observed.CallbackEntered);
+        Assert.IsNull(observed.EnteredAtUtc, "A true settled observation supplies no invented invocation timestamp.");
+        ManagementSchedulerAttemptReport noEntry = settlement with
+        {
+            BusinessCompletion = "notCommitted",
+            CallbackEntered = false
+        };
+        Assert.IsFalse(Request<ManagementSchedulerAttemptReport>(ManagementSchedulerWire.EncodeRequest(noEntry))!.CallbackEntered);
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeRequest(noEntry with
+        {
+            BusinessCompletion = "committed"
+        }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeRequest(noEntry with
+        {
+            Phase = "entered"
+        }));
+        Assert.ThrowsExactly<ArgumentException>(() => ManagementSchedulerWire.EncodeResponse(observed with
+        {
+            CallbackEntered = false
+        }));
     }
 
     private static T? Request<T>(byte[] bytes) where T : class => ManagementSchedulerWire.DecodeRequest<T>(bytes);

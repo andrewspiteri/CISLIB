@@ -93,6 +93,77 @@ capacity → catalog → row locks in the same native commit. Stable schema/sour
 metadata, required outgoing Audit and operation duplicate/result protection are
 independent. See the [retention guide](../../../../../docs/modules/management/configuration-retention.md).
 
+## Scheduler persistence foundation
+
+Explicit deployment now installs schema version15. The upgrade preserves the
+existing Configuration and RuleEngine migrations and the original
+Operations/Audit records. Supported retained Scheduler schemas5,6,7,8 and11 gain immutable Task
+revision source references: each revision is backfilled from its own strictly
+decoded body, including an active revision whose source differs from the current
+desired revision. Unreadable, ambiguous, missing or conflicting retained data
+refuses the whole migration without changing its bytes or schema version.
+Startup remains validation-only; run the explicit deployment migration first.
+Version13 adds event/receipt, pending-run and task-specific manual keys without
+rewriting existing revisions. Compact original target facts remain separate from
+optional execution detail so receipt recovery survives its later removal.
+
+Scheduler selection additionally requires an independently trusted manifest,
+an explicit positive logical quota and authenticated catalog apply. Constructors
+and reading a manifest neither provision the catalog nor activate work. An
+immutable definition conflict, changed deployment digest or quota mismatch
+refuses rather than replacing the accepted catalog implicitly. Unselected
+consumers retain their existing optional-backend behavior.
+
+Provisioning, writes, reference installation and cleanup use the same lock order:
+authority, capacity, Configuration catalog, Scheduler catalog, then object rows.
+Task desired and active snapshots remain independent until guarded promotion or
+explicit disablement. Exact captured settings/identity/adoption references
+protect their Configuration inputs while ordinary telemetry can expire; captured
+identity is historical evidence, never a current execution permit. Association
+authorization and the effect share the original transaction and exact resolved
+source/Job settings targets. Original-key replay repeats neither effect nor Audit.
+
+Reads preflight complete encoded objects against count/byte bounds. Task preview
+checks declared shapes for ordinary JSON constants and rejects statically known
+aggregate input above64KiB. Runtime admission now bounds complete mapped input,
+capsules and the whole64-target selection. It atomically stores the original
+receipt/runs, required Audit and one payload-free work wakeup through existing
+Messaging. Pending SQL remains the recovery authority. Each run reserves64
+ordinary records, one terminal record and mutable-control growth; settlement
+needs no fresh quota. Logical reservation is independent of physical database,
+index and WAL consumption.
+
+Version14 adds durable attempts, sequenced reports, protected registration
+references, bounded history cleanup and one precise calendar cursor per source.
+The explicit version13 upgrade preserves retained run, report, receipt and
+capsule bytes. Terminal detail can expire after 30 days; daily statistics expire
+after 180 days. Compact original references retain their quota until a safe
+replay cutoff exists. Unknown responsibility and needed predecessor references
+remain protected. Ordinary Startup still performs no migration.
+
+Version15 adds one bounded optional worker compatibility observation on the
+existing run row. Its actual bytes and finite metadata allowance are charged
+separately; the protected control reserve and record limit remain intact.
+The observation describes its reporting native registration, and establishes
+no fleet-wide compatibility or execution permission. A version14 upgrade starts
+with no observation or added charge and preserves existing run, capsule,
+attempt, report and accounting facts. Focused qualification belongs to
+WORK-162/175; earlier version14 results retain their original scope.
+
+Event submission/receipt, task-specific manual runs, pending cancellation,
+history and terminal reconciliation have selected native HTTP handlers. Calendar
+production uses the shared evaluator, actual native host authentication and one
+joined Heartbeat owner. Its cursor, event, complete run selection and Audit/work
+intent commit together. Permission and disclosure remain independent from
+execution credentials; central attempt admission does not grant a native lease
+or callback permit. Managed-worker entry, application identity integration and
+delivery remain with their existing subsequent owners. See
+[WORK-157](../../../../../docs/changes/CIS-0030/rm10-work157-verification.md) and
+[WORK-158 verification](../../../../../docs/changes/CIS-0030/rm10-work158-verification.md)
+plus [Calendar](../../../../../docs/changes/CIS-0030/rm10-work159-verification.md)
+and [history verification](../../../../../docs/changes/CIS-0030/rm10-work160-verification.md)
+for actual native evidence and its component boundaries.
+
 Provider cases in the existing IntegrationTests Management directory reuse owned
 PostgreSQL Testcontainers, real durability, two independent RM-02 roots and the
 existing native commit-boundary seam. Their authored source alone is not passing

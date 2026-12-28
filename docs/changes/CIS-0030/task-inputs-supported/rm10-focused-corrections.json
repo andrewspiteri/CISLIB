@@ -1,0 +1,109 @@
+{
+  "tasks": [
+    {
+      "title": "Repair Scheduler attempt authority and unknown-entry retry accounting",
+      "scopeIds": [
+        "scheduler",
+        "integration"
+      ],
+      "paths": [
+        "implementations/csharp/applications/CIS.Management.Service/Persistence",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/changes/CIS-0030",
+        "docs/modules/management"
+      ],
+      "dependsOn": [
+        "WORK-205"
+      ],
+      "complexity": "medium",
+      "category": "implementation",
+      "acceptanceCriteria": "Correct request sections1and2: late original noncommitted settlement/progress updates attempt facts without overriding its successor or scheduling retry; preserve valid late committed original evidence. Unknown callback entry consumes captured retry responsibility conservatively; explicit false alone gets the no-entry exemption, with monotonic clarification and no terminal reopening.",
+      "validation": "Existing real PostgreSQL fixtures cover late failed/cancelled/progress after successor, successful successor commit, stale retry suppression, valid late commit, retry None/max2 with unknown entry, explicit no-entry exemption, replay and later clarification. Include docs/scoped formatting/review and actual counts under shared approved limits."
+    },
+    {
+      "title": "Resolve original worker admission retention and portable artifact builds",
+      "scopeIds": [
+        "scheduler",
+        "integration"
+      ],
+      "paths": [
+        "implementations/csharp/src/CIS.Core/Management/Scheduler",
+        "implementations/csharp/tests",
+        "docs/changes/CIS-0030",
+        "docs/modules/management"
+      ],
+      "dependsOn": [
+        "WORK-205"
+      ],
+      "complexity": "medium",
+      "category": "implementation",
+      "acceptanceCriteria": "Correct sections3and5: original authoritative no-entry acknowledgments resolve retained admission uncertainty without callback entry, one-shot guard reset, lease/identity replacement or discarding unresolved handles. Readiness returns only through existing control/authorization/stopping gates. ArtifactB uses selected host and repository pinned SDK via correct global.json working directory.",
+      "validation": "Reproduce ConfirmedNoEntrySettlementsReleaseUnknownAdmissionRetentionAndRestoreReadiness with100distinctunknownhandles and0callbacks, bounded cleanup, fresh reconciliation and ineligible/unresolved/replay boundaries. Preserve actual native artifactB compilation/hash/build assertions and process ownership. State Windows-only observations and unverified platforms."
+    },
+    {
+      "title": "Render trusted owner forms and complete calendar configuration controls",
+      "scopeIds": [
+        "scheduler",
+        "configuration-portal",
+        "portal",
+        "integration"
+      ],
+      "paths": [
+        "implementations/typescript/applications/management-portal",
+        "implementations/csharp/applications/CIS.Management.Service/Scheduler",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/changes/CIS-0030",
+        "docs/modules/management"
+      ],
+      "dependsOn": [
+        "WORK-205"
+      ],
+      "complexity": "medium",
+      "category": "implementation",
+      "acceptanceCriteria": "Carry registered form descriptions through shared existing Configuration components and honor declared metadata, grouping/order, units, readOnly, duration/calendar controls, exact values/omission/null and unsupported editors. Provide compatible trusted central calendar form without silently mutating an existing immutable definition identity. Weekly/Daily/FixedDelay controls use authoritative candidate previews and selected time zone.",
+      "validation": "Meaningful renderer/model/native tests plus actual rendered Weekly Europe/Malta and duration/unit journey with WORK211fixture. Preserve schema/version draft isolation and current Configuration save/deploy/recovery. Production build or models alone do not prove UI completion. No new dependency/framework."
+    },
+    {
+      "title": "Restore approved Scheduled Task navigation and editor interactions",
+      "scopeIds": [
+        "scheduler",
+        "portal",
+        "integration"
+      ],
+      "paths": [
+        "implementations/typescript/applications/management-portal",
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "docs/changes/CIS-0030",
+        "docs/modules/management"
+      ],
+      "dependsOn": [
+        "WORK-205"
+      ],
+      "complexity": "medium",
+      "category": "implementation",
+      "acceptanceCriteria": "Make ScheduledTasks application scheduler entry; move original instance-reported inventory into the correct Instance context, preserving provenance and diagnostic/history links. Restore agreed task-level selectors and exactlyTrigger/Jobtabs, collapsed input mappings with visible validation, primary Previewtask, separate History and truthful Save/Activate outcomes. Invalidate preview for relevant task/configuration changes and preserve exact scoped drafts.",
+      "validation": "Extend existing navigation/editor unit+rendered native browser checks for instance provenance, two tabs, mapping disclosure, selection changes/draft preservation, side-effect-free preview, Configuration adoption vs Task activation and uncertain original-command recovery. Use approvedscreens with no new design gate."
+    },
+    {
+      "title": "Provide real central calendar and CountryData operator review journey",
+      "scopeIds": [
+        "scheduler",
+        "portal",
+        "integration"
+      ],
+      "paths": [
+        "implementations/csharp/tests/CIS.Core.IntegrationTests/Management",
+        "implementations/typescript/applications/management-portal/tests",
+        "docs/changes/CIS-0030",
+        "docs/modules/management"
+      ],
+      "dependsOn": [
+        "WORK-205"
+      ],
+      "complexity": "medium",
+      "category": "integration",
+      "acceptanceCriteria": "Extend existing native fixture through actual calendar registration/configuration/adoption and maintained Refreshcountrycache capability. Operator creates Morningcacherefresh Monday-Friday09:00Europe/Malta, reviews missed-event policy, previews/saves/explicitlyactivates and opens history. Retain event-trigger case and actual scope/authority/identity/recovery facts; no replacement harness or fabricated execution.",
+      "validation": "Actual Testcontainers+rendered browser proof for Weekly/timezone/duration, switchingforms, mapping validation, complete preview with zero effects, save/adoption/activation boundaries, history/executor/build and uncertain-command recovery. Refresh bounded manual review only after prior owned shutdown/safe replacement. Compact per-section actual commands/counts and honest platform/remaining limits."
+    }
+  ]
+}

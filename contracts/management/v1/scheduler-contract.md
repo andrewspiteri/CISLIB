@@ -2,9 +2,11 @@
 
 The additive scheduler profile uses the existing `/management/v1` HTTPS prefix,
 native resource authorization, original Transactions/Operations/Audit and Jobs
-ownership boundaries. It does not change the existing Management
-`Capabilities` response: `implementedApis` and `callerHints` still describe
-installed HTTP operations. Application features have their own trusted catalog.
+ownership boundaries. Existing Management `Capabilities.implementedApis` and
+`callerHints` still describe installed HTTP operations in the bounded legacy
+profile. The optional [complete API discovery](README.md#optional-complete-api-discovery)
+companion pages all initialized operations; application features have their own
+trusted catalog.
 
 [scheduler.schema.json](scheduler.schema.json) defines the finite data profile;
 [literal conformance inputs](../../../conformance/management/v1/scheduler-cases.json)
@@ -62,6 +64,14 @@ only to a job. Unknown bounded kinds/editors/operations can remain standalone
 response metadata with unsupported interpretation; trusted catalog admission
 requires a supported description.
 
+Execution support may additionally declare `originalResultContract` alongside
+`operationName`. It is the actual typed Operations result-codec contract, not
+the Job result-summary or execution contract. C# can capture the actual registered
+metadata with `ManagementJobExecutionSupport.FromJobExecutionContract(execution,
+operationDefinition)`. This preserves the existing constructor and omits the new
+member when absent. New capsules retain an explicit declaration; an older capsule
+without it remains insufficient for typed original-result reconciliation.
+
 Known operations are `inspect`, `configure`, `createConfigured`, `manual`,
 `cancel`. They are owner-declared support, not permission grants. Choosing a job
 does not register a handler. Providers explicitly distinguish new configured
@@ -88,6 +98,24 @@ build. It is one reported version/instance observation, never another logical
 definition, a current lease, a verified replica identity or activation authority.
 Missing participation is not an empty successful feature catalog.
 
+## Desired revisions, active settings and inherited identity
+
+`SchedulerTask.definition`, `configuredBy` and `changedAtUtc` describe the desired
+revision. Optional `activeSnapshot` captures the complete immutable active
+`revision`, `definition`, actor and change time; its revision must equal the
+task's `activeRevision`. An older server may omit the snapshot. Clients must not
+infer active settings from a newer desired definition or equate metadata saves
+with activation.
+
+An authorized task preview can additionally return
+`inheritedExecutionIdentity`. It belongs to the exact selected job owner and
+execution profile (the omitted profile remains `app-default`), with the actual
+environment, issuer, subject and binding. The response must echo the task
+definition. A calendar-only preview cannot carry a selected job identity. This
+is advisory native binding metadata, not authentication or a replacement for
+current activation checks. It does not mutate the immutable capability catalog
+or its digest. Legacy previews without the field remain readable.
+
 ## Worker and semantic compatibility
 
 `WorkerBuildReference` requires `applicationVersion`, `buildId`, `handlerId`
@@ -96,6 +124,20 @@ Capture it from actual immutable startup/handler registration before attempt
 entry. Authentication establishes who supplied it; it is not binary attestation.
 An event payload cannot replace this provenance. Retain actual build/role for
 each attempt and unknown original provenance when evidence is unavailable.
+
+Attempt responses optionally add `businessOutcome`, `observedAtUtc`,
+`receivedAtUtc` and `reportedInstanceId` (1–1,024 Unicode scalars). Observation
+and server receipt clocks are independent; neither UTC subtraction nor apparent
+clock ordering establishes duration. Existing monotonic `durationMs`, callback
+settlement, original business completion and cleanup facts remain separate.
+
+Run detail can carry `originalEffectProvenance` with state `established`,
+`unknown`, `redacted` or `unavailable`. Established attribution requires the
+original `attemptId`, `build` and `executor`; every other state, including a
+bounded unknown future state, withholds those fields. If that attempt is in the
+returned page its build/executor must match and it cannot be a terminal-only
+reconciliation record. The original attempt may be on another page. Never
+replace original effect attribution with the latest resolver's build.
 
 `JobExecutionSupport` requires `currentContract`, `supportedStarts` and
 `supportedRecoveries`, with optional `checkpointContract` and `operationName`.
@@ -182,6 +224,24 @@ retain actual build, executor, effective policy and sequence. Optional
 UTC timestamp subtraction does not establish it. Original business completion,
 callback settlement and current cleanup are independent facts.
 
+Native history authorization resolves each actual Run, Task or logical Job before
+disclosure. The `management.scheduler.job` resource identifier is the exact JSON
+array `[applicationId, executionScope, jobId]`, without normalization or truncation.
+Pages include only authorized targets; their signed cursors bind the native caller,
+policy scope and complete query. Captured input/settings and source payloads have
+separate read capabilities. Source emission alone grants neither target history
+nor source-payload disclosure.
+
+The central attempt endpoint authenticates the native application caller and its
+designated registration. Build, acquisition and generation fields retain reported
+facts; they do not prove a current lease, loaded binary or callback entry. Ordinary
+live workers use report authority for completion as well as progress. An exact
+original terminal observation from a stale/closed registration needs distinct late
+report authority, retains its original principal, and cannot reopen entry. Terminal
+reconciliation requires a current authorized resolver and the captured typed result
+contract. The selected application's fresh original lookup and actual Jobs lease,
+dispatcher and process boundaries remain independently enforced and qualified.
+
 Calendar forms are `fixedDelay`, `daily`, `weekly`; weekdays are distinct native
 0–6 values. Local time is exactly `HH:mm:ss.fffffff`, preserving TimeOnly ticks;
 UI input such as `09:30` converts before submission. `delayMs`,
@@ -196,6 +256,43 @@ still yields after at most 100 admissions. Invalid DST wall times skip; repeated
 wall times run once at the earlier instant. Fixed-delay cycles and calendar
 catch-up are not interchangeable. Failure policy `pause`/`continue` is separate
 from an administrative state intent.
+
+The built-in Management-owned provider has execution scope `management.scheduler`,
+definition `calendar`, version `1`, and event contract
+`cis.scheduler.calendar-event/v1`. Its selected immutable settings contain one
+closed `calendar` object. The same BCL evaluator checks activation, preview and
+production. Management records its own component acceptance of the exact selected
+release, binding and payload digest, with evaluator version and database acceptance
+time. This local fact has no `RegistrationId`: it is neither remote managed
+adoption nor credential validation. External provider and Job settings retain their
+actual managed-owner adoption requirements.
+
+The application explicitly supplies `ManagementSchedulerOptions.CalendarAuthentication`
+in code. This JSON-ignored delegate must obtain a genuine native authentication
+result; the existing `SecurityHostContextScope` still applies the selected native
+projector, trusted identity mapping and current resource capabilities. A copied
+caller, constructed ticket or server-only TLS certificate is insufficient.
+Selecting this producer without its native supplier fails closed. Management does
+not register or bootstrap against itself to produce calendar work.
+
+One joined Heartbeat owner starts after database/authority readiness and drains
+before authority and dependencies close. A scan considers at most 100 sources;
+database time under the original source/cursor locks decides due admission. The
+effective boundary is recorded by the original activation transaction, and an
+unchanged pause/resume retains its cursor. Occurrence identity uses authority,
+environment, source and intended UTC instant, excluding process and revision.
+Calendar progress, the complete event/run selection and actual outgoing intent
+share the original commit. Idle scans add no observation-history rows.
+The default wakeup is five seconds. With 1,024 configured triggers, a 100-source
+scan has a nominal full sweep of 55 seconds. A persisted database scan gap longer
+than two minutes applies the stored missed policy even for one overdue instant;
+this is an explicit production-gap tolerance, not a claim that a process died.
+A newly started replica uses that shared observation and cannot turn a recently
+scanned healthy source into a restart. Explicit pause/resume applies its retained
+missed policy without waiting for this tolerance.
+The cursor retains exact seven-fraction intended due/last-admitted UTC strings.
+PostgreSQL timestamps are coarse candidate/authority values; their microsecond
+precision never replaces the original 100 ns schedule or canonical event identity.
 
 ## Fixed optional HTTP groups
 
@@ -230,6 +327,7 @@ environment, actor or effective identity replaces the route/native owner.
 | `GET /registrations/{registrationId}/scheduler/runs/{r}/capsule` | Workload-only immutable capsule, separate from operator history |
 | `POST S/runs/{r}/attempts` | Exact durable attempt admission, after actual local scope/ownership |
 | `PUT S/runs/{r}/attempts/{attemptId}/report` | One original sequenced attempt observation |
+| `POST S/runs/{r}/reconcile` | Optional terminal-only report of a fresh committed original result |
 
 Creation requires `Idempotency-Key` and `If-None-Match: *`, retains the command's
 UUID and refuses an existing different object; it is not an upsert. Replacement,
@@ -259,6 +357,9 @@ the endpoint, current validated principal/profile/policy, exact filters, order,
 page size and source/target scope. Changed authorization/filter state requires a
 fresh list; each row remains reauthorized. Pages imply no hidden fleet total,
 historical snapshot or raw backend scan token.
+The existing cursor profile binds the full validated native claim set, including
+token authentication scope. A credential refresh that changes those claims
+requires a fresh page walk; a cursor is not reusable proof of stable identity.
 
 Logical catalog operations are separate from the scheduler and HTTP API
 Capabilities protocol: `GET /applications/{a}/capability-definitions` and
@@ -276,12 +377,62 @@ subject membership or hidden settings. `supported` and `allowed` are separate
 advisory facts. Existing publication, complete assignment-map, adoption status
 and original-key recovery APIs remain the configuration authority.
 
+Scheduler Trigger, Task and Run observations can include a finite `actions`
+array using the same `AdministrativeAction` item. Omission leaves eligibility
+unknown. Each operation appears once; `allowed` cannot be true when `supported`
+is false. These are current advisory facts for the resolved object and caller.
+Writes, replay and original-result lookup independently recheck their native
+resource grants. Actor-specific hints are projected on reads rather than stored
+in immutable definitions or original results.
+
 All client methods remain optional companion interfaces with per-call options,
 cancellation and genuine typed Rest exchange/problem/result wrappers. Existing
 `IManagementClient` substitutes acquire no compulsory member. Unsupported or
 uninitialized backends advertise no scheduler/catalog support. This contract
 slice defines data and bindings; later wire/backend qualification establishes
 which fixed operations are actually installed.
+
+## Terminal-only original-result reconciliation
+
+The optional `IManagementSchedulerReconciliationClient` and TypeScript
+`SchedulerReconciliationClient` / `ManagementSchedulerReconciliationClientPort`
+add `reconcileRun` to the existing transport without adding a compulsory member
+to an existing worker or operator port. `SchedulerReconciliationCommand` requires
+command version 1, a fresh resolver `attemptId`, current `registrationId`, supported
+`executionContract`, actual resolver `build`, exact `originalOperation`, distinct
+`originalAttemptId`, pinned original `resultContract`, `observedAtUtc` and a closed
+`businessOutcome` of `succeeded`, `failed` or `cancelled`. Optional `summaryJson`
+is a bounded 16 KiB JSON object. Arbitrary evidence kinds, ownership generations,
+lease grants and caller-chosen principal fields are not accepted.
+
+The worker first performs a fresh authorized read of the original Operations
+result in its application-owned database and reports only an original committed
+Found result. A current read failure, NotFound or Unknown never becomes proof.
+Management authenticates the current scoped workload report and verifies the
+captured operation, original attempt and result contract; it does not directly
+read another application's database or attest its SQL. A known original commit
+remains distinct from cleanup of the current recovery read.
+
+`SchedulerReconciliationResult` echoes the Run ID. `unchanged` has no attempt;
+`settled` includes the exact resolver attempt with role `recovery`,
+`admissionKind: terminalReconciliation`, state `settled`, original
+`businessCompletion: committed`, a known terminal business outcome and
+`settledAtUtc`. This record cannot have callback `enteredAtUtc` or a current
+`acquisitionId`; callback settlement and current cleanup are not invented.
+The client checks the resolver attempt/registration/build, observed time,
+business outcome and exact optional summary against its captured request.
+This mutating POST has no automatic retry, replacement attempt or administrative
+operation key. Loss of the response preserves uncertainty and the original
+resolver identity for explicit recovery.
+
+The selected native admission policy permits 64 ordinary attempt admissions and
+one reserved terminal-only reconciliation record, for at most 65 total. This
+reserve cannot admit a callback or bypass native authorization. It is separate
+from the maximum of sixteen business attempts; wire attempt counters remain
+lossless positive Int64 strings, including older histories outside this policy.
+Passive contract/client support does not establish a qualified worker, store or
+reconciliation handler. Advertise this operation only after its real selected
+handler is initialized and qualified.
 
 ## Completion and limits
 
@@ -301,6 +452,17 @@ complete persisted event admission; 1 MiB scheduler HTTP body; JSON depth 16;
 maximum 500 where supported; reconciliation batches at most 100. Complete encoded
 envelopes and completion reservations must fit too. Stricter enclosing limits
 win, and unrelated existing Management/RM08 limits are unchanged.
+
+Completed detailed Run/attempt history is eligible for the existing bounded
+cleanup after 30 days, once callback and cleanup settlement and retained
+references permit removal. Daily aggregate statistics expire after 180 days.
+The compact Run, original-result provenance and protected event receipt/duplicate
+facts are separate from those statistics. No safe replay cutoff is currently
+established for these compact facts; cleanup preserves them and their exact
+logical quota charge. Exhausted capacity therefore applies backpressure to new
+admissions rather than deleting original identities or permitting a duplicate
+business execution. Missing or partially removed detail is reported as
+unavailable; it is never presented as a complete empty attempt history.
 
 The schema's `x-cis-*` annotations document native byte, lexical, uniqueness,
 cross-reference, authority and lifecycle obligations. The existing structural
