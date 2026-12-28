@@ -14,7 +14,7 @@ export type SchedulerSchema = "MessageContract" | "CommandMessageContract" | "Me
   | "SchedulerRetryPolicy" | "CommandSchedulerRetryPolicy" | "SchedulerCalendar" | "CommandSchedulerCalendar"
   | "SchedulerTriggerDraft" | "CommandSchedulerTriggerDraft" | "SchedulerTaskDraft" | "CommandSchedulerTaskDraft"
   | "SchedulerProgress" | "CommandSchedulerProgress" | "SchedulerCapturedSettings" | "SchedulerExecutionIdentity" | "SchedulerActor"
-  | "SchedulerTrigger" | "SchedulerTask" | "SchedulerTaskSnapshot" | "SchedulerTriggerCommand" | "SchedulerTaskCommand" | "SchedulerStateCommand"
+  | "SchedulerTrigger" | "SchedulerTriggerProviderChoice" | "SchedulerTriggerProviderChoicePage" | "SchedulerTask" | "SchedulerTaskSnapshot" | "SchedulerTriggerCommand" | "SchedulerTaskCommand" | "SchedulerStateCommand"
   | "SchedulerTriggerStateCommand" | "SchedulerTaskStateCommand" | "SchedulerRunCancellationCommand" | "SchedulerTaskPreviewCommand"
   | "SchedulerCalendarPreviewCommand" | "SchedulerValidationIssue" | "SchedulerAffectedTask" | "SchedulerTaskPreview"
   | "SchedulerEventCommand" | "SchedulerEventReceipt" | "SchedulerManualRunCommand" | "SchedulerRunCapsule" | "SchedulerRun"
@@ -76,6 +76,8 @@ export async function decodeScheduler<T>(schema: SchedulerSchema, input: Uint8Ar
     if (["CapabilityDefinition", "CommandCapabilityDefinition", "SchedulerRunCapsule"].includes(schema)) { captures.add(""); }
     if (schema === "SchedulerRunDetail") { captures.add("/capsule"); }
     if (schema === "CapabilityDefinitionPage") { for (let index = 0; index < limits.maximumPageSize; index++) { captures.add("/items/" + index); } }
+    if (schema === "SchedulerTriggerProviderChoice") { captures.add("/definition"); }
+    if (schema === "SchedulerTriggerProviderChoicePage") { for (let index = 0; index < limits.maximumPageSize; index++) { captures.add("/items/" + index + "/definition"); } }
     const parsed = parseWireJson(text, limits.maximumJsonDepth, captures);
     const checks: SchedulerIntegrityCheck[] = [];
     validateScheduler(schema, parsed.value, direction === "request", limits, checks, parsed.nonIntegerNumbers, parsed.rawValues);

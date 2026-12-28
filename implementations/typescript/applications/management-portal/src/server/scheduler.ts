@@ -4,7 +4,7 @@ import type { CapabilityKey, SchedulerCalendarPreviewCommand, SchedulerCallResul
   SchedulerOperationResult, SchedulerSchema, SchedulerStateCommand, SchedulerTaskCommand, SchedulerTaskPreviewCommand,
   SchedulerTriggerCommand } from "@cislib/management-client";
 import { catalogQuery } from "../portal-catalog.ts";
-import { projectSchedulerDefinition, projectSchedulerOperation, projectSchedulerPreview, projectSchedulerTask,
+import { projectSchedulerDefinition, projectSchedulerOperation, projectSchedulerPreview, projectSchedulerProviderChoice, projectSchedulerTask,
   projectSchedulerTrigger } from "../scheduler-model.ts";
 import type { SchedulerIntent } from "../scheduler-model.ts";
 import { PortalRequestInvalid, readPortalJson, withPortalCall } from "./portal-call.ts";
@@ -25,6 +25,14 @@ export function handleScheduler(request: Request, path: readonly string[]): Prom
     const history = await handleSchedulerHistory(scope, request, path);
     if (history !== undefined) { return history; }
     const client = scope.runtime.scheduler;
+    if (route === "available-triggers" && path.length === 4 && !submitting) {
+      return schedulerRead(scope, await client.listAvailableTriggers(app, schedulerPage(query), scope.context), value => ({
+        items: value.items.map(projectSchedulerTrigger), ...(value.nextCursor === undefined ? {} : { nextCursor: value.nextCursor }) }));
+    }
+    if (route === "available-trigger-providers" && path.length === 4 && !submitting) {
+      return schedulerRead(scope, await client.listAvailableTriggerProviders(app, schedulerPage(query), scope.context), value => ({
+        items: value.items.map(projectSchedulerProviderChoice), ...(value.nextCursor === undefined ? {} : { nextCursor: value.nextCursor }) }));
+    }
     if (route === "definitions" && path.length === 4 && !submitting) {
       let fields: Record<string, string>;
       try { fields = catalogQuery(query, false, new URL(request.url).search); }

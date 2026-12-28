@@ -8,6 +8,7 @@ using CIS.Management.Service.Configuration;
 using CIS.Management.Service.Persistence;
 using CIS.Management.Service.Scheduler;
 using CIS.Management.Service.Security;
+using CIS.Messaging;
 using CIS.Security;
 using CIS.Transactions;
 using Microsoft.AspNetCore.Authentication;
@@ -25,6 +26,8 @@ public sealed partial class ManagementPortalHostTests
     private const string PortalCalendarWorkload = "cccccccc-1111-4111-8111-111111111111";
     private const string PortalCalendarClient = "cccccccc-2222-4222-8222-222222222222";
     private const string PortalCalendarNativeSubject = "portal-calendar-owner";
+    private static readonly ManagementCapabilityKey PortalForeignProvider = new("managed-b", "triggerProvider", "catalogue", "catalogue.updated", "1");
+    private static readonly MessageContract PortalForeignEventContract = new("portal.catalogue.updated", 1);
 
     [TestMethod]
     public async Task ActualWeeklyCalendarTaskUsesRegisteredCountryCacheSettingsAndNativePreviewSaveActivation()
@@ -34,8 +37,11 @@ public sealed partial class ManagementPortalHostTests
         string CalendarConfigurationId, string CalendarSchemaVersion, ManagementSchedulerSettingsSelection CalendarSettings,
         ManagementCapabilityKey Job, string JobName, ManagementSchedulerSettingsSelection JobSettings, string JobRegistrationId,
         string InvoiceTriggerApplicationId, string InvoiceTriggerId, string InvoiceTriggerName,
+        string ForeignTriggerApplicationId, string ForeignTriggerId, string ForeignTriggerName,
+        ManagementSchedulerSettingsSelection ForeignSettings, string ForeignRegistrationId,
         string TaskName, string ResourceId, string AdoptionHoldPath,
-        [property: JsonIgnore] ManagementRegistrationRequest JobRegistrationRequest);
+        [property: JsonIgnore] ManagementRegistrationRequest JobRegistrationRequest,
+        [property: JsonIgnore] ManagementRegistrationRequest ForeignRegistrationRequest);
 
     private sealed record PortalSchedulerCalendarAdoptionProof(string? ReleaseId, long Revision, int ExecutionTimeoutSeconds);
 
@@ -64,15 +70,23 @@ public sealed partial class ManagementPortalHostTests
 
     private static ManagementSchedulerOptions WithPortalCalendarDeployment(ManagementSchedulerOptions original, string issuer,
         Func<IServiceProvider, CancellationToken, ValueTask<AuthenticateResult>> authenticate)
-        => new([.. original.Definitions.Concat(PortalSchedulerEditorDeployment(issuer).Definitions).DistinctBy(item => item.Key),
+    {
+        ManagementSchedulerOptions editor = PortalSchedulerEditorDeployment(issuer);
+        ManagementConfigurationContractReference settings = editor.Definitions.Single(item => item.Key.Kind == "triggerProvider").ConfigurationContract!;
+        return new([.. original.Definitions.Concat(editor.Definitions).DistinctBy(item => item.Key),
             CountryCacheRefreshScheduler.Definition("managed-a"),
-            ManagementSchedulerCalendarProvider.DefinitionWithForm(new(PortalCalendarConfiguration, "1", ManagementSchedulerCalendarProvider.FormSettingsShape))],
+            ManagementSchedulerCalendarProvider.DefinitionWithForm(new(PortalCalendarConfiguration, "1", ManagementSchedulerCalendarProvider.FormSettingsShape)),
+            new(PortalForeignProvider, "Published catalogue events", ["inspect", "createConfigured"],
+                configurationContract: settings,
+                eventContract: PortalForeignEventContract,
+                eventShape: new("object", false, [new("Reason", true, new("string", false))]))],
             original.QuotaBytes, [.. original.WorkloadBindings,
                 new(EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName,
                     new(EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName, issuer, PortalCalendarWorkload, "portal-calendar-entra", "app-default"))])
         {
             CalendarAuthentication = authenticate
         };
+    }
 
     private static SecurityIdentityMapping PortalCalendarMapping(string issuer)
         => new(new(issuer, PortalCalendarWorkload), EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName,
@@ -139,6 +153,19 @@ public sealed partial class ManagementPortalHostTests
         string adoptionHoldPath)
     {
         PortalSchedulerEditorSeed invoice = await SeedPortalSchedulerEditorAsync(fixture, actor, invoiceSettings);
+        ManagementConfigurationDefinition publisher = definitions.Single(item => item.Kind == "application"
+            && item.ApplicationId == fixture.ApplicationB && item.ConfigurationId == "shared.settings");
+        ManagementConfigurationAssignmentMap publisherMap = await ManagementConfigurationDistributionTests.Map(actor, fixture.ApplicationB);
+        string publisherPublication = await ManagementConfigurationDistributionTests.PublishValue(actor, publisher.SourceId,
+            Guid.NewGuid().ToString("D"), """{"Greeting":"Published catalogue source settings","Enabled":true,"Count":3}""");
+        string publisherRelease = (await ManagementConfigurationDistributionTests.CreateRelease(actor, fixture.ApplicationB,
+            publisherMap.ETag, Guid.NewGuid().ToString("D"),
+            new(1, new("absent"), new("present", publisherPublication), "Pin the publisher's actual catalogue settings"))).Result!.ReleaseId!;
+        ManagementConfigurationOperationResult publisherAssigned = await ManagementConfigurationDistributionTests.Assign(actor,
+            fixture.ApplicationB, publisherMap.ETag, Guid.NewGuid().ToString("D"),
+            new(1, "replace", publisherRelease, [], "Select the publisher's catalogue settings"));
+        var publisherSettings = new ManagementSchedulerSettingsSelection(fixture.ApplicationB, "shared.settings", "1",
+            publisherRelease, publisherAssigned.Result!.Generation!);
         ManagementConfigurationDefinition calendar = definitions.Single(item => item.Kind == "application" && item.HostApplicationName == PortalCalendarHost);
         ManagementConfigurationDefinition calendarCommon = definitions.Single(item => item.Kind == "common" && item.ConfigurationId == PortalCalendarConfiguration);
         ManagementConfigurationDefinition jobCommon = definitions.Single(item => item.Kind == "common" && item.ConfigurationId == CountryCacheRefreshScheduler.ConfigurationId);
@@ -152,6 +179,7 @@ public sealed partial class ManagementPortalHostTests
             calendar.ApplicationId!, PortalCalendarConfiguration, calendarPublication, "-portal");
         string trigger = Guid.NewGuid().ToString("D");
         const string triggerName = "Central Management calendar";
+        const string foreignTriggerName = "Catalogue publication completed";
         await using (ILocalTransaction owner = await fixture.Transactions.BeginAsync("management"))
         {
             PostgreSqlManagementStore store = fixture.CreateSetupStore();
@@ -160,13 +188,23 @@ public sealed partial class ManagementPortalHostTests
                     new(triggerName, ManagementSchedulerCalendarProvider.FormKey, settings, true), "Prepare the registered central calendar source")),
                 new("user", ManagementHostFixture.Issuer, "operator-a"), fixture.Options.Scheduler!, CancellationToken.None);
             Assert.IsNull(created.RejectionCode);
+            // The UUID deliberately matches the local invoice source. Only the
+            // complete publisher/Trigger tuple identifies a published source.
+            SchedulerEffect foreign = await store.DecideSchedulerTriggerAsync(owner.Context,
+                new(fixture.ApplicationB, "*", true, new(1, invoice.TriggerId,
+                    new(foreignTriggerName, PortalForeignProvider, publisherSettings, true), "Publish another application's catalogue event source")),
+                new("user", ManagementHostFixture.Issuer, "operator-a"), fixture.Options.Scheduler!, CancellationToken.None);
+            Assert.IsNull(foreign.RejectionCode);
+
             Assert.AreEqual(TransactionOutcome.Committed, (await owner.CommitAsync()).Outcome);
         }
         return new(calendar.ApplicationId!, trigger, triggerName, PortalCalendarConfiguration, "1", settings,
             CountryCacheRefreshScheduler.Key("managed-a"), CountryCacheRefreshScheduler.Job.DisplayName, jobSettings,
             Guid.NewGuid().ToString("D"), fixture.ApplicationA, invoice.TriggerId, invoice.TriggerName,
+            fixture.ApplicationB, invoice.TriggerId, foreignTriggerName, publisherSettings, Guid.NewGuid().ToString("D"),
             "Morning cache refresh", CountryCacheRefreshScheduler.ResourceId, adoptionHoldPath,
-            ManagementHostFixture.Request("country-cache-calendar-settings-owner"));
+            ManagementHostFixture.Request("country-cache-calendar-settings-owner"),
+            ManagementHostFixture.Request("catalogue-source-settings-owner"));
     }
 
     private static IReadOnlyList<CapabilityGrant> PortalSchedulerCalendarGrants(string issuer, PortalSchedulerCalendarSeed seed,
@@ -174,7 +212,9 @@ public sealed partial class ManagementPortalHostTests
     {
         var grants = new List<CapabilityGrant> { ReadGrant(issuer, OperatorA, seed.SourceApplicationId) };
         grants.AddRange(PortalSchedulerEditorGrants(issuer, seed.JobSettings.ApplicationId, seed.SourceApplicationId));
-        foreach (ManagementSchedulerSettingsSelection settings in new[] { seed.JobSettings, seed.CalendarSettings })
+        // Source discovery does not require publisher application-list access.
+        grants.Add(MetadataGrant(issuer, OperatorA, seed.ForeignTriggerApplicationId, SchedulerAuthority.DefinitionsRead));
+        foreach (ManagementSchedulerSettingsSelection settings in new[] { seed.JobSettings, seed.CalendarSettings, seed.ForeignSettings })
         {
             ManagementConfigurationDefinition application = definitions.Single(item => item.Kind == "application"
                 && item.ApplicationId == settings.ApplicationId && item.ConfigurationId == settings.ConfigurationId);
@@ -183,7 +223,7 @@ public sealed partial class ManagementPortalHostTests
         }
         foreach (string capability in new[] { SchedulerAuthority.EventRead, SchedulerAuthority.RunCapturedRead })
         {
-            foreach (string type in new[] { SchedulerAuthority.TriggerResource, SchedulerAuthority.TaskResource })
+            foreach (string type in new[] { SchedulerAuthority.TriggerResource, SchedulerAuthority.TaskResource, SchedulerAuthority.RunResource })
             {
                 grants.Add(ResourceGrant(issuer, OperatorA, capability, type, null));
             }
@@ -191,24 +231,78 @@ public sealed partial class ManagementPortalHostTests
         grants.Add(new(ManagementHostFixture.Profile, SchedulerAuthority.EventSubmit, EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName,
             subject: new(issuer, PortalCalendarWorkload), requiredProviderRole: SchedulerRole,
             resourceSelection: CapabilityResourceSelection.AllOfType, resourceType: SchedulerAuthority.TriggerResource));
+        grants.Add(new(ManagementHostFixture.Profile, SchedulerAuthority.EventSubmit, EnvironmentOptions.ApplicationName, EnvironmentOptions.EnvironmentName,
+            subject: new(issuer, SchedulerWorkloadB), requiredProviderRole: SchedulerRole,
+            resourceSelection: CapabilityResourceSelection.AllOfType, resourceType: SchedulerAuthority.TriggerResource));
         return grants;
     }
 
-    private static Task<PortalSchedulerCalendarAdoptionProof> ObservePortalSchedulerCalendarAdoptionAsync(ManagementHostFixture fixture,
+    private static async Task<PortalSchedulerCalendarAdoptionProof> ObservePortalSchedulerCalendarAdoptionAsync(ManagementHostFixture fixture,
         RSA signing, string issuer, PortalSchedulerCalendarSeed seed, CancellationToken token)
     {
         int replica = fixture.Origins.Count - 1;
         HttpClient actor = fixture.Client(subject: null, replica: replica, explicitToken: LookupToken(signing, issuer, OperatorA));
         HttpClient workload = fixture.Client(subject: null, replica: replica, explicitToken: PortalSchedulerWorkloadToken(signing, issuer));
-        return ObservePortalSchedulerSettingsAdoptionAsync<CountryCacheRefreshSettings, PortalSchedulerCalendarAdoptionProof>(fixture,
+        HttpClient publisherActor = fixture.Client(subject: null, replica: replica, explicitToken: LookupToken(signing, issuer, OperatorA));
+        HttpClient publisher = fixture.Client(subject: null, replica: replica, explicitToken: PortalSchedulerWorkloadToken(signing, issuer, source: true));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        bool publisherEnabled = false;
+        Task<PortalSchedulerCalendarAdoptionProof> jobAdoption = ObservePortalSchedulerSettingsAdoptionAsync<CountryCacheRefreshSettings, PortalSchedulerCalendarAdoptionProof>(fixture,
             actor, workload, seed.JobRegistrationId, seed.JobRegistrationRequest, CountryCacheRefreshScheduler.ConfigurationId,
             CountryCacheRefreshScheduler.SchemaVersion, PortalCacheHost,
-            (release, revision, settings) => new(release, revision, settings.ExecutionTimeoutSeconds), token, CountryCacheRefreshSettings.Validate,
+            (release, revision, settings) => new(release, revision, settings.ExecutionTimeoutSeconds), stop.Token, CountryCacheRefreshSettings.Validate,
             () =>
             {
                 actor.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", LookupToken(signing, issuer, OperatorA));
                 workload.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", PortalSchedulerWorkloadToken(signing, issuer));
             }, () => !File.Exists(seed.AdoptionHoldPath));
+        Task<PortalSchedulerAdoptionProof> publisherAdoption = ObservePortalSchedulerSettingsAdoptionAsync<PortalSchedulerSettings, PortalSchedulerAdoptionProof>(fixture,
+            publisherActor, publisher, seed.ForeignRegistrationId, seed.ForeignRegistrationRequest,
+            seed.ForeignSettings.ConfigurationId, seed.ForeignSettings.SchemaVersion, "SecondHost",
+            (release, revision, settings) => new(release, revision, settings.Greeting, settings.Count), stop.Token,
+            refreshCredentials: () =>
+            {
+                publisherActor.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", LookupToken(signing, issuer, OperatorA));
+                publisher.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", PortalSchedulerWorkloadToken(signing, issuer, source: true));
+            }, applicationId: seed.ForeignTriggerApplicationId, afterApplied: async appliedToken =>
+            {
+                if (!publisherEnabled)
+                {
+                    // The ordinary source becomes enabled only after its exact
+                    // signed B workload has really applied and reported settings.
+                    await EnablePortalForeignPublisherAsync(fixture, seed, appliedToken);
+                    publisherEnabled = true;
+                }
+            });
+        try
+        {
+            await Task.WhenAny(jobAdoption, publisherAdoption);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await Task.WhenAll(jobAdoption, publisherAdoption);
+        }
+        return await jobAdoption;
+    }
+
+    private static async Task EnablePortalForeignPublisherAsync(ManagementHostFixture fixture,
+        PortalSchedulerCalendarSeed seed, CancellationToken token)
+    {
+        PostgreSqlManagementStore store = fixture.CreateSetupStore();
+        ManagementSchedulerTrigger source = (await store.ReadSchedulerTriggerAsync(seed.ForeignTriggerApplicationId,
+            seed.ForeignTriggerId, token)).Value!;
+        Assert.AreEqual(seed.ForeignSettings, source.Definition.Configuration);
+        await using ILocalTransaction owner = await fixture.Transactions.BeginAsync("management", token);
+        SchedulerEffect enabled = await store.ChangeSchedulerTriggerStateAsync(owner.Context,
+            new(seed.ForeignTriggerApplicationId, seed.ForeignTriggerId, source.ETag,
+                new(1, "enable", "Enable the catalogue source after its native publisher accepted settings")),
+            new("user", ManagementHostFixture.Issuer, "operator-a"), fixture.Options.Scheduler!, token);
+        Assert.IsNull(enabled.RejectionCode);
+        Assert.AreEqual(TransactionOutcome.Committed, (await owner.CommitAsync()).Outcome);
+        ManagementSchedulerTrigger current = (await store.ReadSchedulerTriggerAsync(seed.ForeignTriggerApplicationId,
+            seed.ForeignTriggerId, token)).Value!;
+        Assert.AreEqual("enabled", current.State);
     }
 
     private static async Task VerifyPortalSchedulerCalendarAsync(ManagementHostFixture fixture, PortalSchedulerCalendarSeed seed,

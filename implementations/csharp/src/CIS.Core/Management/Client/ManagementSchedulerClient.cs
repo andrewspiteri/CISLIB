@@ -6,7 +6,8 @@ namespace CIS.Management;
 
 /// <summary>Optional typed Scheduler, worker and catalog ports borrowing one native REST owner; construction starts no work.</summary>
 public sealed partial class ManagementSchedulerClient : IManagementSchedulerClient, IManagementSchedulerWorkerClient,
-    IManagementSchedulerReconciliationClient, IManagementApplicationCatalogClient, IManagementConfigurationAdministrationClient
+    IManagementSchedulerReconciliationClient, IManagementApplicationCatalogClient, IManagementConfigurationAdministrationClient,
+    IManagementSchedulerDiscoveryClient
 {
     internal static readonly string[] ObservationAliases = ["scheduler", "catalog", "configuration"];
     private readonly IRestClient rest;
@@ -36,6 +37,21 @@ public sealed partial class ManagementSchedulerClient : IManagementSchedulerClie
         }
         SelectReadPolicy(settings.ReadRetryPolicy);
     }
+
+    /// <inheritdoc />
+    public Task<ManagementSchedulerCallResult<ManagementPage<ManagementSchedulerTrigger>>> ListAvailableTriggersAsync(
+        string consumerApplicationId, ManagementPageRequest? page = null, ManagementCallOptions? options = null,
+        CancellationToken cancellationToken = default)
+        => CallAsync<ManagementPage<ManagementSchedulerTrigger>>("GET", App(consumerApplicationId) + "/available-triggers",
+            page: page ?? new(), check: value => Require(((ManagementPage<ManagementSchedulerTrigger>)value!).Items
+                .All(item => item.Definition.Provider.Kind is not ("job" or "ruleEngine"))), options: options, token: cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ManagementSchedulerCallResult<ManagementPage<ManagementSchedulerTriggerProviderChoice>>> ListAvailableTriggerProvidersAsync(
+        string consumerApplicationId, ManagementPageRequest? page = null, ManagementCallOptions? options = null,
+        CancellationToken cancellationToken = default)
+        => CallAsync<ManagementPage<ManagementSchedulerTriggerProviderChoice>>("GET", App(consumerApplicationId) + "/available-trigger-providers",
+            page: page ?? new(), options: options, token: cancellationToken);
 
     /// <inheritdoc />
     public Task<ManagementSchedulerCallResult<ManagementPage<ManagementSchedulerTrigger>>> ListTriggersAsync(string applicationId,

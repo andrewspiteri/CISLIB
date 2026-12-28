@@ -1,6 +1,6 @@
 import type { CapabilityDefinition, CapabilityKey, ConfigurationShape, MessageContract, SchedulerActor, SchedulerCalendar,
   SchedulerCallResult, SchedulerExecutionIdentity, SchedulerOperationResult, SchedulerSettingsSelection, SchedulerTask,
-  SchedulerTaskDraft, SchedulerTaskPreview, SchedulerTrigger } from "@cislib/management-client";
+  SchedulerTaskDraft, SchedulerTaskPreview, SchedulerTrigger, SchedulerTriggerProviderChoice } from "@cislib/management-client";
 import { isOperationKey, isUuid } from "@cislib/management-client";
 import type { CommandReceiptIntent } from "./command-receipts.ts";
 
@@ -15,6 +15,12 @@ export interface SchedulerOperationObservation {
 }
 export const schedulerKey = (key: CapabilityKey): string => JSON.stringify([key.ownerApplication, key.kind,
   key.executionScope, key.definitionId, key.definitionVersion]);
+export const schedulerTriggerKey = (trigger: Pick<SchedulerTrigger, "applicationId" | "triggerId">): string => JSON.stringify([trigger.applicationId, trigger.triggerId]);
+export const schedulerTriggerChoiceSupported = (trigger: SchedulerTrigger): boolean => trigger.definition.provider.kind === "triggerProvider";
+export const schedulerProviderChoiceKey = (choice: SchedulerTriggerProviderChoice): string => JSON.stringify([choice.applicationId, schedulerKey(choice.definition.key)]);
+export function projectSchedulerProviderChoice(choice: SchedulerTriggerProviderChoice): SchedulerTriggerProviderChoice {
+  return { applicationId: choice.applicationId, definition: projectSchedulerDefinition(choice.definition) };
+}
 export function projectSchedulerKey(key: CapabilityKey): CapabilityKey {
   return { ownerApplication: key.ownerApplication, kind: key.kind, executionScope: key.executionScope,
     definitionId: key.definitionId, definitionVersion: key.definitionVersion };

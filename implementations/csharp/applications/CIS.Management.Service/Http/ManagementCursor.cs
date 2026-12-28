@@ -32,6 +32,12 @@ internal sealed class ManagementCursor(ManagementServiceOptions options, Func<Ma
     internal bool TryDecodeSchedulerParticipation(string? value, string endpoint, string actor, int size, out string? after)
         => TryDecodeCore(value, endpoint, actor, size, "scheduler-participation-tuple", out after);
 
+    internal string EncodeAvailableScheduler(string endpoint, string actor, int size, string last, bool provider)
+        => EncodeCore(endpoint, actor, size, last, provider ? "scheduler-available-provider" : "scheduler-available-trigger");
+
+    internal bool TryDecodeAvailableScheduler(string? value, string endpoint, string actor, int size, bool provider, out string? after)
+        => TryDecodeCore(value, endpoint, actor, size, provider ? "scheduler-available-provider" : "scheduler-available-trigger", out after);
+
     internal string EncodeApiFeature(string endpoint, string actor, int size, string last)
     {
         if (!ManagementWire.IsOperationKey(last))
@@ -182,6 +188,8 @@ internal sealed class ManagementCursor(ManagementServiceOptions options, Func<Ma
             && long.TryParse(last, out long number) && number <= ManagementSchedulerLimits.MaximumAttemptRecords,
         "scheduler-definition-tuple" => IsSchedulerDefinitionPosition(last),
         "scheduler-participation-tuple" => IsSchedulerParticipationPosition(last),
+        "scheduler-available-trigger" => PostgreSqlManagementStore.TryAvailableSchedulerPosition(last, false, out _, out _),
+        "scheduler-available-provider" => PostgreSqlManagementStore.TryAvailableSchedulerPosition(last, true, out _, out _),
         "api-feature-operation-ordinal" => ManagementWire.IsOperationKey(last),
         "configuration-adoption-ordinal" => IsAdoptionPosition(last),
         "configuration-cohort-ordinal" => ManagementWire.IsOperationKey(last),

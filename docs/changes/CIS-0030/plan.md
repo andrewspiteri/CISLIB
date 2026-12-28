@@ -86,3 +86,4 @@ Derived under `cislib:CIS-0030:outcome:1bd0878814134335b822d2827a100e02` by Code
 | WORK-211 | [Provide real central calendar and CountryData operator review journey](agent-tasks/WORK-211.md) | InProgress | WORK-205 |
 | WORK-212 | [Provide bounded exact Instance inventory selection](agent-tasks/WORK-212.md) | InProgress | WORK-205 |
 | WORK-213 | [Register maintained CountryData cache refresh as an explicit scheduled capability](agent-tasks/WORK-213.md) | InProgress | WORK-205 |
+| WORK-214 | [Deliver searchable type-first Scheduled Task authoring](agent-tasks/WORK-214.md) | InProgress | WORK-205 |

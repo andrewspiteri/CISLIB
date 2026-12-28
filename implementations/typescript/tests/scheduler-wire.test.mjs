@@ -9,7 +9,7 @@ import {
 import { parseWireJson } from "../packages/management-client/dist/wire-json.js";
 
 const catalog = JSON.parse(await readFile(new URL("../../../conformance/management/v1/scheduler-cases.json", import.meta.url), "utf8"));
-assert.equal(catalog.caseCount, 176);
+assert.equal(catalog.caseCount, 185);
 assert.equal(catalog.cases.length, catalog.caseCount);
 for (const vector of catalog.cases) {
   test("portable scheduler semantics: " + vector.id, async () => {
@@ -232,6 +232,10 @@ test("raw complete definition and capsule bounds include escaped and whitespace 
   const raw = JSON.stringify(definition).replace('"displayName":"Customer dormancy"', '"displayName":"' + "\\u0041".repeat(200) + '"');
   await assert.rejects(decodeScheduler("CapabilityDefinition", raw, "response", { maximumDefinitionBytes: 1000 }), SchedulerWireError);
   await assert.rejects(decodeScheduler("CapabilityDefinitionPage", '{"items":[' + raw + "]}", "response", { maximumDefinitionBytes: 1000 }), SchedulerWireError);
+  const provider = fixture("scheduler-provider-choice-retains-publisher-application");
+  const rawProvider = JSON.stringify(provider).replace('"displayName":"Invoice batch completed"', '"displayName":"' + "\\u0041".repeat(200) + '"');
+  await assert.rejects(decodeScheduler("SchedulerTriggerProviderChoice", rawProvider, "response", { maximumDefinitionBytes: 1000 }), SchedulerWireError);
+  await assert.rejects(decodeScheduler("SchedulerTriggerProviderChoicePage", '{"items":[' + rawProvider + "]}", "response", { maximumDefinitionBytes: 1000 }), SchedulerWireError);
   const value = capsule(); const text = JSON.stringify(value); const rawCapsule = text.replace('"runId":', '"runId":' + " ".repeat(1000));
   await assert.rejects(decodeScheduler("SchedulerRunCapsule", rawCapsule, "response", { maximumCapsuleBytes: new TextEncoder().encode(text).length + 500 }), SchedulerWireError);
 });

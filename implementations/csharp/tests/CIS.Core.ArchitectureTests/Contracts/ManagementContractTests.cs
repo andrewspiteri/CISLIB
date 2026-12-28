@@ -203,6 +203,8 @@ public sealed class ManagementContractTests
             ("get", "/applications/{applicationId}/instances"),
             ("get", "/applications/{applicationId}/inventory"),
             ("get", "/applications/{applicationId}/capabilities"),
+            ("get", "/applications/{consumerAppId}/scheduler/available-triggers"),
+            ("get", "/applications/{consumerAppId}/scheduler/available-trigger-providers"),
             ("put", "/applications/{applicationId}/metadata"),
             ("get", "/applications/{applicationId}/metadata-operations/{operationKey}")
         ];

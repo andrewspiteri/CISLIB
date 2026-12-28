@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { portalContextHeader, portalContextKey } from "../src/portal-context.ts";
-import { schedulerKey } from "../src/scheduler-model.ts";
+import { schedulerKey, schedulerProviderChoiceKey, schedulerTriggerKey } from "../src/scheduler-model.ts";
+import { selectSearchableChoice } from "./native-scheduler-searchable-checks.mjs";
 
 /** Ordinary protected portal, actual native Configuration/adoption/Scheduler owners; no success-response substitute. */
 export async function verifySchedulerEditor({ page, pageB, origin, applicationA, applicationB, editor, screenshot, cases }) {
@@ -21,7 +22,7 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   const selectionFacts = async () => {
     const facts = {};
     for (const [name, path, matches] of [
-      ["triggers", "triggers", item => item.applicationId === applicationA && item.triggerId === editor.triggerId],
+      ["triggers", "available-triggers", item => item.applicationId === applicationA && item.triggerId === editor.triggerId],
       ["jobs", "definitions?kind=job", item => schedulerKey(item.key) === schedulerKey(editor.job)]
     ]) {
       const response = await page.request.get(`${base}/${path}`);
@@ -40,6 +41,10 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
     throw Object.assign(new Error("The actual authorized native selector pages must contain the seeded source and Job."),
       { schedulerSelection: availableSelections });
   }
+  const providers = await read("available-trigger-providers");
+  assert.equal(providers.value.items.length, 1);
+  const originalSource = (await read(`triggers/${editor.triggerId}`)).value;
+  assert.equal(schedulerKey(providers.value.items[0].definition.key), schedulerKey(originalSource.definition.provider));
   await page.goto(`${origin}/applications/${applicationA}/scheduled-tasks?applicationId=${applicationA}`);
   await page.getByRole("button", { name: "New Scheduled Task", exact: true }).click();
   await expect(page.getByRole("heading", { name: "New Scheduled Task", exact: true })).toBeVisible();
@@ -53,29 +58,32 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   assert.ok(enabledBounds !== null && enabledBounds.width < 32 && enabledBounds.height < 32,
     "The actual Task checkbox uses the existing compact native-checkbox presentation.");
   try {
-    const sourceApplication = page.getByLabel("Source application", { exact: true });
-    const configuredTrigger = page.getByLabel("Configured trigger", { exact: true });
-    const registeredJob = page.getByLabel("Registered Job", { exact: true });
-    // Exact control labels stay independent of the asynchronously loaded option text.
-    await expect(sourceApplication).toHaveCount(1);
-    await expect(sourceApplication).toHaveValue(applicationA);
-    await expect(configuredTrigger).toHaveCount(1);
-    await expect(configuredTrigger.locator("option")).toHaveCount(availableSelections.triggers.itemCount + 1);
-    await configuredTrigger.selectOption(editor.triggerId);
+    const triggerType = page.getByRole("combobox", { name: "Trigger type", exact: true });
+    const registeredJob = page.getByRole("combobox", { name: "Job", exact: true });
+    await expect(page.getByLabel("Source application", { exact: true })).toHaveCount(0);
+    await expect(triggerType).toHaveCount(1);
+    await selectSearchableChoice(page, "Trigger type", schedulerProviderChoiceKey(providers.value.items[0]));
+    await page.getByRole("button", { name: "Use an existing shared schedule", exact: true }).click();
+    await selectSearchableChoice(page, "Published trigger", schedulerTriggerKey({ applicationId: applicationA, triggerId: editor.triggerId }), editor.triggerName);
     await expect(registeredJob).toHaveCount(1);
-    await expect(registeredJob.locator("option")).toHaveCount(availableSelections.jobs.itemCount + 1);
-    await registeredJob.selectOption(schedulerKey(editor.job));
+    await selectSearchableChoice(page, "Job", schedulerKey(editor.job));
   } catch (error) {
     error.schedulerSelection = { ...await selectionFacts(),
-      triggerOptions: await page.getByLabel("Configured trigger", { exact: true }).locator("option").count(),
-      jobOptions: await page.getByLabel("Registered Job", { exact: true }).locator("option").count() };
+      triggerControls: await page.getByRole("combobox", { name: "Published trigger", exact: true }).count(),
+      jobControls: await page.getByRole("combobox", { name: "Job", exact: true }).count() };
     throw error;
   }
-  const inputMapping = page.locator("details.task-input-mapping");
+  const triggerTab = page.getByRole("tab", { name: "Trigger", exact: true });
+  const jobTab = page.getByRole("tab", { name: "Job", exact: true });
+  await expect(page.getByRole("tablist", { name: "Scheduled task configuration", exact: true }).getByRole("tab")).toHaveCount(2);
+  await page.getByRole("button", { name: "Use this source’s current settings in Task", exact: true }).click();
+  await jobTab.click();
+  const jobPanel = page.getByRole("tabpanel", { name: "Job", exact: true });
+  const inputMapping = jobPanel.locator("details").filter({ has: page.locator("summary", { hasText: /^Advanced execution/u }) });
   await expect(inputMapping).not.toHaveAttribute("open", "");
   await inputMapping.locator("summary").click();
   await expect(page.getByLabel("Resource mapping", { exact: true })).toHaveValue("constant");
-  await page.getByLabel("Resource", { exact: true }).fill("invoices");
+  await jobPanel.getByLabel("Work target", { exact: true }).fill("invoices");
   await page.getByRole("button", { name: "Add input mapping", exact: true }).click();
   await expect(page.getByLabel("Mapping type", { exact: true })).toHaveValue("constant");
   await page.getByLabel("Target JSON pointer", { exact: true }).fill("/InvoiceId");
@@ -86,38 +94,48 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   assert.ok(constantBounds !== null && constantBounds.width >= 200 && constantBounds.height >= 110,
     "The exact JSON field uses the existing usable Portal textarea presentation.");
   await constant.fill('"PORTAL-EXACT-INVOICE"');
-  const triggerTab = page.getByRole("tab", { name: "Trigger", exact: true });
-  const jobTab = page.getByRole("tab", { name: "Job", exact: true });
-  await expect(page.getByRole("tablist", { name: "Scheduled task configuration", exact: true }).getByRole("tab")).toHaveCount(2);
-  await page.getByRole("button", { name: "Use this source’s current settings in Task", exact: true }).click();
-  await jobTab.click();
-  let jobPanel = page.getByRole("tabpanel", { name: "Job", exact: true });
+  await expect(jobPanel.getByLabel("Invoice Id", { exact: true })).toHaveValue("PORTAL-EXACT-INVOICE");
   await jobPanel.getByLabel("Deployed settings", { exact: true }).selectOption(editor.baselineReleaseId);
   await jobPanel.getByRole("button", { name: "Use selected deployed settings", exact: true }).click();
-  await page.getByLabel("Registered Job", { exact: true }).selectOption(schedulerKey(editor.alternateJob));
-  await expect(jobPanel.getByText("Not selected", { exact: true })).toBeVisible();
-  await page.getByLabel("Registered Job", { exact: true }).selectOption(schedulerKey(editor.job));
-  await expect(jobPanel.getByText("An exact deployed release and generation are retained", { exact: true })).toBeVisible();
+  await selectSearchableChoice(page, "Job", schedulerKey(editor.alternateJob));
+  const selectedRelease = jobPanel.locator(".technical-field").filter({ has: page.locator("dt", { hasText: /^Selected release$/u }) }).locator("code");
+  await expect(selectedRelease).toHaveText("Not reported");
+  await selectSearchableChoice(page, "Job", schedulerKey(editor.job));
+  await expect(selectedRelease).toHaveText(editor.baselineReleaseId);
+  await inputMapping.locator("summary").click();
   await expect(page.getByLabel("Exact constant JSON", { exact: true })).toHaveValue('"PORTAL-EXACT-INVOICE"');
   cases.push("whole-task-two-context-tabs-and-exact-job-version-isolated-drafts");
 
-  // Compose the most populated existing source/Task/Configuration surface under
-  // the unchanged protected-owner bound, then cancel only this local subflow.
-  const providers = await read("definitions?kind=triggerProvider");
-  assert.equal(providers.value.items.length, 1);
-  await page.getByRole("button", { name: "Create a supported configured trigger", exact: true }).click();
-  const sourceDialog = page.getByRole("dialog", { name: "Create configured trigger", exact: true });
-  await sourceDialog.getByLabel("Registered trigger provider", { exact: true }).selectOption(schedulerKey(providers.value.items[0].key));
-  await sourceDialog.getByRole("button", { name: "Save / Deploy Configuration", exact: true }).click();
-  const sourceVersions = sourceDialog.getByRole("region", { name: "Configuration versions", exact: true });
+  // The approved inline source owner replaces the old modal. Its local settings
+  // cancellation must still retain the Task and issue no source/configuration write.
+  const sourceBeforeCancel = (await read(`triggers/${editor.triggerId}`)).value;
+  await triggerTab.click();
+  await page.getByRole("button", { name: "Create a new schedule", exact: true }).click();
+  const sourcePanel = page.getByRole("tabpanel", { name: "Trigger", exact: true });
+  await expect(sourcePanel.getByLabel("Schedule name", { exact: true })).toHaveValue("Portal invoice Task");
+  await sourcePanel.getByLabel("Deployed settings", { exact: true }).selectOption(editor.baselineReleaseId);
+  await sourcePanel.getByRole("button", { name: "Use selected deployed settings", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Trigger type", exact: true })).toBeDisabled();
+  await sourcePanel.getByRole("button", { name: "Save / Deploy Configuration", exact: true }).click();
+  const sourceVersions = sourcePanel.getByRole("region", { name: "Configuration versions", exact: true });
   await sourceVersions.locator(`[data-version-id="${editor.baselineReleaseId}"]`).locator(".version-title").click();
   await sourceVersions.getByRole("button", { name: "Edit as new version", exact: true }).click();
   await sourceVersions.getByLabel("Version note", { exact: true }).fill("Canceled source-local note");
   page.once("dialog", dialog => dialog.accept());
   await sourceVersions.getByRole("button", { name: "Cancel edits", exact: true }).click();
-  await sourceDialog.getByRole("button", { name: "Close Configuration versions", exact: true }).click();
-  await sourceDialog.getByRole("button", { name: "Close details", exact: true }).click();
+  await sourcePanel.getByRole("button", { name: "Close Configuration versions", exact: true }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await sourcePanel.getByRole("button", { name: "Use an existing shared schedule", exact: true }).click();
+  await selectSearchableChoice(page, "Published trigger", schedulerTriggerKey({ applicationId: applicationA, triggerId: editor.triggerId }), editor.triggerName);
+  const sourceAfterCancel = (await read(`triggers/${editor.triggerId}`)).value;
+  assert.equal(sourceAfterCancel.revision, sourceBeforeCancel.revision);
+  assert.deepEqual(sourceAfterCancel.definition, sourceBeforeCancel.definition);
+  assert.equal((await read("available-triggers")).value.items.length, availableSelections.triggers.itemCount,
+    "Choosing and canceling inline source settings must not create a configured source.");
   await expect(name).toHaveValue("Portal invoice Task");
+  await jobTab.click();
+  await expect(jobPanel.getByLabel("Invoice Id", { exact: true })).toHaveValue("PORTAL-EXACT-INVOICE");
+  if (!await inputMapping.evaluate(element => element.open)) { await inputMapping.locator("summary").click(); }
   await expect(page.getByLabel("Exact constant JSON", { exact: true })).toHaveValue('"PORTAL-EXACT-INVOICE"');
   cases.push("existing-protected-owner-bound-composes-source-configuration-and-cancel-preserves-whole-task-draft");
 
@@ -129,10 +147,10 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   await versions.getByLabel("Version note", { exact: true }).fill("Portal Task settings version");
   await versions.getByRole("button", { name: "Apply Count", exact: true }).click();
   await expect(versions.getByLabel("Version note", { exact: true })).toHaveValue("Portal Task settings version");
-  await expect(page.getByLabel("Registered Job", { exact: true })).toBeDisabled();
+  await expect(page.getByRole("combobox", { name: "Job", exact: true })).toBeDisabled();
   await versions.getByLabel("Application JSON", { exact: true }).fill('{"Greeting":"Applied typed Task defaults","Enabled":true,"Count":2}');
   await expect(page.getByRole("button", { name: "Preview task", exact: true })).toBeEnabled();
-  await expect(page.getByLabel("Registered Job", { exact: true })).toBeDisabled();
+  await expect(page.getByRole("combobox", { name: "Job", exact: true })).toBeDisabled();
   await versions.getByRole("button", { name: "Save version", exact: true }).click();
   await expect(versions.getByRole("button", { name: "Edit as new version", exact: true })).toBeVisible();
   const saved = versions.locator("[data-version-id]").filter({ hasText: "Portal Task settings version" });
@@ -161,23 +179,38 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   await expect(triggerPanel.getByLabel("Deployed settings", { exact: true }).locator(`option[value="${releaseId}"]`)).toHaveCount(1);
   await triggerPanel.getByLabel("Deployed settings", { exact: true }).selectOption(releaseId);
   await triggerPanel.getByRole("button", { name: "Use selected deployed settings", exact: true }).click();
+  const sourceManagement = triggerPanel.locator("details").filter({ has: page.locator("summary", { hasText: /^Shared source management$/u }) });
+  if (!await sourceManagement.evaluate(element => element.open)) { await sourceManagement.locator("summary").click(); }
   await triggerPanel.getByLabel("Shared source reason", { exact: true }).fill("Select applied native owner settings");
   await triggerPanel.getByRole("button", { name: "Revise shared configured trigger", exact: true }).click();
   await expect.poll(async () => (await read(`triggers/${editor.triggerId}`)).value.definition.configuration.releaseId).toBe(releaseId);
+  await expect(triggerPanel.getByText("The shared source change is committed and its exact current revision has been read. Task selection, adoption and activation remain separate.", { exact: true })).toBeVisible();
+  const currentSource = (await read(`triggers/${editor.triggerId}`)).value;
+  assert.equal(currentSource.definition.configuration.releaseId, releaseId);
+  await expect(triggerPanel.getByRole("button", { name: "Use this source’s current settings in Task", exact: true })).toBeEnabled();
   await triggerPanel.getByRole("button", { name: "Use this source’s current settings in Task", exact: true }).click();
   await page.getByLabel("Reason / note", { exact: true }).fill("Create the reviewed complete Task");
   const preview = page.getByRole("button", { name: "Preview task", exact: true });
-  await expect.poll(async () => {
-    await expect(preview).toBeEnabled();
-    const responsePromise = page.waitForResponse(response => response.url() === `${base}/tasks/preview` && response.request().method() === "POST");
-    await preview.click();
-    const response = await responsePromise;
-    assert.equal(response.status(), 200);
-    const reply = await response.json();
-    assert.equal(reply.state, "ready");
-    await expect(preview).toBeEnabled();
-    return reply.value.valid;
-  }, { timeout: 30000 }).toBe(true);
+  let actualPreview;
+  try {
+    await expect.poll(async () => {
+      await expect(preview).toBeEnabled();
+      const responsePromise = page.waitForResponse(response => response.url() === `${base}/tasks/preview` && response.request().method() === "POST");
+      await preview.click();
+      const response = await responsePromise;
+      assert.equal(response.status(), 200);
+      const reply = await response.json();
+      assert.equal(reply.state, "ready");
+      const command = response.request().postDataJSON();
+      assert.deepEqual(command.definition.triggerConfiguration, currentSource.definition.configuration,
+        "The actual native preview must carry the newly confirmed publisher settings selection.");
+      actualPreview = { activationState: reply.value.activationState,
+        hasCandidateTrigger: command.candidateTriggerPayloadJson !== undefined, hasCandidateJob: command.candidateJobPayloadJson !== undefined,
+        issues: reply.value.issues.slice(0, 8).map(issue => ({ path: issue.path, code: issue.code })) };
+      await expect(preview).toBeEnabled();
+      return reply.value.valid;
+    }, { timeout: 30000 }).toBe(true);
+  } catch (error) { error.schedulerPreview = actualPreview; throw error; }
   await expect(page.getByText("Native Task validation passed", { exact: true })).toBeVisible();
   await screenshot(page, "scheduler-whole-task-native-preview");
   cases.push("existing-configuration-save-deploy-actual-typed-owner-adoption-and-whole-task-preview");
@@ -246,8 +279,9 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   cases.push("lost-task-delivery-original-key-recovery-without-new-write-and-native-manual-admission");
 
   // Native competing update, not a controlled browser success. The old active capture must survive.
+  await jobTab.click();
   if (!await inputMapping.evaluate(element => element.open)) { await inputMapping.locator("summary").click(); }
-  await inputMapping.getByLabel("Resource", { exact: true }).fill("invoices-local-draft");
+  await jobPanel.getByLabel("Work target", { exact: true }).fill("invoices-local-draft");
   await expect(page.getByRole("button", { name: "Disable Task", exact: true })).toBeDisabled();
   await expect(name).toHaveValue("Portal invoice Task");
   const observed = await read(`tasks/${taskId}`), task = observed.value;
@@ -264,7 +298,7 @@ export async function verifySchedulerEditor({ page, pageB, origin, applicationA,
   await page.getByRole("button", { name: "Refresh Task context", exact: true }).click();
   await expect(page.getByText("Another operator changed this Task. Your draft is retained.", { exact: true })).toBeVisible();
   await expect(name).toHaveValue("Portal invoice Task");
-  await expect(page.getByLabel("Resource", { exact: true })).toHaveValue("invoices-local-draft");
+  await expect(jobPanel.getByLabel("Work target", { exact: true })).toHaveValue("invoices-local-draft");
   for (const action of ["Activate", "Enable Task", "Disable Task", "Retire Task", "Run now"]) {
     await expect(page.getByRole("button", { name: action, exact: true })).toBeDisabled();
   }

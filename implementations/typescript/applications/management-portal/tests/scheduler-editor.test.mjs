@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clearSchedulerTrigger, schedulerEditorDefinition, seedSchedulerEditor, selectSchedulerJob, selectSchedulerTrigger } from "../src/scheduler-editor-model.ts";
-import { mergeSchedulerOperation, projectSchedulerDefinition, projectSchedulerOperation, projectSchedulerTask, schedulerOperationClean } from "../src/scheduler-model.ts";
+import { clearSchedulerJob, clearSchedulerTrigger, clearSchedulerTriggerType, schedulerEditorDefinition, seedSchedulerEditor, selectSchedulerJob, selectSchedulerTrigger, selectSchedulerTriggerType } from "../src/scheduler-editor-model.ts";
+import { mergeSchedulerOperation, projectSchedulerDefinition, projectSchedulerOperation, projectSchedulerProviderChoice, projectSchedulerTask, projectSchedulerTrigger, schedulerOperationClean,
+  schedulerProviderChoiceKey, schedulerTriggerChoiceSupported, schedulerTriggerKey } from "../src/scheduler-model.ts";
 import { schedulerRoute, validateSchedulerRequestTransport } from "../src/scheduler-routes.ts";
 
 const app = "11111111-1111-4111-8111-111111111111", taskId = "22222222-2222-4222-8222-222222222222";
@@ -16,6 +17,35 @@ const definition = { name: "Invoice reconciliation", enabled: true, trigger: { a
   jobConfiguration: settings, triggerConfiguration: settings, executionProfileId: "app-default" };
 const task = { applicationId: app, taskId, eTag: '"task"', desiredRevision: "9007199254740993", activeRevision: "7", state: "pending",
   definition, configuredBy: actor, changedAtUtc: "time" };
+
+test("a Trigger type remains a local choice and cannot substitute for a publisher-owned source", () => {
+  const initial = seedSchedulerEditor(task);
+  const local = selectSchedulerTriggerType(initial, app, source.definition.provider);
+  assert.equal(local.trigger, undefined);
+  assert.equal(local.triggerConfiguration, undefined);
+  assert.deepEqual(local.triggerType, { applicationId: app, provider: source.definition.provider });
+  assert.throws(() => schedulerEditorDefinition(local));
+  assert.equal(selectSchedulerTriggerType(local, app, source.definition.provider), local);
+  const published = selectSchedulerTrigger(local, source);
+  assert.deepEqual(schedulerEditorDefinition(published), definition);
+  assert.equal("triggerType" in schedulerEditorDefinition(published), false);
+  const foreign = selectSchedulerTriggerType(published, releaseId, source.definition.provider);
+  assert.equal(foreign.trigger, undefined);
+  assert.deepEqual(foreign.mappings, []);
+  const cleared = clearSchedulerTriggerType(foreign);
+  assert.equal(cleared.triggerType, undefined);
+  assert.equal(cleared.trigger, undefined);
+});
+
+test("clearing a Job retains the authored pair for an explicit exact reselection", () => {
+  const initial = seedSchedulerEditor(task);
+  const cleared = clearSchedulerJob(initial);
+  assert.equal(cleared.job, undefined);
+  assert.equal(cleared.jobConfiguration, undefined);
+  assert.deepEqual(cleared.mappings, []);
+  assert.deepEqual(selectSchedulerJob(cleared, key).mappings, initial.mappings);
+  assert.deepEqual(selectSchedulerJob(cleared, key).jobConfiguration, settings);
+});
 
 test("changing exact Job version isolates settings and mappings and restores the original authored bytes", () => {
   const original = seedSchedulerEditor(task), other = { ...key, definitionVersion: "2" };
@@ -41,6 +71,47 @@ test("changing source application or configured trigger cannot carry mappings in
   const restored = selectSchedulerTrigger(moved, source);
   assert.deepEqual(restored.mappings, original.mappings);
   assert.equal(restored.triggerConfiguration.releaseId, releaseId);
+});
+
+test("globally selected publishers with the same Trigger UUID retain separate identities, mappings and Job settings", () => {
+  const foreign = { ...source, applicationId: "55555555-5555-4555-8555-555555555555",
+    definition: { name: "Catalogue publication completed", provider: { ...source.definition.provider, ownerApplication: "Catalogue" } } };
+  assert.notEqual(schedulerTriggerKey(source), schedulerTriggerKey(foreign));
+  const original = seedSchedulerEditor(task), switched = selectSchedulerTrigger(original, foreign);
+  assert.deepEqual(switched.trigger, { applicationId: foreign.applicationId, triggerId });
+  assert.equal(switched.triggerConfiguration, undefined);
+  assert.deepEqual(switched.job, original.job);
+  assert.deepEqual(switched.jobConfiguration, original.jobConfiguration);
+  assert.equal(switched.name, original.name);
+  assert.deepEqual(switched.mappings, []);
+  const foreignMapped = { ...switched, mappings: [{ targetPath: "/Reason", kind: "field", sourcePath: "/Reason" }] };
+  const restored = selectSchedulerTrigger(foreignMapped, source);
+  assert.deepEqual(restored.mappings, original.mappings);
+  assert.deepEqual(restored.triggerConfiguration, settings);
+  assert.deepEqual(selectSchedulerTrigger(restored, foreign).mappings, foreignMapped.mappings);
+  assert.deepEqual(schedulerEditorDefinition(foreignMapped).trigger, switched.trigger);
+});
+
+test("global provider choices preserve their publisher and project only trusted public definition fields", () => {
+  const provider = { key: source.definition.provider, displayName: "Published events", supportedOperations: ["inspect"], privateNative: "secret" };
+  const choice = { applicationId: app, definition: provider, publisherCredential: "secret" };
+  const projected = projectSchedulerProviderChoice(choice);
+  assert.deepEqual(projected, { applicationId: app, definition: projectSchedulerDefinition(provider) });
+  assert.equal(JSON.stringify(projected).includes("secret"), false);
+  assert.notEqual(schedulerProviderChoiceKey(choice), schedulerProviderChoiceKey({ ...choice, applicationId: releaseId }));
+  assert.notEqual(schedulerProviderChoiceKey(choice), schedulerProviderChoiceKey({ ...choice, definition: { ...provider, key: { ...provider.key, definitionVersion: "2" } } }));
+});
+
+test("unknown provider kinds remain observable without changing the selected Task or its exact draft", () => {
+  const original = seedSchedulerEditor(task);
+  assert.equal(schedulerTriggerChoiceSupported(source), true);
+  for (const kind of ["futureProvider", "job", "ruleEngine"]) {
+    const observed = projectSchedulerTrigger({ ...source, definition: { ...source.definition, provider: { ...source.definition.provider, kind } } });
+    assert.equal(observed.definition.provider.kind, kind);
+    assert.equal(schedulerTriggerChoiceSupported(observed), false);
+    assert.equal(selectSchedulerTrigger(original, observed), original);
+    assert.deepEqual(schedulerEditorDefinition(original), definition);
+  }
 });
 
 test("isolated authored drafts are not silently evicted after sixteen selections", () => {
@@ -107,6 +178,8 @@ test("Task routes keep exact UUIDs and raw transport rejects malformed UTF8 whil
   const path = `/api/portal/applications/${app}/scheduler/definition`;
   assert.throws(() => validateSchedulerRequestTransport("GET", path + "?definitionId=%FF"));
   assert.throws(() => validateSchedulerRequestTransport("GET", path + "?executionScope=%ED%A0%80"));
+  assert.throws(() => validateSchedulerRequestTransport("GET", `/api/portal/applications/${app}/scheduler/available-triggers?cursor=%FF`));
+  assert.throws(() => validateSchedulerRequestTransport("GET", `/api/portal/applications/${app}/scheduler/available-trigger-providers?cursor=%ED%A0%80`));
   assert.doesNotThrow(() => validateSchedulerRequestTransport("GET", path + "?definitionId=%EF%BF%BD%25"));
   assert.doesNotThrow(() => validateSchedulerRequestTransport("GET", "/api/portal/applications/other/rule-engine?definitionId=%FF"));
 });

@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import * as Tabs from "@radix-ui/react-tabs";
-import type { CapabilityDefinition, SchedulerCalendar, SchedulerInputMapping, SchedulerTask, SchedulerTaskPreview, SchedulerTrigger } from "@cislib/management-client";
+import type { CapabilityDefinition, SchedulerCalendar, SchedulerInputMapping, SchedulerTask, SchedulerTaskPreview, SchedulerTrigger, SchedulerTriggerProviderChoice } from "@cislib/management-client";
 import { encodeScheduler } from "@cislib/management-client";
 import type { PortalApplication, PortalReply } from "../portal-model.ts";
 import { featureQuery } from "../portal-catalog.ts";
 import { capturePortalContext, portalContextHeader, portalContextKey } from "../portal-context.ts";
 import { ProtectedStateOwner } from "../protected-state.ts";
-import { schedulerOperationClean, schedulerKey } from "../scheduler-model.ts";
-import { clearSchedulerTrigger, schedulerEditorDefinition, seedSchedulerEditor, selectSchedulerJob, selectSchedulerTrigger } from "../scheduler-editor-model.ts";
+import { schedulerOperationClean, schedulerKey, schedulerProviderChoiceKey } from "../scheduler-model.ts";
+import { clearSchedulerJob, clearSchedulerTrigger, clearSchedulerTriggerType, schedulerEditorDefinition, seedSchedulerEditor, selectSchedulerJob, selectSchedulerTrigger, selectSchedulerTriggerType } from "../scheduler-editor-model.ts";
 import type { SchedulerEditorDraft } from "../scheduler-editor-model.ts";
 import { currentSchedulerPreview, schedulerMappingIssues, schedulerOccurrenceLabel, schedulerPreviewCommand, schedulerTriggerDraftKey } from "../scheduler-preview-model.ts";
 import type { SchedulerPreviewCandidate } from "../scheduler-preview-model.ts";
@@ -19,8 +19,10 @@ import type { ListContext } from "./application-detail";
 import { useProtectedPortal } from "./protected-context";
 import { useProtectedRegistration } from "./protected-registration";
 import { SchedulerOriginalResults, useSchedulerCommand } from "./scheduler-command";
-import { SchedulerConfiguration, SchedulerDefinitionPicker, SchedulerSourcePicker } from "./scheduler-selectors";
-import { SchedulerTriggerContext, SchedulerTriggerCreation } from "./scheduler-trigger";
+import { SchedulerConfiguration, SchedulerDefinitionPicker, SchedulerSourcePicker, SchedulerTriggerProviderPicker } from "./scheduler-selectors";
+import { SchedulerNewTrigger, SchedulerTriggerContext } from "./scheduler-trigger";
+import type { CreationState } from "./scheduler-trigger";
+import { SchedulerJobInputs } from "./scheduler-job-inputs";
 import { Badge, Facts, Fact, ReadNotice, TechnicalDetails, Timestamp, queryUrl, ready, usePortalRead } from "./shared";
 
 interface Baseline { readonly applicationId: string; readonly taskId: string; readonly task?: SchedulerTask; }
@@ -37,7 +39,6 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
   readonly externalRevision?: number;
   readonly applicationReadBlocked?: boolean;
 }) {
-  const resourceMappingId = useId();
   const app = application.applicationId, base = `/api/portal/applications/${app}/scheduler`;
   const { owner: portal, snapshot: session } = useProtectedPortal();
   const [draftOwner] = useState(() => new ProtectedStateOwner<Baseline>({ context: session.context, receipts: portal.receipts }));
@@ -46,13 +47,18 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
   const [revision, refresh] = useState(0), [generation, changeGeneration] = useState(0), [, redraw] = useState(0);
   const readRevision = revision + externalRevision;
   const [created, markCreated] = useState(!create), [tab, setTab] = useState("trigger"), [jobVisited, visitJob] = useState(false);
-  const [sourceApplication, chooseSourceApplication] = useState(app), [creatingTrigger, showTriggerCreation] = useState(false);
+  const [sourceMode, setSourceMode] = useState<"new" | "existing">(create ? "new" : "existing");
+  const [sourceCreation, setSourceCreation] = useState<CreationState>({ dirty: false, busy: false, expanded: false });
+  const [argumentsPending, setArgumentsPending] = useState(false);
+  const chosenType = useRef<{ scope: string; value: SchedulerTriggerProviderChoice } | undefined>(undefined);
+  const createdSource = useRef<{ scope: string; applicationId: string; triggerId: string } | undefined>(undefined);
+  const creatingTrigger = sourceMode === "new";
   const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [message, setMessage] = useState<string>();
   const [jobLocal, setJobLocal] = useState(false), [triggerLocal, setTriggerLocal] = useState(false);
   const [jobBusy, setJobBusy] = useState(false), [triggerBusy, setTriggerBusy] = useState(false);
   const [jobExpanded, setJobExpanded] = useState(false), [triggerExpanded, setTriggerExpanded] = useState(false);
   const configurationExpanded = jobExpanded || triggerExpanded;
-  const contextPaused = configurationExpanded || creatingTrigger || jobLocal || triggerLocal;
+  const contextPaused = configurationExpanded || sourceCreation.expanded || sourceCreation.dirty || jobLocal || triggerLocal;
   const retainedTask = useRef<SchedulerTask | undefined>(undefined), retainedJob = useRef<CapabilityDefinition | undefined>(undefined), retainedTrigger = useRef<SchedulerTrigger | undefined>(undefined);
   const retainedContext = useRef<string | undefined>(undefined);
   const pending = useRef(false), active = useRef(true), seeded = useRef<string | undefined>(undefined);
@@ -63,6 +69,8 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
   const sessionKey = session.context === undefined ? undefined : portalContextKey(session.context);
   if (retainedContext.current !== sessionKey || session.blocked) {
     retainedTask.current = undefined; retainedJob.current = undefined; retainedTrigger.current = undefined;
+    chosenType.current = undefined;
+    createdSource.current = undefined;
     retainedContext.current = sessionKey;
   }
   const taskState = usePortalRead<SchedulerTask>(created && !contextPaused ? `${base}/tasks/${taskId}` : null, readRevision);
@@ -72,6 +80,7 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
   else if (taskState.reply !== undefined && taskState.reply.state !== "unavailable") { retainedTask.current = undefined; }
   const task = retainedTask.current?.applicationId === app && retainedTask.current.taskId === taskId ? retainedTask.current : undefined;
   useEffect(() => portal.register(draftOwner), [portal, draftOwner]);
+  useEffect(() => { draftOwner.setIntentDirty(argumentsPending); }, [draftOwner, argumentsPending]);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => { setReason(""); seeded.current = undefined; }, [sessionKey]);
   useEffect(() => {
@@ -95,16 +104,9 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
   try { if (!session.blocked && draftOwner.view.snapshot !== undefined && draftOwner.view.draft !== undefined) { draft = JSON.parse(draftOwner.view.draft.text) as SchedulerEditorDraft; } }
   catch { /* An unavailable private draft never becomes an empty executable Task. */ }
   const form = draft;
+  const selectedSource = form?.trigger;
   const jobKey = form?.job === undefined ? undefined : schedulerKey(form.job);
   const triggerKey = schedulerTriggerDraftKey(form?.trigger);
-  selectedKeys.current = { ...(jobKey === undefined ? {} : { job: jobKey }), ...(triggerKey === undefined ? {} : { trigger: triggerKey }) };
-  useEffect(() => {
-    for (const kind of ["job", "trigger"] as const) {
-      if (session.blocked || candidateSettings.current[kind]?.key !== selectedKeys.current[kind]) { delete candidateSettings.current[kind]; }
-    }
-    if (session.blocked || candidateCalendar.current?.key !== triggerKey) { candidateCalendar.current = undefined; }
-    return () => { candidateSettings.current = {}; candidateCalendar.current = undefined; };
-  }, [jobKey, triggerKey, sessionKey, session.blocked]);
   const jobState = usePortalRead<CapabilityDefinition>(contextPaused || form?.job === undefined ? null : queryUrl(`${base}/definition`, featureQuery(form.job)), readRevision);
   const triggerState = usePortalRead<SchedulerTrigger>(contextPaused || form?.trigger === undefined ? null
     : `/api/portal/applications/${form.trigger.applicationId}/scheduler/triggers/${form.trigger.triggerId}`, readRevision);
@@ -113,9 +115,37 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
   else if (jobState.reply !== undefined && jobState.reply.state !== "unavailable") { retainedJob.current = undefined; }
   if (incomingTrigger !== undefined) { retainedTrigger.current = incomingTrigger; }
   else if (triggerState.reply !== undefined && triggerState.reply.state !== "unavailable") { retainedTrigger.current = undefined; }
+  const typeReference = form?.triggerType ?? (retainedTrigger.current === undefined || selectedSource === undefined || selectedSource.applicationId !== retainedTrigger.current.applicationId
+    || selectedSource.triggerId !== retainedTrigger.current.triggerId ? undefined
+    : { applicationId: retainedTrigger.current.applicationId, provider: retainedTrigger.current.definition.provider });
+  const typeKey = typeReference === undefined ? undefined : JSON.stringify([typeReference.applicationId, schedulerKey(typeReference.provider)]);
+  const typeChoice = chosenType.current !== undefined && sessionKey !== undefined && chosenType.current.scope === sessionKey
+    && schedulerProviderChoiceKey(chosenType.current.value) === typeKey ? chosenType.current.value : undefined;
+  const resolvedType = useCallback((value: SchedulerTriggerProviderChoice) => {
+    if (sessionKey !== undefined && schedulerProviderChoiceKey(value) === typeKey && chosenType.current?.value !== value) {
+      chosenType.current = { scope: sessionKey, value }; redraw(value => value + 1);
+    }
+  }, [sessionKey, typeKey]);
+  selectedKeys.current = { ...(jobKey === undefined ? {} : { job: jobKey }), ...(triggerKey === undefined ? {} : { trigger: triggerKey }) };
+  useEffect(() => {
+    for (const kind of ["job", "trigger"] as const) {
+      if (session.blocked || candidateSettings.current[kind]?.key !== selectedKeys.current[kind]) { delete candidateSettings.current[kind]; }
+    }
+    if (session.blocked || candidateCalendar.current?.key !== triggerKey) { candidateCalendar.current = undefined; }
+    return () => { candidateSettings.current = {}; candidateCalendar.current = undefined; };
+  }, [jobKey, triggerKey, sessionKey, session.blocked]);
   // Revalidation must not retire a same-scope private editor between publication and release.
   const job = retainedJob.current !== undefined && jobKey === schedulerKey(retainedJob.current.key) ? retainedJob.current : undefined;
   const trigger = retainedTrigger.current !== undefined && triggerKey === schedulerTriggerDraftKey(retainedTrigger.current) ? retainedTrigger.current : undefined;
+  useEffect(() => {
+    const admitted = createdSource.current;
+    if (admitted === undefined || admitted.scope !== sessionKey || form === undefined || trigger === undefined || triggerState.busy || triggerState.stale
+      || triggerState.reply?.state !== "ready" || trigger.applicationId !== admitted.applicationId || trigger.triggerId !== admitted.triggerId) { return; }
+    createdSource.current = undefined;
+    // Only the just-created source may bind this type draft's authored arguments.
+    // Its Configuration reference comes from the fresh authorized native read.
+    change({ ...selectSchedulerTrigger(form, trigger), mappings: form.mappings });
+  }, [sessionKey, form, trigger, triggerState.busy, triggerState.stale, triggerState.reply]);
   const sourceReadDenied = [taskState.reply?.state, jobState.reply?.state, triggerState.reply?.state]
     .some(state => state !== undefined && state !== "ready" && state !== "unavailable");
   const currentPreview = currentSchedulerPreview(previewOwner.view);
@@ -123,14 +153,15 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
     && currentPreview.value.generation === generation ? currentPreview.value : undefined;
   const operation = useSchedulerCommand({ family: "management.scheduler.task.write", target: { applicationId: app, taskId } }, { deferIdleRegistration: true });
   const childBlocked = jobLocal || triggerLocal;
-  const childBusy = jobBusy || triggerBusy;
+  const childBusy = jobBusy || triggerBusy || sourceCreation.busy;
+  const selectionBlocked = childBlocked || sourceCreation.dirty || argumentsPending;
   const unsupported = task !== undefined && (!["disabled", "pending", "active", "retired"].includes(task.state)
     || !["constant", "field"].includes(task.definition.resource.kind)
     || task.definition.inputMappings.some(mapping => !["constant", "field", "transform"].includes(mapping.kind)
       || mapping.kind === "transform" && (mapping.transformation?.name !== "cis.scheduler.calendar-local-date" || mapping.transformation.version !== 1))
     || task.definition.executionProfileId !== undefined && task.definition.executionProfileId !== "app-default");
   const fresh = !session.blocked && !applicationReadBlocked && session.verification === undefined && draftOwner.view.canWrite && !busy && !operation.busy
-    && !childBlocked && !childBusy && !contextPaused && !unsupported && (!created || task !== undefined && !taskState.busy && !taskState.stale && taskState.reply?.state === "ready");
+    && !childBlocked && !childBusy && !argumentsPending && !sourceCreation.dirty && !contextPaused && !unsupported && (!created || task !== undefined && !taskState.busy && !taskState.stale && taskState.reply?.state === "ready");
   const changedBaseline = task !== undefined && form?.baselineETag !== task.eTag;
   const reviewedValid = preview?.task.valid === true && (preview.calendar === undefined || preview.calendar.valid);
   const definitionsCurrent = job !== undefined && trigger !== undefined && !jobState.busy && !jobState.stale && !triggerState.busy && !triggerState.stale
@@ -139,7 +170,7 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
   const candidateReady = (!jobLocal || jobKey !== undefined && candidateSettings.current.job?.key === jobKey)
     && (!triggerLocal || triggerKey !== undefined && candidateSettings.current.trigger?.key === triggerKey);
   const freshPreview = !session.blocked && !applicationReadBlocked && session.verification === undefined && draftOwner.view.canWrite && !busy && !operation.busy
-    && !creatingTrigger && !childBusy && !unsupported && candidateReady && job !== undefined && trigger !== undefined
+    && !creatingTrigger && !childBusy && !argumentsPending && !unsupported && candidateReady && job !== undefined && trigger !== undefined
     && (!created || task !== undefined && (contextPaused || !taskState.busy && !taskState.stale && taskState.reply?.state === "ready"));
   const mappingIssues = schedulerMappingIssues(preview?.task);
   const allowed = (name: string) => task?.actions?.some(action => action.operationId === name && action.supported && action.allowed) === true;
@@ -258,67 +289,75 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
     {form === undefined ? null : <>
       <div className="section-heading"><div><h2>{created ? task?.definition.name ?? "Scheduled Task" : "New Scheduled Task"}</h2>
         <p>{application.metadata.displayName || application.application} · {application.environment}</p></div>
-        <div><button type="button" disabled={busy || operation.busy || childBlocked} onClick={() => refresh(value => value + 1)}>Refresh Task context</button>
+        <div><button type="button" disabled={busy || operation.busy || childBlocked || childBusy || argumentsPending} onClick={() => refresh(value => value + 1)}>Refresh Task context</button>
           {created ? <Link className="button" href={schedulerRoute({ applicationId: app, applicationName: application.application, taskId, view: "history", context })}>View run history</Link> : null}</div></div>
       {task === undefined ? null : <Facts><Fact label="Current state">{task.state}</Fact><Fact label="Desired revision">{task.desiredRevision}</Fact>
         <Fact label="Active revision">{task.activeRevision ?? "No active revision"}</Fact><Fact label="Waiting reason">{task.waitingReason}</Fact></Facts>}
       {changedBaseline ? <section className="notice"><strong>Another operator changed this Task. Your draft is retained.</strong>
         <details><summary>Compare the current authorized definition</summary><pre>{JSON.stringify(task?.definition, null, 2)}</pre></details>
-        <button disabled={childBlocked || busy} onClick={() => { if (task !== undefined) { change({ ...form, baselineETag: task.eTag }); } }}>Use current revision as reviewed baseline</button></section> : null}
+        <button disabled={childBlocked || childBusy || argumentsPending || busy} onClick={() => { if (task !== undefined) { change({ ...form, baselineETag: task.eTag }); } }}>Use current revision as reviewed baseline</button></section> : null}
       {!created || !draftOwner.view.draft?.dirty ? null : <button type="button" disabled={!fresh || task === undefined}
         onClick={() => { if (task !== undefined && window.confirm("Discard local Task edits and use the current authorized definition? Original result references remain retained.")) {
           draftOwner.discardDraft(); draftOwner.startDraft(JSON.stringify(seedSchedulerEditor(task))); previewOwner.selectTarget(undefined);
           changeGeneration(value => value + 1); redraw(value => value + 1);
         } }}>Discard local Task edits</button>}
-      <section className="card" aria-label="Scheduled Task settings"><h3>Scheduled Task settings</h3><label>Task name<input value={form.name} maxLength={256} disabled={busy || operation.busy || childBlocked} onChange={event => change({ ...form, name: event.target.value })} /></label>
-        <label><input type="checkbox" checked={form.enabled} disabled={busy || operation.busy || childBlocked} onChange={event => change({ ...form, enabled: event.target.checked })} />Task enabled</label>
-        <div className="detail-grid"><SchedulerSourcePicker applicationId={app} environment={application.environment}
-          sourceApplicationId={form.trigger?.applicationId ?? sourceApplication} selected={form.trigger?.triggerId} pinned={trigger}
-          changeOwner={value => { chooseSourceApplication(value); change(clearSchedulerTrigger(form)); }}
-          change={value => change(selectSchedulerTrigger(form, value))} revision={readRevision} suspendReads={contextPaused}
-          disabled={busy || operation.busy || childBlocked || configurationExpanded || creatingTrigger} />
+      <section className="card scheduler-task-settings" aria-label="Scheduled Task settings"><h3>Scheduled Task settings</h3><label>Task name<input value={form.name} maxLength={256} disabled={busy || operation.busy || childBlocked || childBusy} onChange={event => change({ ...form, name: event.target.value })} /></label>
+        <label><input type="checkbox" checked={form.enabled} disabled={busy || operation.busy || childBlocked || childBusy} onChange={event => change({ ...form, enabled: event.target.checked })} />Task enabled</label>
+        <div className="detail-grid"><SchedulerTriggerProviderPicker applicationId={app} selected={typeChoice} reference={typeReference} onResolved={resolvedType}
+          change={value => {
+            chosenType.current = { scope: sessionKey!, value };
+            if (schedulerProviderChoiceKey(value) !== typeKey) { change(selectSchedulerTriggerType(form, value.applicationId, value.definition.key)); setSourceMode("new"); }
+          }}
+          onClear={() => { chosenType.current = undefined; change(clearSchedulerTriggerType(form)); }} revision={readRevision} suspendReads={contextPaused}
+          disabled={busy || operation.busy || childBusy || selectionBlocked || configurationExpanded} />
           <SchedulerDefinitionPicker applicationId={app} kind="job" selected={form.job} pinned={job}
-            change={value => change(selectSchedulerJob(form, value.key))} revision={readRevision} suspendReads={contextPaused}
-            disabled={busy || operation.busy || childBlocked || configurationExpanded || creatingTrigger} /></div>
-        <button type="button" disabled={busy || operation.busy || childBlocked || configurationExpanded} onClick={() => showTriggerCreation(true)}>Create a supported configured trigger</button>
-        <details className="task-input-mapping"><summary>Job input mapping · {form.mappings.length} mappings · {mappingIssues.length > 0
-          ? `${mappingIssues.length} validation issue${mappingIssues.length === 1 ? "" : "s"}` : preview === undefined ? "Needs preview" : preview.task.valid ? "Validated" : "Needs validation"}</summary>
-        {mappingIssues.length === 0 ? null : <ul className="validation" role="status">{mappingIssues.map(issue => <li key={issue.path + issue.code}>{issue.message}</li>)}</ul>}
-        <label htmlFor={resourceMappingId}>Resource mapping</label><select id={resourceMappingId} value={form.resourceKind} disabled={busy || operation.busy || childBlocked} onChange={event => change({ ...form,
-          resourceKind: event.target.value as "constant" | "field", resourceValue: "" })}><option value="constant">Fixed resource</option><option value="field">Exact string event field</option></select>
-        <label>{form.resourceKind === "constant" ? "Resource" : "Event field JSON pointer"}<input value={form.resourceValue} disabled={busy || operation.busy || childBlocked}
-          maxLength={1024} onChange={event => change({ ...form, resourceValue: event.target.value })} /></label>
-        <SchedulerMappings value={form.mappings} change={mappings => change({ ...form, mappings })} disabled={busy || operation.busy || childBlocked} />
-        </details>
-        <details><summary>Execution settings</summary>
-        <p>Execution identity is inherited from the actual application workload. Alternate delegation is unsupported.</p>
-        {form.retry === undefined ? null : <Facts><Fact label="Current business retry limit">{form.retry.maximumAttempts}</Fact>
-          <Fact label="Current initial / maximum delay (ms)">{form.retry.initialDelayMs} / {form.retry.maximumDelayMs}</Fact></Facts>}
-        <label><input type="checkbox" checked={form.retry?.enabled === true} disabled={busy || operation.busy || childBlocked} onChange={event => change({ ...form,
-          retry: { enabled: event.target.checked, maximumAttempts: form.retry?.maximumAttempts ?? 3, initialDelayMs: form.retry?.initialDelayMs ?? "5000", maximumDelayMs: form.retry?.maximumDelayMs ?? "60000" } })} />Automatic business retry</label>
-        </details>
+            change={value => change(selectSchedulerJob(form, value.key))} onClear={() => change(clearSchedulerJob(form))} revision={readRevision} suspendReads={contextPaused}
+            disabled={busy || operation.busy || childBusy || selectionBlocked || configurationExpanded} /></div>
       </section>
       {childBlocked ? <p className="notice">Local Configuration edits can be previewed with this Task. Save and deploy their versions separately before saving or activating the Task. Finish those edits before changing a selection.</p> : null}
       {configurationExpanded ? <p className="muted">Configuration versions are open. The Task draft and the other tab's settings are retained.</p> : null}
-      <Tabs.Root value={tab} onValueChange={value => { if (creatingTrigger || busy || operation.busy || childBusy) { return; } setTab(value); if (value === "job") { visitJob(true); } }}>
-        <Tabs.List className="tabs" aria-label="Scheduled task configuration"><Tabs.Trigger value="trigger" disabled={creatingTrigger || busy || operation.busy || childBusy}>Trigger</Tabs.Trigger><Tabs.Trigger value="job" disabled={creatingTrigger || busy || operation.busy || childBusy}>Job</Tabs.Trigger></Tabs.List>
+      <Tabs.Root value={tab} onValueChange={value => { if (busy || operation.busy || childBusy || argumentsPending) { return; } setTab(value); if (value === "job") { visitJob(true); } }}>
+        <Tabs.List className="tabs" aria-label="Scheduled task configuration"><Tabs.Trigger value="trigger" disabled={busy || operation.busy || childBusy || argumentsPending}>Trigger</Tabs.Trigger><Tabs.Trigger value="job" disabled={busy || operation.busy || childBusy || argumentsPending}>Job</Tabs.Trigger></Tabs.List>
         <Tabs.Content value="trigger" forceMount hidden={tab !== "trigger"} className="tab-content">
-          <ReadNotice state={triggerState} />{trigger === undefined ? <p>Select one actual configured trigger above.</p> : <SchedulerTriggerContext
+          <button type="button" className="link-button" disabled={busy || operation.busy || childBusy || childBlocked || argumentsPending || configurationExpanded} onClick={() => {
+            if (sourceCreation.dirty && !window.confirm("Discard this unsaved schedule draft? Saved versions and original operation references remain retained.")) { return; }
+            change(clearSchedulerTrigger(form)); setSourceMode(creatingTrigger ? "existing" : "new");
+          }}>{creatingTrigger ? "Use an existing shared schedule" : "Create a new schedule"}</button>
+          {creatingTrigger ? typeChoice === undefined ? <p>Select a Trigger type to configure its schedule. You can also reuse an existing published trigger.</p>
+            : <SchedulerNewTrigger key={typeKey} choice={typeChoice} name={form.name} onState={setSourceCreation}
+              active={tab === "trigger" && !childBlocked} invalidChoice={() => { chosenType.current = undefined; change(clearSchedulerTriggerType(form)); }}
+              created={reference => {
+                const current = portal.getSnapshot();
+                if (!active.current || sessionKey === undefined || current.blocked || current.context === undefined || portalContextKey(current.context) !== sessionKey) { return; }
+                let latest: SchedulerEditorDraft;
+                try { latest = JSON.parse(draftOwner.view.draft!.text) as SchedulerEditorDraft; }
+                catch { setMessage("The saved schedule can be recovered through its original result. The current Task draft is unavailable."); return; }
+                if (latest.triggerType === undefined || JSON.stringify([latest.triggerType.applicationId, schedulerKey(latest.triggerType.provider)]) !== typeKey) { return; }
+                createdSource.current = { scope: sessionKey, ...reference };
+                change({ ...latest, trigger: reference }); setSourceMode("existing"); refresh(value => value + 1);
+              }} />
+            : <SchedulerSourcePicker applicationId={app} selected={form.trigger} pinned={trigger} provider={typeReference}
+              change={value => change(selectSchedulerTrigger(form, value))} onClear={() => change(clearSchedulerTrigger(form))}
+              revision={readRevision} suspendReads={configurationExpanded || tab !== "trigger"}
+              disabled={busy || operation.busy || selectionBlocked || configurationExpanded} />}
+          <ReadNotice state={triggerState} />{creatingTrigger || trigger === undefined ? null : <SchedulerTriggerContext
             key={JSON.stringify([trigger.applicationId, trigger.triggerId])} trigger={trigger} selected={form.triggerConfiguration}
             select={selection => change({ ...form, triggerConfiguration: selection })} refresh={() => refresh(value => value + 1)} revision={readRevision} onLocalState={markTriggerLocal} onExpanded={markTriggerExpanded}
-            active={tab === "trigger" && !creatingTrigger} onBusyChanged={markTriggerBusy}
+            compact active={tab === "trigger"} onBusyChanged={markTriggerBusy}
             current={!contextPaused && !triggerState.busy && !triggerState.stale && incomingTrigger === trigger}
             onConfigurationChanged={configurationChanged} onCandidatePayloadChanged={triggerCandidateChanged} onCalendarCandidateChanged={calendarCandidateChanged} suspended={configurationExpanded || creatingTrigger} />}
         </Tabs.Content>
         {jobVisited ? <Tabs.Content value="job" forceMount hidden={tab !== "job"} className="tab-content"><ReadNotice state={jobState} />
           {job === undefined ? <p>Select an exact registered Job above.</p> : <>
-            <Facts><Fact label="Registered Job">{job.displayName}</Fact><Fact label="Owner">{job.key.ownerApplication}</Fact><Fact label="Definition version">{job.key.definitionVersion}</Fact>
-              <Fact label="Input contract">{job.inputContract === undefined ? "Not declared" : `${job.inputContract.name} · v${job.inputContract.version}`}</Fact>
-              <Fact label="Execution contract">{job.executionSupport === undefined ? "Not declared" : `${job.executionSupport.currentContract.name} · v${job.executionSupport.currentContract.version}`}</Fact></Facts>
+            <h3>{job.displayName}</h3>
+            <SchedulerJobInputs key={JSON.stringify([sessionKey, jobKey, triggerKey, typeKey])} value={form} change={change} inputShape={job.inputShape}
+              disabled={busy || operation.busy || childBlocked || childBusy} onPendingChanged={setArgumentsPending}
+              advancedMappings={<SchedulerMappings value={form.mappings} change={mappings => change({ ...form, mappings })} disabled={busy || operation.busy || childBlocked || childBusy} />} />
+            {mappingIssues.length === 0 ? null : <ul className="validation" role="status">{mappingIssues.map(issue => <li key={issue.path + issue.code}>{issue.message}</li>)}</ul>}
             <SchedulerConfiguration key={schedulerKey(job.key)} applicationId={app} definition={job} selected={form.jobConfiguration}
               change={selection => change({ ...form, jobConfiguration: selection })} title="Job settings" revision={readRevision} onLocalState={markJobLocal} onExpanded={markJobExpanded}
-              active={tab === "job" && !creatingTrigger} onBusyChanged={markJobBusy}
-              onConfigurationChanged={configurationChanged} onCandidatePayloadChanged={jobCandidateChanged} suspended={configurationExpanded || creatingTrigger} />
+              compact active={tab === "job"} onBusyChanged={markJobBusy}
+              onConfigurationChanged={configurationChanged} onCandidatePayloadChanged={jobCandidateChanged} suspended={configurationExpanded || sourceCreation.expanded} />
           </>}
         </Tabs.Content> : null}
       </Tabs.Root>
@@ -326,7 +365,7 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
         <button type="button" className="primary" disabled={!freshPreview || changedBaseline} onClick={() => { void previewWhole(); }}>Preview task</button>
         {preview === undefined ? <p>No current whole-task preview.</p> : <>
           <Badge tone={preview.task.valid ? "good" : "warning"}>{preview.task.valid ? "Native Task validation passed" : "Task is not ready"}</Badge>
-          <p>{preview.task.activationState}</p>{mappingIssues.length === 0 ? null : <p className="validation" role="status">{mappingIssues.length} input mapping issue{mappingIssues.length === 1 ? "" : "s"}. Open Job input mapping above to review them.</p>}
+          <p>{preview.task.activationState}</p>{mappingIssues.length === 0 ? null : <p className="validation" role="status">{mappingIssues.length} input mapping issue{mappingIssues.length === 1 ? "" : "s"}. Open the Job tab to review its arguments and Advanced execution.</p>}
           {preview.task.issues.filter(issue => !mappingIssues.includes(issue)).length === 0 ? null : <details><summary>Other validation issues · {preview.task.issues.length - mappingIssues.length}</summary>
             <ul>{preview.task.issues.filter(issue => !mappingIssues.includes(issue)).map(issue => <li key={issue.path + issue.code}>{issue.message}</li>)}</ul></details>}
           {!preview.hasCandidates ? null : <p className="notice">Preview includes unpublished local Configuration. It has not saved or deployed Configuration, saved a Task, created a run or activated anything.</p>}
@@ -358,9 +397,6 @@ export function SchedulerTaskEditor({ application, taskId, create, context, exte
       <TechnicalDetails fields={[{ label: "Task ID", value: taskId }, { label: "Desired Task ETag", value: task?.eTag },
         { label: "Selected Job ID", value: form.job?.definitionId }, { label: "Selected Job scope", value: form.job?.executionScope },
         { label: "Selected source application ID", value: form.trigger?.applicationId }, { label: "Selected trigger ID", value: form.trigger?.triggerId }]} />
-      <SchedulerTriggerCreation open={creatingTrigger} applicationId={form.trigger?.applicationId ?? sourceApplication} close={() => showTriggerCreation(false)}
-        created={triggerId => { const cleared = clearSchedulerTrigger(form); change({ ...cleared,
-          trigger: { applicationId: form.trigger?.applicationId ?? sourceApplication, triggerId }, mappings: [] }); showTriggerCreation(false); refresh(value => value + 1); }} />
     </>}
   </>;
 }

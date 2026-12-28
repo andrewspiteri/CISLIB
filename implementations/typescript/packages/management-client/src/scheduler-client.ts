@@ -8,7 +8,8 @@ import type {
   SchedulerOperationResult, SchedulerProblem, SchedulerRun, SchedulerRunCapsule, SchedulerRunDetail, SchedulerStateCommand,
   SchedulerReconciliationCommand, SchedulerReconciliationResult,
   SchedulerWaitingObservation,
-  SchedulerSettingsSelection, SchedulerTask, SchedulerTaskCommand, SchedulerTaskDraft, SchedulerTaskPreview, SchedulerTaskPreviewCommand, SchedulerTrigger, SchedulerTriggerCommand
+  SchedulerSettingsSelection, SchedulerTask, SchedulerTaskCommand, SchedulerTaskDraft, SchedulerTaskPreview, SchedulerTaskPreviewCommand, SchedulerTrigger, SchedulerTriggerCommand,
+  SchedulerTriggerProviderChoice
 } from "./scheduler-models.js";
 import { captureSchedulerWireLimits, decodeScheduler, encodeScheduler, SchedulerWireError } from "./scheduler-wire.js";
 import type { SchedulerSchema, SchedulerWireLimits } from "./scheduler-wire.js";
@@ -69,6 +70,19 @@ export class ManagementSchedulerClient implements SchedulerReconciliationClient 
   listTriggers(applicationId: string, page?: PageRequest, context?: ClientCallContext): Promise<SchedulerCallResult<Page<SchedulerTrigger>>> {
     return this.call({ method: "GET", path: () => base(applicationId) + "/triggers" + pageQuery(page), schema: "SchedulerTriggerPage",
       check: value => echo((value as Page<SchedulerTrigger>).items.every(row => row.applicationId === applicationId)), ...withContext(context) });
+  }
+
+  /** Lists authorized same-environment sources without replacing their publisher identity with the consumer. */
+  listAvailableTriggers(consumerApplicationId: string, page?: PageRequest, context?: ClientCallContext): Promise<SchedulerCallResult<Page<SchedulerTrigger>>> {
+    return this.call({ method: "GET", path: () => base(consumerApplicationId) + "/available-triggers" + pageQuery(page), schema: "SchedulerTriggerPage",
+      check: value => echo((value as Page<SchedulerTrigger>).items.every(row => !["job", "ruleEngine"].includes(row.definition.provider.kind))),
+      ...withContext(context) });
+  }
+
+  /** Lists trusted source providers; discovery alone grants no creation or configuration authority. */
+  listAvailableTriggerProviders(consumerApplicationId: string, page?: PageRequest, context?: ClientCallContext): Promise<SchedulerCallResult<Page<SchedulerTriggerProviderChoice>>> {
+    return this.call({ method: "GET", path: () => base(consumerApplicationId) + "/available-trigger-providers" + pageQuery(page), schema: "SchedulerTriggerProviderChoicePage",
+      ...withContext(context) });
   }
 
   getTrigger(applicationId: string, triggerId: string, context?: ClientCallContext): Promise<SchedulerCallResult<SchedulerTrigger>> {
@@ -358,8 +372,9 @@ export interface SchedulerReconciliationClient {
   reconcileRun(applicationId: string, runId: string, command: SchedulerReconciliationCommand, context?: ClientCallContext): Promise<SchedulerCallResult<SchedulerReconciliationResult>>;
 }
 export type ManagementSchedulerReconciliationClientPort = Pick<ManagementSchedulerClient, "reconcileRun">;
+export type ManagementSchedulerDiscoveryClientPort = Pick<ManagementSchedulerClient, "listAvailableTriggers" | "listAvailableTriggerProviders">;
 export type ManagementSchedulerClientPort = Omit<ManagementSchedulerClient,
-  "baseUrl" | "wireLimits" | keyof ManagementSchedulerWorkerClientPort | keyof ManagementSchedulerReconciliationClientPort | keyof ManagementSchedulerWorkerObservationClientPort>;
+  "baseUrl" | "wireLimits" | keyof ManagementSchedulerWorkerClientPort | keyof ManagementSchedulerReconciliationClientPort | keyof ManagementSchedulerWorkerObservationClientPort | keyof ManagementSchedulerDiscoveryClientPort>;
 
 function withContext(context: ClientCallContext | undefined): { readonly context?: ClientCallContext } { return context === undefined ? {} : { context }; }
 function uuid(value: string): string { if (!isUuid(value)) { throw new TypeError("Supply a canonical nonempty lowercase UUID."); } return value; }

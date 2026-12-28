@@ -37,6 +37,74 @@ const state = { commandVersion: 1, intent: "disable", reason: "Operator review" 
 const manual = { commandVersion: 1, eventId, reason: "Operator requested occurrence" };
 const cancellation = { commandVersion: 1, intent: "cancel", reason: "Operator requested cancellation" };
 
+test("consumer discovery preserves actual publishers with bounded authenticated pages and owner-scoped lists stay scoped", async () => {
+  const api = JSON.parse(await readFile(new URL("../../../contracts/management/v1/openapi.json", import.meta.url), "utf8"));
+  const publisher = "99999999-9999-9999-9999-999999999999";
+  for (const [suffix, method, schema, returned] of [
+    ["available-triggers", "listAvailableTriggers", "SchedulerTriggerPage", sample("scheduler-available-trigger-page-retains-source-application")],
+    ["available-trigger-providers", "listAvailableTriggerProviders", "SchedulerTriggerProviderChoicePage", sample("scheduler-provider-choice-page-retains-cross-application-identity")]
+  ]) {
+    const declaration = api.paths["/applications/{consumerAppId}/scheduler/" + suffix].get;
+    assert.equal(declaration.responses["200"].content["application/json"].schema.$ref, "./scheduler.schema.json#/$defs/" + schema);
+    assert.deepEqual(declaration.parameters.filter(row => row.in === "query").map(row => row.name), ["pageSize", "cursor"]);
+    let sends = 0, disposed = 0;
+    const client = new ManagementSchedulerClient({ baseUrl: "https://example.test/prefix/", transport: { async send(request) {
+      sends++;
+      assert.equal(request.method, "GET");
+      assert.equal(request.url, "https://example.test/prefix/management/v1/" + base + "/" + suffix + "?pageSize=2&cursor=publisher-page-2");
+      assert.deepEqual(request.authentication, { kind: "bearer", token: "per-call-discovery-user" });
+      assert.ok(Object.keys(request.headers).every(name => !["idempotency-key", "if-match", "if-none-match"].includes(name.toLowerCase())));
+      return response(request, 200, returned, {}, async () => { disposed++; });
+    } } });
+    const result = await client[method](app, { pageSize: 2, cursor: "publisher-page-2" },
+      { credentials: async () => ({ kind: "bearer", token: "per-call-discovery-user" }) });
+    assert.equal(result.kind, "http"); assert.equal(result.value.items[0].applicationId, publisher);
+    assert.equal(result.operationKey, undefined); assert.equal(sends, 1); assert.equal(disposed, 1);
+    assert.ok(Object.isFrozen(result.value.items[0]));
+  }
+  const foreign = sample("scheduler-available-trigger-page-retains-source-application");
+  const scoped = new ManagementSchedulerClient({ baseUrl: "https://example.test/", transport: { async send(request) { return response(request, 200, foreign); } } });
+  assert.equal((await scoped.listTriggers(app)).kind, "protocolFailure", "Owner-scoped APIs still reject another application's rows.");
+  foreign.items[0].definition.provider.kind = "job";
+  assert.equal((await scoped.listAvailableTriggers(app)).kind, "protocolFailure", "Global discovery cannot promote a non-provider key into a source choice.");
+  foreign.items[0].definition.provider.kind = "futureProvider";
+  const inert = await scoped.listAvailableTriggers(app);
+  assert.equal(inert.kind, "http"); assert.equal(inert.value.items[0].definition.provider.kind, "futureProvider");
+});
+
+test("available provider reads reject malformed publisher and nested provider metadata and dispose each body", async () => {
+  for (const id of ["scheduler-provider-choice-rejects-non-uuid-publisher", "scheduler-provider-choice-rejects-non-provider-kind",
+    "scheduler-provider-choice-rejects-incomplete-event-contract", "scheduler-provider-choice-rejects-invalid-nested-contract"]) {
+    let disposed = 0;
+    const client = new ManagementSchedulerClient({ baseUrl: "https://example.test/", transport: { async send(request) {
+      return response(request, 200, { items: [sample(id)] }, {}, async () => { disposed++; });
+    } } });
+    assert.equal((await client.listAvailableTriggerProviders(app)).kind, "protocolFailure", id);
+    assert.equal(disposed, 1, id);
+  }
+});
+
+test("both discovery reads signal the finite deadline and join body disposal while retaining an already decoded HTTP result", async () => {
+  for (const [method, returned] of [["listAvailableTriggers", sample("scheduler-available-trigger-page-retains-source-application")],
+    ["listAvailableTriggerProviders", sample("scheduler-provider-choice-page-retains-cross-application-identity")]]) {
+    const entered = deferred(), release = deferred(), aborted = deferred();
+    let settled = false, disposed = false;
+    const client = new ManagementSchedulerClient({ baseUrl: "https://example.test/", timeoutMs: 50, transport: { async send(request) {
+      request.signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+      return response(request, 200, returned, {}, async () => { entered.resolve(); await release.promise; disposed = true; });
+    } } });
+    const call = client[method](app).then(value => { settled = true; return value; });
+    try {
+      await entered.promise; await aborted.promise;
+      assert.equal(settled, false, "Cancellation must join the actual response owner.");
+      assert.equal(disposed, false);
+    } finally { release.resolve(); }
+    const result = await call;
+    assert.equal(result.kind, "http"); assert.deepEqual(result.value, returned);
+    assert.equal(result.cleanupSucceeded, true); assert.equal(disposed, true);
+  }
+});
+
 test("optional worker observations use declared responsibilities and waiting transport without administrative or attempt identities", async () => {
   const openapi = JSON.parse(await readFile(new URL("../../../contracts/management/v1/openapi.json", import.meta.url), "utf8"));
   const declared = operationId => Object.entries(openapi.paths).flatMap(([path, methods]) =>

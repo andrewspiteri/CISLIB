@@ -256,6 +256,8 @@ Hints remain advisory.
 | `/applications/{id}/capabilities` | Trusted feature definitions and separately paged participation, with separate Service API diagnostics and advisory hints. |
 | `/applications/{id}/inventory?cursor=` | One complete bounded registration inventory, never truncated jobs. |
 | `/applications/{id}/instances/{registrationId}/inventory` | One exact native application-bound instance report; missing or foreign registrations never fall back to another page. |
+| `/applications/{id}/scheduler/available-triggers?cursor=` | 25 authorized published Triggers available to this consumer, retaining each publisher application and Trigger UUID. |
+| `/applications/{id}/scheduler/available-trigger-providers?cursor=` | 25 authorized publisher/definition choices for configured-source creation. |
 
 Inventory provides a registration UUID and application version, not an instance
 label. The UI may use a label only from an already returned matching instance;
@@ -285,7 +287,14 @@ scoped job and resource/mode. Its Overview retains that report's version and
 timestamps; Reported configuration shows only reported local revision/enablement.
 
 Task configuration retains **Trigger** and **Job** tabs with independent selected
-versions and drafts. Existing Configuration Save/Deploy, typed adoption checks and
+versions and drafts. Its ordinary **Trigger** dropdown includes published sources
+from authorized applications in the consumer's environment, displaying the source
+name and publisher without requiring an application switch. The complete
+publisher/Trigger tuple identifies the selection, even when UUIDs match. The Job
+and Task remain owned by the consumer. New configured sources use the selected
+provider's actual publisher for Configuration, command authority and original-key
+recovery. These are native paged reads, with no application-list fanout or
+Calendar-specific shortcut. Existing Configuration Save/Deploy, typed adoption checks and
 native preview remain separate from Task activation. A lost command response is
 recovered with its original key; recovery does not resubmit the mutation.
 **View run history** reads exact Task, Job or source-event associations, with
@@ -409,3 +418,11 @@ seeded data, then requests stop and writes a safe report. It consumes the same
 existing fixture and finite work owner; it does not provision another service.
 
 Retain [third-party notices](THIRD_PARTY_NOTICES.md) with deployment artifacts.
+
+The current Scheduled Task type/search correction has its approved allocation restored. Its
+[WORK-214 checkpoint](../../../../docs/changes/CIS-0030/task-type-implementation-checkpoint.md)
+records 34 passing focused model tests, passing TypeScript/package and portal type
+checks, the production build, and the C# Release build and scoped format verification.
+All three Scheduler browser cases and the Operations case now pass; see the
+[focused verification](../../../../docs/changes/CIS-0030/task-type-verification.md).
+The bounded fresh live review session has separate ownership and pending cleanup.

@@ -31,6 +31,7 @@ public static partial class ManagementSchedulerWire
         [typeof(ManagementConfigurationCohortChoice)] = Cohort,
         [typeof(ManagementReportReceipt)] = ReportReceipt,
         [typeof(ManagementSchedulerTriggerReference)] = TriggerReference,
+        [typeof(ManagementSchedulerTriggerProviderChoice)] = TriggerProviderChoice,
         [typeof(ManagementSchedulerSettingsSelection)] = Selection,
         [typeof(ManagementSchedulerCapturedSettings)] = CapturedSettings,
         [typeof(ManagementSchedulerExecutionSettings)] = ExecutionSettings,
@@ -78,6 +79,7 @@ public static partial class ManagementSchedulerWire
         [typeof(ManagementPage<ManagementCapabilityParticipation>)] = PageOf<ManagementCapabilityParticipation>,
         [typeof(ManagementPage<ManagementConfigurationCohortChoice>)] = PageOf<ManagementConfigurationCohortChoice>,
         [typeof(ManagementPage<ManagementSchedulerTrigger>)] = PageOf<ManagementSchedulerTrigger>,
+        [typeof(ManagementPage<ManagementSchedulerTriggerProviderChoice>)] = PageOf<ManagementSchedulerTriggerProviderChoice>,
         [typeof(ManagementPage<ManagementSchedulerTask>)] = PageOf<ManagementSchedulerTask>,
         [typeof(ManagementPage<ManagementSchedulerRun>)] = PageOf<ManagementSchedulerRun>,
         [typeof(ManagementPage<ManagementSchedulerAttempt>)] = PageOf<ManagementSchedulerAttempt>

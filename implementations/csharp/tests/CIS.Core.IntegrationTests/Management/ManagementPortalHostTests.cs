@@ -303,7 +303,7 @@ public sealed partial class ManagementPortalHostTests
                 : null;
             string secondRegistration = manualDirectory is null ? await SeedInventoryAsync(fixture) : await SeedManualInventoryAsync(fixture);
             PortalCapabilitySeed? capabilitySeed = capabilityCatalog ? await SeedPortalCapabilitiesAsync(fixture) : null;
-            string[] adoptionObservations = seedConfigurationRollout ? await SeedPortalAdoptionObservationsAsync(fixture, catalogActor, configurationBaseline) : [];
+            string[] adoptionObservations = seedConfigurationRollout ? await SeedPortalAdoptionObservationsAsync(fixture, catalogActor) : [];
             await fixture.StopReplicasAsync();
             var updatedRuleOptions = ruleEngineSchemaUpdate ? PortalRuleSchemaUpdateOptions(fixture.Options) : null;
             if (updatedRuleOptions is not null)
@@ -697,6 +697,8 @@ public sealed partial class ManagementPortalHostTests
                     }
                     else if (schedulerCalendarSeed is not null)
                     {
+                        await VerifyPortalForeignPublisherAsync(fixture, schedulerCalendarSeed,
+                            report.RootElement.GetProperty("schedulerCalendar"), signing, issuer);
                         calendarAdoptionStop!.Cancel();
                         PortalSchedulerCalendarAdoptionProof adoption = await calendarAdoption!;
                         await VerifyPortalSchedulerCalendarAsync(fixture, schedulerCalendarSeed, report.RootElement.GetProperty("schedulerCalendar"), adoption);

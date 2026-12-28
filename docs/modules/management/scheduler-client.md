@@ -11,6 +11,34 @@ starts no scheduler, timer, job worker, registration or provider. Native server
 authorization and the existing Jobs ownership still govern every actual action.
 Application capabilities are separate from the existing HTTP API discovery protocol.
 
+Consumer-scoped `ListAvailableTriggersAsync` / `ListAvailableTriggerProvidersAsync`
+on the optional C# `IManagementSchedulerDiscoveryClient` and TypeScript
+`listAvailableTriggers` / `listAvailableTriggerProviders` page authorized sources
+and trusted providers across the consumer's environment. The companion port
+borrows the same selected client and native transport; existing Scheduler client
+substitutes need not implement it. Provider choices carry the actual publishing
+`ApplicationId` / `applicationId` alongside the complete definition. Source rows
+keep their source application and Trigger UUIDs. Use those exact identities for
+provider Configuration, source creation, details and original-key recovery; the
+consumer application remains the Task/Job owner. Discovery is advisory and grants
+no write, publication, event or execution authority. Existing owner-scoped lists
+continue to require rows from their requested owner.
+
+The Task-level Trigger selector uses the consumer application's bounded
+`available-triggers` page. It includes authorized published sources from other
+applications in the same environment, including the Management calendar and
+ordinary application event sources. Selecting a source retains its actual
+publisher application and Trigger UUID; it does not change the consumer or its
+Job owner. Matching UUIDs from different publishers remain different selections.
+Publisher application-list visibility is independent of source discovery.
+
+The `available-trigger-providers` page returns each trusted definition together
+with its actual publisher application ID. Configured-source creation uses that
+publisher's definition, Configuration, action hints and command/recovery routes.
+The portal neither clones a provider into the consumer nor scans application
+pages to manufacture a global result. Both discovery pages preserve native
+authorization, bounded paging and opaque current-scope cursors.
+
 Registered owner forms accompany their exact Configuration schema into the
 Trigger and Job panels. The ordinary supported fields are visible there;
 saved versions, Configuration Save/Deploy and exact source JSON remain separate

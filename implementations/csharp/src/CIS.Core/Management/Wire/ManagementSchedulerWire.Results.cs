@@ -88,6 +88,7 @@ public static partial class ManagementSchedulerWire
         ManagementPage<ManagementCapabilityParticipation> page => page with { Items = Copy(page.Items) },
         ManagementPage<ManagementConfigurationCohortChoice> page => page with { Items = Copy(page.Items) },
         ManagementPage<ManagementSchedulerTrigger> page => page with { Items = Copy(page.Items) },
+        ManagementPage<ManagementSchedulerTriggerProviderChoice> page => page with { Items = Copy(page.Items) },
         ManagementPage<ManagementSchedulerTask> page => page with { Items = Copy(page.Items) },
         ManagementPage<ManagementSchedulerRun> page => page with { Items = Copy(page.Items) },
         ManagementPage<ManagementSchedulerAttempt> page => page with { Items = Copy(page.Items) },

@@ -12400,6 +12400,11 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "./contract.schema.json#/$defs/Problem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/InventoryExactUnsupported501"
+                  }
                 }
               }
             }
@@ -20960,6 +20965,476 @@
           "management.scheduler.worker.report"
         ]
       }
+    },
+    "/applications/{consumerAppId}/scheduler/available-triggers": {
+      "get": {
+        "operationId": "listAvailableSchedulerTriggers",
+        "summary": "List authorized configured sources across the consumer environment",
+        "description": "Optional consumer-scoped discovery. Native authorization checks the consumer and each actual publisher before bounded paging; rows retain actual publisher identity. Discovery grants no configuration, creation, event submission, activation or execution authority.",
+        "security": [
+          {
+            "workloadCertificate": []
+          },
+          {
+            "workloadBearer": []
+          },
+          {
+            "nativeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "consumerAppId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/Uuid"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/SchedulerCursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Typed HTTP exchange; native admission, original completion and cleanup remain separate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerTriggerPage"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/listAvailableSchedulerTriggersResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expected HTTP 400; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem400"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expected HTTP 401; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem401"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Expected HTTP 403; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem403"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Expected HTTP 404; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem404"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Expected HTTP 409; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem409"
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Expected HTTP 412; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem412"
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Expected HTTP 413; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem413"
+                  }
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Expected HTTP 428; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem428"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Expected HTTP 429; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem429"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Native failure; retain any original operation/result facts without inferring rollback.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem500"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Expected HTTP 503; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem503"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-cis-rest-operation-alias": "scheduler",
+        "x-cis-max-request-bytes": 1048576,
+        "x-cis-max-response-bytes": 1048576,
+        "x-cis-effect": "read-only",
+        "x-cis-native-authority": "Resolve actual native application/source/registration and reauthorize; hints and supplied identifiers confer no authority.",
+        "x-cis-auto-replay": false
+      }
+    },
+    "/applications/{consumerAppId}/scheduler/available-trigger-providers": {
+      "get": {
+        "operationId": "listAvailableSchedulerTriggerProviders",
+        "summary": "List authorized trusted trigger providers across the consumer environment",
+        "description": "Optional consumer-scoped discovery. Native authorization checks the consumer and each actual publisher before bounded paging; rows retain actual publisher identity. Discovery grants no configuration, creation, event submission, activation or execution authority.",
+        "security": [
+          {
+            "workloadCertificate": []
+          },
+          {
+            "workloadBearer": []
+          },
+          {
+            "nativeCredential": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "consumerAppId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/Uuid"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "./scheduler.schema.json#/$defs/SchedulerCursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Typed HTTP exchange; native admission, original completion and cleanup remain separate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerTriggerProviderChoicePage"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/listAvailableSchedulerTriggerProvidersResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Expected HTTP 400; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem400"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expected HTTP 401; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem401"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Expected HTTP 403; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem403"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Expected HTTP 404; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem404"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Expected HTTP 409; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem409"
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Expected HTTP 412; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem412"
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Expected HTTP 413; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem413"
+                  }
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Expected HTTP 428; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem428"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Expected HTTP 429; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem429"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Native failure; retain any original operation/result facts without inferring rollback.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem500"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Expected HTTP 503; safe code preserves the actual refusal or uncertainty.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "./scheduler.schema.json#/$defs/SchedulerProblem"
+                },
+                "examples": {
+                  "current": {
+                    "$ref": "#/components/examples/SchedulerProblem503"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-cis-rest-operation-alias": "scheduler",
+        "x-cis-max-request-bytes": 1048576,
+        "x-cis-max-response-bytes": 1048576,
+        "x-cis-effect": "read-only",
+        "x-cis-native-authority": "Resolve actual native application/source/registration and reauthorize; hints and supplied identifiers confer no authority.",
+        "x-cis-auto-replay": false
+      }
     }
   },
   "components": {
@@ -22916,6 +23391,15 @@
           "code": "management.internal_error"
         }
       },
+      "InventoryExactUnsupported501": {
+        "summary": "The selected older backend does not support exact application and registration inventory reads",
+        "value": {
+          "type": "about:blank",
+          "title": "Management request could not be completed",
+          "status": 501,
+          "code": "management.inventory.exact.unsupported"
+        }
+      },
       "Problem415": {
         "summary": "Safe expected HTTP 415 failure",
         "value": {
@@ -23549,6 +24033,77 @@
               "kind": "application",
               "applicationId": "11111111-1111-1111-1111-111111111111",
               "bindingId": "99999999-9999-9999-9999-999999999999"
+            }
+          ]
+        }
+      },
+      "listAvailableSchedulerTriggersResponse": {
+        "summary": "Bounded cross-application discovery preserving publisher identity",
+        "value": {
+          "items": [
+            {
+              "applicationId": "99999999-9999-9999-9999-999999999999",
+              "triggerId": "22222222-2222-2222-2222-222222222222",
+              "revision": "1",
+              "eTag": "\"trigger-1\"",
+              "definition": {
+                "name": "Daily source",
+                "provider": {
+                  "ownerApplication": "Demo.SourcePublisher",
+                  "kind": "triggerProvider",
+                  "executionScope": "customer-service",
+                  "definitionId": "calendar.daily",
+                  "definitionVersion": "1"
+                },
+                "configuration": {
+                  "applicationId": "99999999-9999-9999-9999-999999999999",
+                  "configurationId": "customer.settings",
+                  "schemaVersion": "1",
+                  "releaseId": "88888888-8888-8888-8888-888888888888",
+                  "assignmentGeneration": "9007199254740993"
+                },
+                "enabled": false
+              },
+              "state": "disabled",
+              "configuredBy": {
+                "kind": "user",
+                "issuer": "https://issuer.example.invalid/v2.0",
+                "subject": "operator-object",
+                "displayName": "Demo operations"
+              },
+              "changedAtUtc": "2026-11-25T01:00:00.0000000Z"
+            }
+          ]
+        }
+      },
+      "listAvailableSchedulerTriggerProvidersResponse": {
+        "summary": "Bounded cross-application discovery preserving publisher identity",
+        "value": {
+          "items": [
+            {
+              "applicationId": "99999999-9999-9999-9999-999999999999",
+              "definition": {
+                "key": {
+                  "ownerApplication": "Demo.SourcePublisher",
+                  "kind": "triggerProvider",
+                  "executionScope": "billing-events",
+                  "definitionId": "invoice.completed",
+                  "definitionVersion": "1"
+                },
+                "displayName": "Invoice batch completed",
+                "supportedOperations": [
+                  "inspect"
+                ],
+                "eventContract": {
+                  "name": "demo.invoice.completed",
+                  "version": 1
+                },
+                "eventShape": {
+                  "kind": "object",
+                  "nullable": false,
+                  "members": []
+                }
+              }
             }
           ]
         }

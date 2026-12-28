@@ -79,6 +79,7 @@ public static class ManagementSchedulerClientServiceCollectionExtensions
             root.GetRequiredKeyedService<IRestClient>(selected.RestClientName), selected,
             root.GetServices<RestRetryPolicy>(), root.GetService<TimeProvider>()));
         AddPort<IManagementSchedulerClient>(services, selected.RestClientName);
+        AddPort<IManagementSchedulerDiscoveryClient>(services, selected.RestClientName);
         AddPort<IManagementTriggerEventPort>(services, selected.RestClientName);
         AddPort<IManagementSchedulerWorkerClient>(services, selected.RestClientName);
         AddPort<IManagementSchedulerWorkerObservationClient>(services, selected.RestClientName);

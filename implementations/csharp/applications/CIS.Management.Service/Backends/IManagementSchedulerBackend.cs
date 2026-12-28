@@ -22,6 +22,22 @@ public partial interface IManagementSchedulerBackend
         ManagementCapabilityQuery? query, string? after, int take, CancellationToken token = default);
     Task<ManagementStoreResult<ManagementCapabilityDefinition>> ReadSchedulerDefinitionAsync(string applicationId,
         ManagementCapabilityKey key, CancellationToken token = default);
+    /// <summary>Authorized published sources in the consumer's environment, independently of application-list visibility.</summary>
+    Task<ManagementStoreResult<IReadOnlyList<ManagementSchedulerTrigger>>> ReadAvailableSchedulerTriggersAsync(string consumerApplicationId,
+        string? after, int take, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.FromResult(new ManagementStoreResult<IReadOnlyList<ManagementSchedulerTrigger>>(
+            null, "management.scheduler.unsupported", null, false));
+    }
+    /// <summary>Authorized immutable provider definitions, retaining their actual publisher application.</summary>
+    Task<ManagementStoreResult<IReadOnlyList<ManagementSchedulerTriggerProviderChoice>>> ReadAvailableSchedulerTriggerProvidersAsync(string consumerApplicationId,
+        string? after, int take, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.FromResult(new ManagementStoreResult<IReadOnlyList<ManagementSchedulerTriggerProviderChoice>>(
+            null, "management.scheduler.unsupported", null, false));
+    }
     Task<ManagementStoreResult<IReadOnlyList<ManagementSchedulerTrigger>>> ReadSchedulerTriggersAsync(string applicationId,
         string? after, int take, CancellationToken token = default);
     Task<ManagementStoreResult<ManagementSchedulerTrigger>> ReadSchedulerTriggerAsync(string applicationId, string triggerId,

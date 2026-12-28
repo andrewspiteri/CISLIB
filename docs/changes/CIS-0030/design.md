@@ -164,3 +164,13 @@ Current global gate: PausedForReview for the exact two-frame [Instance status re
 
 Instance status decision: Andrew Spiteri explicitly answered Approve this layout to the exact two-frame package. [Decision record](instance-status-user-approval.json) retains renderer and image digests. The current global gate is Approved for this scoped revision. This does not approve new unseen workflows or establish implementation/runtime proof. WORK-168 continues its existing contract and parent150 budget.
 
+### Pending Scheduled Task type/search correction — 29 November 2026
+
+The current global gate is **PausedForReview** for the three synthetic desktop frames in [the type-first Task review package](review-package-task-type-search.md). This newer checkpoint supersedes the preceding current-gate statements without changing any earlier approval or approved asset. The exact renderer and frame identities are in [the manifest](assets/task-type-preview-manifest.json). Andrew requested editable filtering inside selectors, a Trigger type rather than named-instance primary selection, and an explanation/simplification of mappings and retry policy. Independent review required keeping completion-based Fixed delay accessible; it is included alongside Daily/Weekly. The separate source-application search textbox is absent.
+
+Only design/review work continues until the exact screenshot decision. No new production behavior, execution owner, resource extension or approval is claimed. The bounded four-hour implementation proposal and six redistributed existing attempts are pending the same decision; previous source/cost/attempt records remain intact. The preceding manual review expired and joined normally before this design work.
+
+### Scheduled Task type/search decision — 29 November 2026
+
+Andrew explicitly approved the exact three previews and the four-hour continuation with six reassigned attempts: [decision record](task-type-user-approval.json). The current scoped gate is **Approved**. The preceding pending text retains the historical checkpoint. The unchanged renderer is `26a9e6af25abef7106048953306eb0506ca6e587ce8c44afd6adfa5282f13d27`; the exact manifest is `e05a6871f7866c2a42443b07524df2d0d07efedd99b48ff1d03e65248a96b3cf`. The 6 GiB physical ceiling and restoration reserves remain unchanged. This decision permits implementation and meaningful focused verification, not a push, merge, release or assertion of runtime success.
+

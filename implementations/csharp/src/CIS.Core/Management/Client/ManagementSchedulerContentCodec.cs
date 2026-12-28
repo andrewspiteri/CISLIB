@@ -20,6 +20,7 @@ public sealed class ManagementSchedulerContentCodec : IRestContentCodec
     /// <inheritdoc />
     public bool CanDecode(Type resultType, RestResponseFormat format)
         => format == RestResponseFormat.Json && (resultType == typeof(ManagementSchedulerTrigger)
+            || resultType == typeof(ManagementSchedulerTriggerProviderChoice)
             || resultType == typeof(ManagementSchedulerTask) || resultType == typeof(ManagementSchedulerTaskPreview)
             || resultType == typeof(ManagementSchedulerOperationResult) || resultType == typeof(ManagementSchedulerEventReceipt)
             || resultType == typeof(ManagementSchedulerEvent) || resultType == typeof(ManagementSchedulerRunDetail) || resultType == typeof(ManagementSchedulerRun)
@@ -28,6 +29,7 @@ public sealed class ManagementSchedulerContentCodec : IRestContentCodec
             || resultType == typeof(ManagementReportReceipt) || resultType == typeof(ManagementCapabilityDefinition)
             || resultType == typeof(ManagementConfigurationActions)
             || resultType == typeof(ManagementPage<ManagementSchedulerTrigger>)
+            || resultType == typeof(ManagementPage<ManagementSchedulerTriggerProviderChoice>)
             || resultType == typeof(ManagementPage<ManagementSchedulerTask>)
             || resultType == typeof(ManagementPage<ManagementSchedulerRun>)
             || resultType == typeof(ManagementPage<ManagementSchedulerAttempt>)
@@ -88,6 +90,7 @@ public sealed class ManagementSchedulerContentCodec : IRestContentCodec
         cancellationToken.ThrowIfCancellationRequested();
         ReadOnlyMemory<byte> json = bytes.GetBuffer().AsMemory(0, checked((int)bytes.Length));
         object? value = typeof(T) == typeof(ManagementSchedulerTrigger) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerTrigger>(json, limits)
+            : typeof(T) == typeof(ManagementSchedulerTriggerProviderChoice) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerTriggerProviderChoice>(json, limits)
             : typeof(T) == typeof(ManagementSchedulerRun) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerRun>(json, limits)
             : typeof(T) == typeof(ManagementSchedulerTask) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerTask>(json, limits)
             : typeof(T) == typeof(ManagementSchedulerTaskPreview) ? ManagementSchedulerWire.DecodeResponse<ManagementSchedulerTaskPreview>(json, limits)
@@ -102,6 +105,7 @@ public sealed class ManagementSchedulerContentCodec : IRestContentCodec
             : typeof(T) == typeof(ManagementCapabilityDefinition) ? ManagementSchedulerWire.DecodeResponse<ManagementCapabilityDefinition>(json, limits)
             : typeof(T) == typeof(ManagementConfigurationActions) ? ManagementSchedulerWire.DecodeResponse<ManagementConfigurationActions>(json, limits)
             : typeof(T) == typeof(ManagementPage<ManagementSchedulerTrigger>) ? ManagementSchedulerWire.DecodeResponse<ManagementPage<ManagementSchedulerTrigger>>(json, limits)
+            : typeof(T) == typeof(ManagementPage<ManagementSchedulerTriggerProviderChoice>) ? ManagementSchedulerWire.DecodeResponse<ManagementPage<ManagementSchedulerTriggerProviderChoice>>(json, limits)
             : typeof(T) == typeof(ManagementPage<ManagementSchedulerTask>) ? ManagementSchedulerWire.DecodeResponse<ManagementPage<ManagementSchedulerTask>>(json, limits)
             : typeof(T) == typeof(ManagementPage<ManagementSchedulerRun>) ? ManagementSchedulerWire.DecodeResponse<ManagementPage<ManagementSchedulerRun>>(json, limits)
             : typeof(T) == typeof(ManagementPage<ManagementSchedulerAttempt>) ? ManagementSchedulerWire.DecodeResponse<ManagementPage<ManagementSchedulerAttempt>>(json, limits)

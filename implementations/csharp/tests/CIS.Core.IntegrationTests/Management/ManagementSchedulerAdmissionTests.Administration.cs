@@ -145,7 +145,8 @@ public sealed partial class ManagementSchedulerAdmissionTests
         HttpClient current = fixture.Client("operator-a");
         ManagementFeature[] features = await SchedulerInstalledFeatures(current);
         foreach (string operation in new[] { "createSchedulerTrigger", "listSchedulerTasks", "previewSchedulerTask",
-            "runSchedulerTaskNow", "cancelSchedulerRun", "getApplicationCapabilityDefinition", "getSchedulerRunCapsule" })
+            "runSchedulerTaskNow", "cancelSchedulerRun", "getApplicationCapabilityDefinition", "getSchedulerRunCapsule",
+            "listAvailableSchedulerTriggers", "listAvailableSchedulerTriggerProviders" })
         {
             Assert.IsTrue(features.Any(item => item.OperationId == operation), operation);
         }
@@ -170,6 +171,12 @@ public sealed partial class ManagementSchedulerAdmissionTests
         ManagementFeature[] oldFeatures = await SchedulerInstalledFeatures(old);
         Assert.IsFalse(oldFeatures.Any(item => item.OperationId.Contains("Scheduler", StringComparison.Ordinal)
             || item.OperationId is "getApplicationCapabilityDefinitions" or "getApplicationCapabilityDefinition"));
+        foreach (string suffix in new[] { "available-triggers", "available-trigger-providers" })
+        {
+            using HttpResponseMessage unsupported = await old.GetAsync("applications/" + fixture.ApplicationA + "/scheduler/" + suffix);
+            Assert.AreEqual(HttpStatusCode.ServiceUnavailable, unsupported.StatusCode);
+            StringAssert.Contains(await unsupported.Content.ReadAsStringAsync(), "management.scheduler.unsupported");
+        }
         var unselected = new ManagementServiceOptions(fixture.Options.ConnectionString, fixture.Options.CopyCursorSigningKey(), fixture.Options.Persistence,
             fixture.Options.BasePath, fixture.Options.MaximumConcurrentRequests, fixture.Options.OperationsSchema, fixture.Options.MessagingSchema,
             fixture.Options.Delivery, fixture.Options.Backend, fixture.Options.Configuration, scheduler: null);

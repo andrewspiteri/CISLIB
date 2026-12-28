@@ -81,3 +81,20 @@
 .rm11-counters input[type=checkbox] { width:1.15rem;min-height:1.15rem }
 .rm11-reset-button { background:#b91c1c;border-color:#b91c1c;color:#fff }
 @media(max-width:1120px) { .rm11-execution-panels { grid-template-columns:minmax(0,1fr) } }
+
+/* Bounded searchable choices retain the desktop shell and wrap at narrow widths. */
+.searchable-combobox { position:relative;min-width:0;margin-bottom:16px }
+.searchable-combobox-control { display:flex;align-items:center;gap:6px;min-width:0 }
+.searchable-combobox-control input { min-width:0;flex:1;margin-bottom:0 }
+.searchable-combobox-control button { flex-shrink:0;padding:8px;min-width:36px }
+.searchable-combobox-popup { position:absolute;left:0;right:0;z-index:25;background:#fff;border:1px solid #cbd5e1;border-radius:6px;box-shadow:0 10px 24px rgb(15 23 42 / 12%);max-width:100%;overflow:hidden }
+.searchable-combobox-list { list-style:none;padding:4px;margin:0;max-height:280px;overflow-y:auto }
+.searchable-combobox-option { padding:10px 12px;border-radius:4px;cursor:pointer;overflow-wrap:anywhere }
+.searchable-combobox-option[data-active=true] { background:#eff6ff;outline:1px solid #93c5fd;outline-offset:-1px }
+.searchable-combobox-option[aria-disabled=true] { color:#64748b;cursor:default }
+.searchable-combobox-option-label,.searchable-combobox-option-description { display:block }
+.searchable-combobox-option-description,.searchable-combobox-status,.searchable-combobox-selected { font-size:12px;color:#64748b;overflow-wrap:anywhere }
+.searchable-combobox-empty,.searchable-combobox-more { padding:10px 12px }
+.searchable-combobox-status,.searchable-combobox-selected { margin:6px 0 0 }
+.link-button { background:transparent;border:0;padding:4px 0;color:#2563eb;text-align:left;margin-bottom:16px }
+@media(max-width:1100px) { .scheduler-task-settings .detail-grid { grid-template-columns:minmax(0,1fr) } }

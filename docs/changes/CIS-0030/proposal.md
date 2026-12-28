@@ -37,7 +37,7 @@ No roots declared. Supply roots to `cis impact analyse`.
 
 ## Authorized outcome and limits
 
-Derived from [the canonical authorization](authorization.json), decision `USER-RM10-FOCUSED-CORRECTIONS-20H-20261128`, recorded for Andrew Spiteri. Tasks reference this shared context; their organization is not a separate human review.
+Derived from [the canonical authorization](authorization.json), decision `USER-RM10-ONE-HOUR-MANUAL-REVIEW-20261201`, recorded for Andrew Spiteri. Tasks reference this shared context; their organization is not a separate human review.
 
 Complete the original RM09 operator portal and required RM10v1.1 Scheduler integration: human-readable application capability catalogue and technical identifiers, full metadata/Configuration editing/publication/assignment/adoption/recovery, real task-centred Trigger/Job editors, authoritative calendar/event/job execution and durable scoped run/attempt/event history. Inventory-only or placeholder-only screens do not complete this outcome.
 
@@ -67,7 +67,7 @@ Complete the original RM09 operator portal and required RM10v1.1 Scheduler integ
 - This approval authorizes module implementation and focused verification under admitted owners. Establish bounded physical headroom before native work within the same6GiB/64MiB-reserve/containedDocker2GiB pool. Retire only exact verified owned regenerable scratch after drainage with hash manifests; preserve source, userfiles, reports, recoveryinputs, unknown ownership and historical evidence. No broad cleanup delegation or implicit ceiling increase.
 - This is a new completion outcome, not a reset of CIS0029 costs or completed owners. CIS0029 remains the delivered inspection increment and owns its existing finite human session. Retain all historical failures, partial proofs, source bytes, task identities and exact R02-R06 approvals. FullRM09 remains incomplete until this completion outcome proves originalAC01-20 plus RM10AC01-40.
 
-The total is 748,800 active seconds and 200 logical attempts, including 18,000 protected restoration seconds. Storage is 6,442,450,944 bytes including existing files and 67,108,864 protected reserve bytes.
+The total is 766,800 active seconds and 200 logical attempts, including 18,000 protected restoration seconds. Storage is 6,442,450,944 bytes including existing files and 67,108,864 protected reserve bytes.
 Owned roots: `.artifacts` (count only), `.cis/local`, `implementations/csharp` (count only), `implementations/typescript` (count only).
 Controllers: Codex. Task organization: delegated; resource distribution within the total: delegated.
 Visual UI: applicable; manual-test catalogue: no obligation recorded.

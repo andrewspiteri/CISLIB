@@ -75,12 +75,33 @@ public sealed class ManagementSchedulerWireTests
             ("SchedulerTaskStateCommand", "request") => ManagementSchedulerWire.DecodeStateCommand(bytes, ManagementSchedulerStateTarget.Task),
             ("SchedulerTriggerStateCommand", "request") => ManagementSchedulerWire.DecodeStateCommand(bytes, ManagementSchedulerStateTarget.Trigger),
             ("SchedulerTrigger", "response") => Response<ManagementSchedulerTrigger>(bytes),
+            ("SchedulerTriggerPage", "response") => Response<ManagementPage<ManagementSchedulerTrigger>>(bytes),
+            ("SchedulerTriggerProviderChoice", "response") => Response<ManagementSchedulerTriggerProviderChoice>(bytes),
+            ("SchedulerTriggerProviderChoicePage", "response") => Response<ManagementPage<ManagementSchedulerTriggerProviderChoice>>(bytes),
             ("TransactionFacts", "response") => Response<ManagementTransactionFacts>(bytes),
             ("WorkerBuildReference", "response") => Response<ManagementWorkerBuildReference>(bytes),
             _ => throw new AssertFailedException("Select an explicit declared codec branch for " + schema)
         };
 
         Assert.AreEqual(valid, value is not null, id);
+    }
+
+    [TestMethod]
+    public void AvailableProviderPagesUseTheSameFiniteNestedDefinitionAndDetachedPageLimits()
+    {
+        byte[] bytes = Bytes(Case("scheduler-provider-choice-page-retains-cross-application-identity"));
+        ManagementPage<ManagementSchedulerTriggerProviderChoice>? page = Response<ManagementPage<ManagementSchedulerTriggerProviderChoice>>(bytes);
+        Assert.IsNotNull(page);
+        Assert.AreEqual("99999999-9999-9999-9999-999999999999", page.Items.Single().ApplicationId);
+        Assert.AreEqual("triggerProvider", page.Items.Single().Definition.Key.Kind);
+        Assert.Throws<NotSupportedException>(() => ((IList<ManagementSchedulerTriggerProviderChoice>)page.Items).Clear());
+
+        Assert.IsNull(ManagementSchedulerWire.DecodeResponse<ManagementPage<ManagementSchedulerTriggerProviderChoice>>(bytes,
+            new(maximumBodyBytes: 100)));
+        JsonObject oversized = Node("scheduler-provider-choice-page-retains-cross-application-identity");
+        oversized["items"]!.AsArray().Add(oversized["items"]![0]!.DeepClone());
+        Assert.IsNull(ManagementSchedulerWire.DecodeResponse<ManagementPage<ManagementSchedulerTriggerProviderChoice>>(
+            Bytes(oversized.ToJsonString()), new(maximumPageSize: 1)));
     }
 
     [TestMethod]
