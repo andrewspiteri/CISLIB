@@ -151,7 +151,9 @@ internal sealed class RestPackage : IDisposable
         {
             ["CORE_SERVICE_NAME"] = identity, ["CORE_ENVIRONMENT"] = "package-acceptance",
             ["DOTNET_CLI_HOME"] = Path.Combine(Root, "cli"), ["NUGET_FALLBACK_PACKAGES"] = null,
-            ["RestoreSources"] = Feed, ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1", ["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1",
+            ["RestoreSources"] = Feed,
+            ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
+            ["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "0",
             ["MSBUILDDISABLENODEREUSE"] = "1", ["UseSharedCompilation"] = "false"
         });
         foreach (string key in Environment.GetEnvironmentVariables().Keys.Cast<string>()

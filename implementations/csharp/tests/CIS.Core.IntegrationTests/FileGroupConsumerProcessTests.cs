@@ -30,6 +30,7 @@ public sealed class FileGroupConsumerProcessTests
             var start = new ProcessStartInfo("dotnet") { WorkingDirectory = cwd, UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, StandardOutputEncoding = new UTF8Encoding(false, true), StandardErrorEncoding = new UTF8Encoding(false, true) };
             foreach (string arg in new[] { "exec", "--fx-version", "10.0.12", "--roll-forward", "Disable", Host, "file-runtime-group", mode, path }) { start.ArgumentList.Add(arg); }
             start.Environment.Remove("DOTNET_SYSTEM_IO_DISABLEFILELOCKING");
+            ProcessRunner.ProtectToolPath(start);
             Process = Process.Start(start)!; errors = Process.StandardError.ReadToEndAsync();
             context.WriteLine($"Physical group child: {Process.Id}; {mode}; {path}; cwd={cwd}; fixture={hostHash}; core={coreHash}");
         }

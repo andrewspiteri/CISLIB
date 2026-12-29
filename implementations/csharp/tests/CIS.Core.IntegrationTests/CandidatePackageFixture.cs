@@ -225,6 +225,7 @@ internal sealed class CandidatePackageFixture : IDisposable
                 start.Environment["CIS_CANDIDATE_CONTROL_PIPE"] = name;
                 connected = controlPipe.WaitForConnectionAsync();
             }
+            ProcessRunner.ProtectToolPath(start, changes);
             Process = Process.Start(start)!;
             if (blocked) { errors = Process.StandardError.ReadToEndAsync(); }
             else { control = Process.StandardOutput; }

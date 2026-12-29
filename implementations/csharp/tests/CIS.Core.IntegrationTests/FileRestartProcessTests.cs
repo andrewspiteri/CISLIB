@@ -138,6 +138,7 @@ public sealed class FileRestartProcessTests
             string[] command = ["exec", "--fx-version", "10.0.12", "--roll-forward", "Disable", Host, "file-restart", mode, "hold", root];
             foreach (string argument in command) { start.ArgumentList.Add(argument); }
             start.Environment.Remove("DOTNET_SYSTEM_IO_DISABLEFILELOCKING");
+            ProcessRunner.ProtectToolPath(start);
             child = Process.Start(start) ?? throw new InvalidOperationException("Cannot start owned producer."); errors = child.StandardError.ReadToEndAsync();
             context.WriteLine("Held restart producer: " + child.Id + "; " + string.Join(" ", command));
         }

@@ -375,6 +375,7 @@ public sealed class CountryDataPackageConsumerTests
             foreach (string argument in new[] { "exec", "--fx-version", "10.0.12", "--roll-forward", "Disable", probePath,
                 "--pipe", pipe, "--view", view, "--timeout-ms", "1000", "--max-report-bytes", "65536" })
             { start.ArgumentList.Add(argument); }
+            ProcessRunner.ProtectToolPath(start);
             using Process process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start the matching probe.");
             Task<string> output = process.StandardOutput.ReadToEndAsync(), error = process.StandardError.ReadToEndAsync();
             try

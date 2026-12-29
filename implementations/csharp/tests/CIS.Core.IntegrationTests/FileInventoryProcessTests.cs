@@ -84,6 +84,7 @@ public sealed class FileInventoryProcessTests
         };
         foreach (string value in new[] { "exec", "--fx-version", "10.0.12", "--roll-forward", "Disable", Host, "file-inventory", "hold-jsonl", path }) { start.ArgumentList.Add(value); }
         start.Environment.Remove("DOTNET_SYSTEM_IO_DISABLEFILELOCKING");
+        ProcessRunner.ProtectToolPath(start);
         using var holder = new Process { StartInfo = start }; holder.Start(); Task<string> stderr = holder.StandardError.ReadToEndAsync();
         try
         {

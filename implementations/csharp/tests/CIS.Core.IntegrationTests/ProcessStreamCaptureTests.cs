@@ -71,6 +71,66 @@ public sealed class ProcessStreamCaptureTests
         Assert.IsTrue(stderr.All(value => value == (byte)'e'));
     }
 
+    [TestMethod]
+    public void DirectSdkLaunchesProtectEmptyAndInheritedEnvironments()
+    {
+        const string flag = "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH";
+        string? before = Environment.GetEnvironmentVariable(flag);
+        var first = new System.Diagnostics.ProcessStartInfo("dotnet");
+        first.Environment.Clear();
+        ProcessRunner.ProtectToolPath(first);
+
+        Assert.AreEqual(1, first.Environment.Count);
+        Assert.AreEqual("0", first.Environment[flag]);
+
+        var second = new System.Diagnostics.ProcessStartInfo("dotnet");
+        second.Environment[flag] = "1";
+        second.Environment["PATH"] = "child-only";
+        ProcessRunner.ProtectToolPath(second);
+
+        Assert.AreEqual("0", second.Environment[flag]);
+        Assert.AreEqual("child-only", second.Environment["PATH"]);
+        Assert.AreEqual(before, Environment.GetEnvironmentVariable(flag));
+    }
+
+    [TestMethod]
+    public async Task IsolatedCliHomesKeepSdkPathRegistrationOffAndLeaveParentUnchanged()
+    {
+        const string flag = "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH";
+        string? before = Environment.GetEnvironmentVariable(flag);
+        string? path = Environment.GetEnvironmentVariable("PATH");
+        using var root = new TemporaryDirectory();
+        string host = Path.Combine(AppContext.BaseDirectory, "discovery-fixture", "CIS.Core.DiscoveryFixture.dll");
+        for (int i = 0; i < 3; i++)
+        {
+            var environment = new Dictionary<string, string?>
+            {
+                ["DOTNET_CLI_HOME"] = Path.Combine(root.Path, $"cli-{i}"),
+                [flag] = "false"
+            };
+            ProcessResult result = await ProcessRunner.RunAsync("dotnet", ["exec", host, "process-sdk-policy"],
+                root.Path, TimeSpan.FromSeconds(30), environment);
+            Assert.AreEqual(0, result.ExitCode);
+            Assert.AreEqual("protected", result.StandardOutput);
+            Assert.AreEqual("false", environment[flag]);
+        }
+
+        Assert.AreEqual(before, Environment.GetEnvironmentVariable(flag));
+        Assert.AreEqual(path, Environment.GetEnvironmentVariable("PATH"));
+    }
+
+    [TestMethod]
+    public async Task SdkRegistrationCannotBeEnabledOrRemovedByTestOverrides()
+    {
+        string key = OperatingSystem.IsWindows() ? "Dotnet_Add_Global_Tools_To_Path" : "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH";
+        foreach (string? value in new string?[] { null, "true", "1" })
+        {
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                ProcessRunner.RunAsync("must-not-start", [], AppContext.BaseDirectory, TimeSpan.FromSeconds(5),
+                    new Dictionary<string, string?> { [key] = value }));
+        }
+    }
+
     private static byte[] Bytes(string text, bool bom) => bom
         ? [0xef, 0xbb, 0xbf, .. Encoding.UTF8.GetBytes(text)] : Encoding.UTF8.GetBytes(text);
 

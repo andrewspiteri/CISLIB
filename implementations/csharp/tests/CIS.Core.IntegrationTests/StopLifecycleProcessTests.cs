@@ -81,6 +81,7 @@ public sealed class StopLifecycleProcessTests
         };
         foreach (string argument in new[] { "exec", "--fx-version", "10.0.12", "--roll-forward", "Disable", host, "stop-lifecycle", mode, root }) { start.ArgumentList.Add(argument); }
         foreach (string key in start.Environment.Keys.Where(key => key.StartsWith("CORE_", StringComparison.OrdinalIgnoreCase)).ToArray()) { start.Environment.Remove(key); }
+        ProcessRunner.ProtectToolPath(start);
         Process process = Process.Start(start) ?? throw new InvalidOperationException("Fixture child could not start.");
         TestContext.WriteLine("Physical lifecycle command: " + string.Join(" ", start.ArgumentList)); TestContext.WriteLine("Actual child PID: " + process.Id);
         return process;

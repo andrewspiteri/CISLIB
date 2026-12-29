@@ -5,6 +5,14 @@ families, native Security tests, CountryData unit examples and shared test
 support. Use the same projects in the IDE or through `dotnet test`; no
 preparation checkpoint, package campaign or custom runner is required.
 
+Package and process fixtures set `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0` in their
+child environments. Keep this setting when adding a launcher, especially when
+`DOTNET_CLI_HOME` points to a new temporary directory. Use
+`ProcessRunner.RunAsync` or apply `ProcessRunner.ProtectToolPath` to the final
+`ProcessStartInfo` before starting a direct test process. Set the same variable
+in the invoking shell before the first SDK command in a fresh test session.
+Leave user and machine settings alone.
+
 Keep executable fixture projects, including Messaging's `CrashHost`, in the
 solution's Fixtures folder as well as their parent project's build references.
 Visual Studio schedules loaded solution projects before the parent copies their

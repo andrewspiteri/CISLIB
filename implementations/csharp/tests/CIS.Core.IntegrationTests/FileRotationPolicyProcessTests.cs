@@ -49,6 +49,7 @@ public sealed class FileRotationPolicyProcessTests
         var start = new ProcessStartInfo("dotnet") { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = new UTF8Encoding(false, true), StandardErrorEncoding = new UTF8Encoding(false, true) };
         foreach (string argument in command) { start.ArgumentList.Add(argument); }
         start.Environment.Remove("DOTNET_SYSTEM_IO_DISABLEFILELOCKING");
+        ProcessRunner.ProtectToolPath(start);
         using Process child = Process.Start(start) ?? throw new InvalidOperationException("Cannot start owned capacity child.");
         Task<string> stderr = child.StandardError.ReadToEndAsync(); var stdout = new StringBuilder();
         try

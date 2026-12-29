@@ -169,6 +169,7 @@ public sealed class FileAcquisitionProcessTests
         foreach (string value in new[] { "exec", "--fx-version", "10.0.12", "--roll-forward", "Disable", Host, "file-acquisition", mode, path }) { start.ArgumentList.Add(value); }
         start.Environment.Remove("DOTNET_SYSTEM_IO_DISABLEFILELOCKING");
         if (disabledEnvironment) { start.Environment["DOTNET_SYSTEM_IO_DISABLEFILELOCKING"] = "1"; }
+        ProcessRunner.ProtectToolPath(start);
         return start;
     }
 

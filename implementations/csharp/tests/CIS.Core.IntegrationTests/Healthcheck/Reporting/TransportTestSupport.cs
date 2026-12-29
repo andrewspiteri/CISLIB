@@ -66,6 +66,7 @@ internal static class TransportTestSupport
         };
         path = MutationChildFixture.Prepare(path, start);
         foreach (string argument in new[] { "exec", "--fx-version", "10.0.12", "--roll-forward", "Disable", path }.Concat(arguments)) { start.ArgumentList.Add(argument); }
+        global::CIS.TestSupport.ProcessRunner.ProtectToolPath(start);
         try { return Process.Start(start) ?? throw new InvalidOperationException("Cannot start the transport fixture."); }
         catch { MutationChildFixture.Release(start); throw; }
     }

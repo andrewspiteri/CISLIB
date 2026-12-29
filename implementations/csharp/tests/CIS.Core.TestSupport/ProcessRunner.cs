@@ -45,6 +45,27 @@ public static class ProcessRunner
 {
     private static readonly TimeSpan CleanupDeadline = TimeSpan.FromSeconds(5);
 
+    // A fresh DOTNET_CLI_HOME repeats SDK first use, even for disposable package tests.
+    internal static void ProtectToolPath(ProcessStartInfo start, IEnumerable<KeyValuePair<string, string?>>? overrides = null)
+    {
+        const string flag = "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH";
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (overrides is not null)
+        {
+            foreach ((string name, string? value) in overrides)
+            {
+                if (name.Equals(flag, comparison) && value != "0"
+                    && !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(value, "no", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException($"Test processes require {flag}=0.");
+                }
+            }
+        }
+
+        start.Environment[flag] = "0";
+    }
+
     public static async Task<ProcessResult> RunAsync(
         string executable,
         IEnumerable<string> arguments,
@@ -93,6 +114,7 @@ public static class ProcessRunner
             }
         }
 
+        ProtectToolPath(startInfo, environment);
         using var process = new Process { StartInfo = startInfo };
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeout);
