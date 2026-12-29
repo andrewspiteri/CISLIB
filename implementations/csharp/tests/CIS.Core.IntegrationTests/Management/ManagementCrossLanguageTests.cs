@@ -116,6 +116,7 @@ public sealed class ManagementCrossLanguageTests
         {
             start.ArgumentList.Add(argument);
         }
+        global::CIS.TestSupport.ProcessRunner.ProtectToolPath(start);
         using var process = new Process { StartInfo = start };
         Assert.IsTrue(process.Start());
         Task<string> output = ReadCappedAsync(process.StandardOutput);

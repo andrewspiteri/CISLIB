@@ -1,6 +1,9 @@
 name: CISLIB service tests
 
 on:
+  push:
+    branches: [codex/isolate-sdk-test-path]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -12,6 +15,69 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  host-environment:
+    name: Core host environment (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: implementations/csharp
+    env:
+      DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: "0"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      MSBUILDDISABLENODEREUSE: "1"
+      UseSharedCompilation: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bind qualification to this checkout and isolate the SDK
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected revision.' }
+          "DOTNET_INSTALL_DIR=$(Join-Path $env:RUNNER_TEMP cislib-dotnet)" >> $env:GITHUB_ENV
+          "DOTNET_CLI_HOME=$(Join-Path $env:RUNNER_TEMP cislib-cli)" >> $env:GITHUB_ENV
+
+      - name: Install pinned SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.401"
+          architecture: x64
+          check-latest: false
+          skip-lts-prepass: true
+          cache: false
+
+      - name: Build only the core integration test project and its dependencies
+        run: |
+          if ((dotnet --version) -cne '10.0.401') { throw 'Unexpected SDK.' }
+          $project = 'tests/CIS.Core.IntegrationTests/CIS.Core.IntegrationTests.csproj'
+          dotnet restore $project --locked-mode
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build $project -c Release --no-restore
+
+      - name: Require guarded SDK first use, conflict rejection, RestClient and unchanged PATH
+        env:
+          CIS_TEST_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          dotnet run --file eng/VerifyHostEnvironment.cs --artifacts-path "$env:RUNNER_TEMP/host-guard" -- "$env:RUNNER_TEMP/host-evidence"
+
+      - name: Retain redacted PATH comparisons and verified TRX
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-environment-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/host-evidence/
+          retention-days: 30
+          if-no-files-found: error
+
   selected-services:
     name: Selected services (${{ matrix.lane }})
     strategy:
@@ -207,11 +273,12 @@ jobs:
   service-tests:
     name: PostgreSQL and RabbitMQ integration
     if: ${{ always() }}
-    needs: selected-services
+    needs: [selected-services, host-environment]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:
-      - name: Require every selected service lane
+      - name: Require both host platforms and every selected service lane
         env:
           LANES_RESULT: ${{ needs.selected-services.result }}
-        run: test "$LANES_RESULT" = success
+          HOST_RESULT: ${{ needs.host-environment.result }}
+        run: test "$LANES_RESULT" = success && test "$HOST_RESULT" = success

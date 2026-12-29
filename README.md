@@ -49,6 +49,8 @@ package and deployment qualification remains separate.
 
 ## Build and test
 
+Set `$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'` in PowerShell before starting the SDK. In Bash use `export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0`. Both settings apply to the current session.
+
 Run commands from `implementations/csharp` so `global.json` selects SDK **10.0.401**. The selected qualification runtime is **10.0.12**; install its ASP.NET Core shared framework as well.
 
 The full Compatibility suite also needs **.NET 8.0.31** for the pinned ApiCompat tool. `CIS_COMPAT_API_DOTNET` explicitly selects its host. Without an override, the fixture uses a complete repository-local `.artifacts/tool-host-8.0.31/` installation when present, then ordinary `dotnet`; the exact runtime pin remains enforced. This machine has that private installation, so IDE runs can use it automatically. SDK and product commands continue to use ordinary `dotnet`.
@@ -56,18 +58,20 @@ The full Compatibility suite also needs **.NET 8.0.31** for the pinned ApiCompat
 Frozen Type Manager consumers run with a separate generated runtime configuration supplying Core's approved .NET/ASP.NET shared frameworks and supplemental NuGet dependencies. Their original binaries, source, dependency manifests and runtime configuration stay unchanged. Negative cases deliberately omit deployment components and must still fail complete metadata discovery.
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 cd implementations/csharp
 dotnet tool restore --configfile eng/Tools.NuGet.config
 dotnet restore CisLib.slnx --locked-mode
 dotnet build CisLib.slnx -c Release --no-restore
-dotnet test CisLib.slnx -c Release --no-build --no-restore --filter "TestCategory!=RequiresDocker&TestCategory!=RequiresNode&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress"
+dotnet test CisLib.slnx -c Release --no-build --no-restore --filter "TestCategory!=RequiresDocker&TestCategory!=RequiresNode&TestCategory!=RequiresHostedRunner&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress"
 ```
 
 This fast selection needs no Docker or Node and excludes service, native Node,
-performance and extended stress cases. Real PostgreSQL/RabbitMQ integration
+hosted first-use, performance and extended stress cases. Real PostgreSQL/RabbitMQ integration
 provisions its own isolated Testcontainers services when selected:
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet test tests/CIS.Core.IntegrationTests/CIS.Core.IntegrationTests.csproj -c Release --no-build --no-restore --settings tests/CIS.Core.IntegrationTests/service-tests.runsettings --filter "TestCategory=RequiresDocker&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress" --logger "trx;LogFileName=service-tests.trx"
 ```
 
@@ -91,12 +95,14 @@ the test process's PATH.
 Open the same solution in the IDE. To run a focused test selection:
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet test tests/CIS.Core.UnitTests/CIS.Core.UnitTests.csproj -c Release --filter FullyQualifiedName~Healthcheck
 ```
 
 Pack the library and its Type Manager build assets directly:
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet pack src/CIS.Core/CIS.Core.csproj -c Release -o ../../.artifacts/packages
 dotnet pack src/CIS.Metrics.OpenTelemetry/CIS.Metrics.OpenTelemetry.csproj -c Release -o ../../.artifacts/packages
 dotnet pack src/CIS.RestClient.Resilience/CIS.RestClient.Resilience.csproj -c Release -o ../../.artifacts/packages

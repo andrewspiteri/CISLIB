@@ -34,6 +34,7 @@ public sealed class ManagementFetchTransportTests
         start.ArgumentList.Add(Path.Combine(repository.FullName, "implementations", "typescript", "tests", "native-fetch-consumer.mjs"));
         start.ArgumentList.Add(files.Path);
         start.Environment["NODE_EXTRA_CA_CERTS"] = Path.Combine(files.Path, "root.pem");
+        global::CIS.TestSupport.ProcessRunner.ProtectToolPath(start);
         using var process = new Process { StartInfo = start };
         Assert.IsTrue(process.Start());
         Task<string> output = ReadCappedAsync(process.StandardOutput);

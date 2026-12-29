@@ -11,6 +11,7 @@ child environments. Keep this setting when adding a launcher, especially when
 `ProcessRunner.RunAsync` or apply `ProcessRunner.ProtectToolPath` to the final
 `ProcessStartInfo` before starting a direct test process. Set the same variable
 in the invoking shell before the first SDK command in a fresh test session.
+In Bash use `export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=0` before invoking the SDK.
 Leave user and machine settings alone.
 
 Keep executable fixture projects, including Messaging's `CrashHost`, in the
@@ -35,6 +36,7 @@ Run from `implementations/csharp`, with SDK **10.0.401** and both selected
 disabled roll-forward; installing only a newer patch does not satisfy it.
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet restore CisLib.slnx --locked-mode
 dotnet build CisLib.slnx -c Release --no-restore
 ```
@@ -45,7 +47,8 @@ This selection uses no Docker or Node, including discovery and assembly cleanup.
 It also excludes performance observations and extended stress tests:
 
 ```powershell
-dotnet test CisLib.slnx -c Release --no-build --no-restore --filter "TestCategory!=RequiresDocker&TestCategory!=RequiresNode&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress"
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
+dotnet test CisLib.slnx -c Release --no-build --no-restore --filter "TestCategory!=RequiresDocker&TestCategory!=RequiresNode&TestCategory!=RequiresHostedRunner&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress"
 ```
 
 The whole-solution command includes Compatibility, so its ApiCompat tool and
@@ -60,6 +63,7 @@ the pinned SDK and runtime. It uses the public `CIS.Core` APIs and has its own
 locked dependency set.
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet restore tests/CIS.Core.Benchmarks/CIS.Core.Benchmarks.csproj --locked-mode
 dotnet run --project tests/CIS.Core.Benchmarks/CIS.Core.Benchmarks.csproj -c Release --no-restore -- --filter '*Logging*' --job Short --artifacts ../../.artifacts/benchmarks/logging
 ```
@@ -85,6 +89,7 @@ It uses the same BenchmarkDotNet runner and its own locked dependency set for
 the optional OpenTelemetry integration.
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet restore tests/CIS.Metrics.Benchmarks/CIS.Metrics.Benchmarks.csproj --locked-mode
 dotnet run --project tests/CIS.Metrics.Benchmarks/CIS.Metrics.Benchmarks.csproj -c Release --no-restore -- --filter '*MetricsRecordingBenchmarks*' --job Short --artifacts ../../.artifacts/benchmarks/metrics
 ```
@@ -107,6 +112,7 @@ process, including the loopback scrape workload when active.
 Run the optimization comparisons with the same project.
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet run --project tests/CIS.Metrics.Benchmarks/CIS.Metrics.Benchmarks.csproj -c Release --no-restore -- --filter '*Metrics*OptimizationBenchmarks*' --job Short --launchCount 2 --warmupCount 10 --iterationCount 16 --outliers DontRemove --artifacts ../../.artifacts/benchmarks/metrics/optimization
 ```
 
@@ -150,6 +156,7 @@ provisioning, connection files or setup credentials. Unsupported Docker, image
 pull and authenticated-readiness failures fail selected tests clearly.
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet test tests/CIS.Core.IntegrationTests/CIS.Core.IntegrationTests.csproj -c Release --no-build --no-restore --settings tests/CIS.Core.IntegrationTests/service-tests.runsettings --filter "TestCategory=RequiresDocker&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress" --logger "trx;LogFileName=service-tests.trx" --results-directory ../../.artifacts/testcontainers/service-results
 $serviceExit = $LASTEXITCODE
 dotnet run --file eng/VerifyServiceTestReport.cs --artifacts-path ../../.artifacts/testcontainers/service-guard -- ../../.artifacts/testcontainers/service-results/service-tests.trx $serviceExit
@@ -173,6 +180,7 @@ external endpoints; production unknown-identity guards remain unchanged.
 For PostgreSQL-only work, exclude tests that also need RabbitMQ:
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet test tests/CIS.Core.IntegrationTests/CIS.Core.IntegrationTests.csproj -c Release --no-build --no-restore --settings tests/CIS.Core.IntegrationTests/service-tests.runsettings --filter "TestCategory=RequiresDocker&TestCategory=PostgreSql&TestCategory!=RabbitMq&TestCategory!=PerformanceObservation&TestCategory!=ExtendedStress" --logger "trx;LogFileName=postgresql-tests.trx"
 ```
 
@@ -244,7 +252,21 @@ continues to support ordinary scripted consumer tests without Docker.
 
 The [service workflow](../../../.github/workflows/service-tests.yml) retains the
 stable `PostgreSQL and RabbitMQ integration` check on Ubuntu 24.04 for pull
-requests and manual dispatch. All selected cases carrying `RequiresNode` go to
+requests, manual dispatch, the corrective branch and `v*` tags. This aggregate
+requires both core host jobs as well as the five service lanes. Require a green
+aggregate for the exact release revision before publishing.
+
+The Windows and Linux host jobs select six tests by name, including the actual
+RestClient package workflow and the fixture launch guard. Only a disposable
+hosted runner runs `RequiresHostedRunner`. It clears the test process's opt-out
+for three fresh CLI homes, creates real console projects and checks the SDK
+child policy with MSBuild. The parent compares its process PATH and, on Windows,
+the presence, type and unexpanded contents of the user and machine PATH values.
+Unreadable registry keys, missing tests, skips and changes fail qualification.
+The 30-day artifacts identify the checked-out revision. They contain comparison
+results and a sanitized TRX for successful runs. Raw paths stay on the runner.
+
+All selected cases carrying `RequiresNode` go to
 `node`, including cases that also require Docker. The remaining Docker cases run
 in four disjoint groups. The table shows the initial case counts for this split.
 New tests join the matching group automatically.
@@ -297,6 +319,7 @@ adapter without creating another service-management framework.
 For focused edits, keep the native incremental build and select the affected behavior:
 
 ```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'
 dotnet test tests/CIS.Core.UnitTests/CIS.Core.UnitTests.csproj -c Release --filter FullyQualifiedName~Severity
 dotnet test tests/CIS.Core.IntegrationTests/CIS.Core.IntegrationTests.csproj -c Release --filter FullyQualifiedName~Healthcheck
 ```
