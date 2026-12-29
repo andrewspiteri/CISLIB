@@ -28,7 +28,10 @@ public sealed class SdkHostEnvironmentTests
         File.WriteAllText(Path.Combine(root.Path, "Probe.proj"), """
             <Project>
               <Target Name="Check">
-                <Error Condition="'$([System.Environment]::GetEnvironmentVariable('DOTNET_ADD_GLOBAL_TOOLS_TO_PATH'))' != '0'" Text="SDK PATH registration must be disabled." />
+                <PropertyGroup>
+                  <ChildPolicy>$([System.Environment]::GetEnvironmentVariable('DOTNET_ADD_GLOBAL_TOOLS_TO_PATH'))</ChildPolicy>
+                </PropertyGroup>
+                <Error Condition="'$(ChildPolicy)' != '0'" Text="SDK PATH registration must be disabled." />
                 <Error Condition="'$(DOTNET_CLI_HOME)' != '$(ExpectedHome)'" Text="Unexpected SDK home." />
                 <WriteLinesToFile File="$(ExpectedHome)/policy-ok" Lines="protected" Overwrite="true" />
               </Target>
