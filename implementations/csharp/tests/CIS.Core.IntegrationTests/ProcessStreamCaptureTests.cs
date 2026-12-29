@@ -103,16 +103,17 @@ public sealed class ProcessStreamCaptureTests
         string host = Path.Combine(AppContext.BaseDirectory, "discovery-fixture", "CIS.Core.DiscoveryFixture.dll");
         for (int i = 0; i < 3; i++)
         {
+            string? inheritedOverride = i == 0 ? null : "false";
             var environment = new Dictionary<string, string?>
             {
                 ["DOTNET_CLI_HOME"] = Path.Combine(root.Path, $"cli-{i}"),
-                [flag] = "false"
+                [flag] = inheritedOverride
             };
             ProcessResult result = await ProcessRunner.RunAsync("dotnet", ["exec", host, "process-sdk-policy"],
                 root.Path, TimeSpan.FromSeconds(30), environment);
             Assert.AreEqual(0, result.ExitCode);
             Assert.AreEqual("protected", result.StandardOutput);
-            Assert.AreEqual("false", environment[flag]);
+            Assert.AreEqual(inheritedOverride, environment[flag]);
         }
 
         Assert.AreEqual(before, Environment.GetEnvironmentVariable(flag));
@@ -120,10 +121,10 @@ public sealed class ProcessStreamCaptureTests
     }
 
     [TestMethod]
-    public async Task SdkRegistrationCannotBeEnabledOrRemovedByTestOverrides()
+    public async Task SdkRegistrationCannotBeEnabledByTestOverrides()
     {
         string key = OperatingSystem.IsWindows() ? "Dotnet_Add_Global_Tools_To_Path" : "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH";
-        foreach (string? value in new string?[] { null, "true", "1" })
+        foreach (string value in new[] { "true", "1", "yes", "" })
         {
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
                 ProcessRunner.RunAsync("must-not-start", [], AppContext.BaseDirectory, TimeSpan.FromSeconds(5),

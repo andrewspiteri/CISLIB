@@ -54,7 +54,9 @@ public static class ProcessRunner
         {
             foreach ((string name, string? value) in overrides)
             {
-                if (name.Equals(flag, comparison) && value != "0"
+                // An isolation map can remove every inherited variable. Reapply the
+                // fixed value below without restoring anything else from the parent.
+                if (name.Equals(flag, comparison) && value is not null && value != "0"
                     && !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(value, "no", StringComparison.OrdinalIgnoreCase))
                 {
