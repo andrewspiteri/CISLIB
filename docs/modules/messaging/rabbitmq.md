@@ -147,7 +147,10 @@ The host must continue expiry maintenance even when the receiver stops.
 Ready depth excludes unacknowledged messages. It cannot predict external
 publishers, remote fan-out queues or the broker's byte limit. A failed
 observation or a one-second observation timeout falls back to the configured
-batch bound. Caller cancellation still propagates. Multiple routes or
+batch bound for ordinary polls. Only a successful depth read identifies the
+route for [ordered route rechecks](publication.md#ordered-route-rechecks).
+An extra ordered search stops before reservation when its fresh read fails
+or finds zero room. Caller cancellation still propagates. Multiple routes or
 subscriptions retain ordinary scheduling. In all cases the original broker
 limits, confirmations, retry policy and inbox idempotency remain necessary.
 See the [capacity boundary tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/RabbitMqOrderingBoundaryTests.Capacity.cs).

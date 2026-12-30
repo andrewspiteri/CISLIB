@@ -55,9 +55,11 @@ fenced settlement is prepared and committed, and the store observation
 succeeds. The host yields before polling and requests fresh capacity each
 time. For example, a grant of two against a maximum of 32 can trigger another
 poll after two successful publications. A grant of zero keeps finite work
-unclaimed while ordinary records can still run. That fallback, an empty or
-partial batch, or an unsuccessful publication uses the normal idle wait and
-wake signal. Existing retry deadlines continue to govern eligibility.
+unclaimed while ordinary records can still run. That fallback, an empty batch
+or an unsuccessful publication uses the normal idle wait and wake signal.
+Partial batches normally wait as well. The [ordered route option](#ordered-route-rechecks)
+below covers the case where settling a head exposes the next event.
+Existing retry deadlines continue to govern eligibility.
 
 1. Open a fresh short ReadCommitted owner, reserve at most 32 **metadata-only**
    rows with database-time fencing, and inspect actual reservation completion.
@@ -101,6 +103,50 @@ payload cutoff. Its publisher uses the finite-aware store ports and checks a
 fresh committed admission after the body owner settles. See
 [delivery expiry](delivery-expiry.md) for exact responsibility, retention and
 native evidence semantics.
+
+## Ordered route rechecks
+
+An ordered store may expose only one eligible head per key. A grant of 32 can
+return one event even when dozens of revisions wait behind it. To request a
+bounded search for the newly exposed successor, implement
+[IOrderedMessagePublicationStore](../../../implementations/csharp/src/CIS.Core/Messaging/Contracts/IOrderedMessagePublicationStore.cs)
+on the finite store. Return the exact registered event route alias from
+`OrderedPublicationRoute`. Use this only when reservation selects ordered
+heads and admission independently enforces the same order. No built-in store
+opts in by default. An explicit [schedule](hosting.md#optional-publisher-scheduling)
+retains its own partial-batch timing.
+
+The ordinary publisher can recheck immediately when **all** of these hold.
+
+* A successful queue observation granted positive capacity for the selected
+  route. Every row of the partial batch was a finite first attempt on that route.
+* Every send was confirmed without cancellation. Every settlement recorded
+  the evidence, updated the current fence and actually committed.
+* A recent post-settlement store observation saw eligible backlog. A positive age
+  on an overflow page can witness eligible work without an exact count.
+  An empty page or a count with no eligible age cannot trigger a search.
+
+The host yields, then checks capacity again **before** opening a reservation.
+Zero, a different route or a fallback allowance ends the extra search.
+The host then waits for a wake or the normal idle interval. The backlog
+snapshot is a hint only. The store still selects due rows under the original
+database clock, ordering rules, locks and leases. A gap or a delayed head
+cannot be skipped because the observation saw other work.
+
+Every partial grant gets a fresh post-settlement observation, including
+consecutive grants with an exact pending count and empty expiry queues.
+The previous count does not establish that the receiver has committed
+its predecessor or that maintenance is still healthy.
+
+Partial heads together spend at most one configured batch between ordinary
+waits. For example, with a batch size of three, one confirmed head leaves
+room for at most two more. If fresh credit is three, filling those two slots
+does not count as a full grant. A genuinely full grant follows the original
+rule without replenishing the partial budget. The
+[scripted publisher tests](../../../implementations/csharp/tests/CIS.Core.UnitTests/Messaging/MessagePublisherTests.Ordered.cs)
+exercise the bounds, shutdown and failure paths. They establish scheduling
+behavior only. Validate ordered queries and actual queue pressure with the
+selected store and broker before deployment.
 
 ## Shared resource and shutdown ownership
 

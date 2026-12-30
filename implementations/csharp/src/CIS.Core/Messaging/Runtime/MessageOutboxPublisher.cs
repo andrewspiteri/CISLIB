@@ -33,6 +33,10 @@ internal sealed record MessagePublicationAttempt(Guid RecordId, bool Published, 
     {
         get; init;
     }
+    internal bool PublicationCancellationRequested
+    {
+        get; init;
+    }
 }
 
 internal sealed record MessagePumpResult(int Reserved, TransactionCompletion? ReservationCompletion,
@@ -41,6 +45,13 @@ internal sealed record MessagePumpResult(int Reserved, TransactionCompletion? Re
     /// <summary>Whether this committed batch filled its effective limit without a zero-credit fallback.</summary>
     /// <example>Two reserved rows fill a grant of two even when the configured maximum is 32.</example>
     internal bool FilledBatch
+    {
+        get; init;
+    }
+
+    /// <summary>A partial grant of fresh ordered heads with recorded evidence under measured route credit.</summary>
+    /// <remarks>The host must still verify every confirmation, fenced commit and current backlog observation.</remarks>
+    internal bool OrderedPartialBatch
     {
         get; init;
     }
@@ -58,6 +69,7 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
     private readonly MessagingSnapshot snapshot;
     private readonly IMessagingStore store;
     private readonly IMessageDeliveryExpiryStore? finiteStore;
+    private readonly string? orderedRoute;
     private readonly ILocalTransactionFactory transactions;
     private readonly IMessagePublisher publisher;
     private readonly MessagingResourceBudget resources;
@@ -97,6 +109,11 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
             throw new InvalidOperationException("A finite messaging store requires a publisher that joins actual native settlement.");
         }
 
+        if (finiteStore is IOrderedMessagePublicationStore ordered)
+        {
+            orderedRoute = snapshot.GetDeliveryExpiryBinding(ordered.OrderedPublicationRoute)?.RouteAlias;
+        }
+
         this.snapshot = snapshot;
         this.store = store;
         this.transactions = transactions;
@@ -108,7 +125,12 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         databaseName = snapshot.Stores.Single(item => item.Alias == snapshot.Settings.StoreAlias).DatabaseName;
     }
 
-    internal async Task<MessagePumpResult> PumpAsync(CancellationToken cancellationToken = default)
+    internal Task<MessagePumpResult> PumpAsync(CancellationToken cancellationToken = default)
+        => PumpAsync(null, cancellationToken);
+
+    /// <summary>Limits an additional ordered search to the remaining head budget and a fresh measured grant.</summary>
+    /// <example>With two heads left and fresh credit of eight, reserve at most two. This does not fill the grant of eight.</example>
+    internal async Task<MessagePumpResult> PumpAsync(int? orderedLimit, CancellationToken cancellationToken)
     {
         if (!Enter(isPump: true))
         {
@@ -117,7 +139,7 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping.Token);
-            return await PumpCoreAsync(linked.Token).ConfigureAwait(false);
+            return await PumpCoreAsync(orderedLimit, linked.Token).ConfigureAwait(false);
         }
         finally
         {
@@ -214,22 +236,34 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         }
     }
 
-    private async Task<MessagePumpResult> PumpCoreAsync(CancellationToken cancellationToken)
+    private async Task<MessagePumpResult> PumpCoreAsync(int? orderedLimit, CancellationToken cancellationToken)
     {
         // Observe downstream pressure before taking a connection, a lease or an attempt.
         // At zero credit the ordinary reservation path still services non-finite work.
-        int maximum = snapshot.Settings.PublisherBatchSize;
+        int grant = snapshot.Settings.PublisherBatchSize;
+        bool observedOrderedCredit = false;
         bool includeFinite = finiteStore is not null;
         if (includeFinite && publisher is IMessagePublicationCapacity capacity)
         {
-            int allowance = await capacity.GetFiniteCapacityAsync(cancellationToken).ConfigureAwait(false);
-            ArgumentOutOfRangeException.ThrowIfNegative(allowance);
-            includeFinite = allowance > 0;
+            MessagePublicationCapacity credit = capacity is IObservedMessagePublicationCapacity probe
+                ? await probe.ObserveFiniteCapacityAsync(cancellationToken).ConfigureAwait(false)
+                : new(await capacity.GetFiniteCapacityAsync(cancellationToken).ConfigureAwait(false));
+            ArgumentOutOfRangeException.ThrowIfNegative(credit.Allowance);
+            includeFinite = credit.Allowance > 0;
             if (includeFinite)
             {
-                maximum = Math.Min(maximum, allowance);
+                grant = Math.Min(grant, credit.Allowance);
+                observedOrderedCredit = orderedRoute is not null && credit.ObservedRoute == orderedRoute;
             }
         }
+
+        if (orderedLimit is not null && (!observedOrderedCredit || orderedLimit <= 0))
+        {
+            // A fallback allowance can sustain normal polling but cannot extend a partial grant.
+            return new(0, null, []);
+        }
+
+        int maximum = Math.Min(grant, orderedLimit ?? grant);
         (IReadOnlyList<MessageReservation> Rows, TransactionCompletion Completion) reserved = await UseAsync(async owner =>
         {
             var request = new MessageReservationRequest(identity.Application, identity.Environment, reservationOwner,
@@ -270,7 +304,12 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
         await Task.WhenAll(workers).ConfigureAwait(false);
         return new(reserved.Rows.Count, reserved.Completion, Array.AsReadOnly(results))
         {
-            FilledBatch = reserved.Rows.Count == maximum && (includeFinite || finiteStore is null)
+            FilledBatch = reserved.Rows.Count == grant && (includeFinite || finiteStore is null),
+            OrderedPartialBatch = observedOrderedCredit && reserved.Rows.Count < grant
+                && reserved.Rows.All(row => row.DeliveryExpiry is not null && row.AttemptCount == 1
+                    && row.Destination.RouteAlias == orderedRoute)
+                && results.All(attempt => !attempt.PublicationCancellationRequested
+                    && attempt.FiniteSettlement?.Evidence == MessagePublicationEvidenceDisposition.Recorded)
         };
 
         async Task WorkAsync()
@@ -496,7 +535,9 @@ internal sealed class MessageOutboxPublisher : IAsyncDisposable
             throw;
         }
 
-        return await SettleNativeAsync(reservation, result, readCompletion, admission).ConfigureAwait(false);
+        bool cancelled = linked.IsCancellationRequested;
+        MessagePublicationAttempt attempt = await SettleNativeAsync(reservation, result, readCompletion, admission).ConfigureAwait(false);
+        return cancelled ? attempt with { PublicationCancellationRequested = true } : attempt;
     }
 
     private Task<MessagePublicationAttempt> SettleNativeAsync(MessageReservation reservation, MessagePublicationResult result,

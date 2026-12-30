@@ -104,7 +104,11 @@ public sealed class SecurityPolicySnapshot
         Grants = Array.AsReadOnly(copiedGrants);
         PolicyVersion = options.PolicyVersion is null ? Digest(copiedProfiles, copiedCapabilities, copiedGrants)
             : SecurityText.Identifier(options.PolicyVersion, nameof(options.PolicyVersion));
+        GrantIndex = new SecurityGrantIndex(Grants);
     }
+
+    /// <summary>Gets the candidate lookup owned by this exact snapshot, independent of the policy version label.</summary>
+    internal SecurityGrantIndex GrantIndex { get; }
 
     /// <summary>Gets the finite declared profile capacity, also used for telemetry reservations.</summary>
     public int ProfileCapacity

@@ -10,6 +10,28 @@ namespace CIS.Tests.IntegrationTests.Messaging;
 
 public sealed partial class RabbitMqOrderingBoundaryTests
 {
+    /// <summary>A full observed queue allowance and a same-sized fallback have different recheck authority.</summary>
+    [TestMethod]
+    [DataRow("single", "events")]
+    [DataRow("two-routes", null)]
+    [DataRow("no-subscriber", null)]
+    [DataRow("offline", null)]
+    public async Task CapacityIdentifiesOnlyTheRouteOfASuccessfulCurrentProbe(string profile, string? route)
+    {
+        await using var probe = new QueueProbe(64, 8, profile);
+        IObservedMessagePublicationCapacity capacity = probe.Transport;
+        Assert.AreEqual(new MessagePublicationCapacity(32, route), await capacity.ObserveFiniteCapacityAsync(default));
+
+        probe.Read = _ => throw new IOException("lost passive declaration");
+        Assert.AreEqual(new MessagePublicationCapacity(32), await capacity.ObserveFiniteCapacityAsync(default));
+
+        probe.Read = null;
+        probe.Depth = 56;
+        Assert.AreEqual(new MessagePublicationCapacity(route is null ? 32 : 0, route),
+            await capacity.ObserveFiniteCapacityAsync(default));
+        Assert.AreEqual(route is null ? 0 : 3, probe.Reads);
+    }
+
     /// <summary>Ready messages limit the next claim without changing the configured queue size or prefetch.</summary>
     [TestMethod]
     [DataRow(64, 8, 0L, 32)]

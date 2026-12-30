@@ -258,3 +258,17 @@ internal interface IMessagePublicationCapacity
     /// <example>Zero leaves finite messages unclaimed while ordinary control work can still run.</example>
     ValueTask<int> GetFiniteCapacityAsync(CancellationToken cancellationToken);
 }
+
+/// <summary>One grant. A missing route identifies an ordinary allowance without a successful queue observation.</summary>
+internal readonly record struct MessagePublicationCapacity(int Allowance, string? ObservedRoute = null);
+
+/// <summary>Distinguishes a fresh, route-specific capacity sample from an ordinary fallback of the same size.</summary>
+/// <remarks>Each invocation must perform a new probe. Never carry a route across a failed or unavailable sample.</remarks>
+internal interface IObservedMessagePublicationCapacity : IMessagePublicationCapacity
+{
+    /// <summary>Returns the advisory limit and, on successful observation only, its exact finite route.</summary>
+    ValueTask<MessagePublicationCapacity> ObserveFiniteCapacityAsync(CancellationToken cancellationToken);
+
+    async ValueTask<int> IMessagePublicationCapacity.GetFiniteCapacityAsync(CancellationToken cancellationToken)
+        => (await ObserveFiniteCapacityAsync(cancellationToken).ConfigureAwait(false)).Allowance;
+}

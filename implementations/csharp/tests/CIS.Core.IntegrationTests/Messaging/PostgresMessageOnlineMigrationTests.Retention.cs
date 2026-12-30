@@ -76,7 +76,7 @@ public sealed partial class PostgresMessageOnlineMigrationTests
         PostgreSqlMigrationResult upgraded = await enforcingTarget.PrepareAsync(fixture.Source, compatible.Source);
         Assert.IsTrue(upgraded.Succeeded, upgraded.Detail);
         CollectionAssert.IsSubsetOf(old.Modules.Single().Completed.ToArray(), upgraded.Modules.Single().Completed.ToArray());
-        CollectionAssert.AreEquivalent(new[] { "online-expiry-retention-gate", "online-expiry-writer-fence" },
+        CollectionAssert.AreEquivalent(new[] { "online-expiry-retention-gate", "online-expiry-writer-fence", "outbox_delivery_expiry_recorded" },
             upgraded.Modules.Single().Completed.Except(old.Modules.Single().Completed).Select(step => step.Id).ToArray());
         Assert.IsTrue((await ordinaryTarget.ValidateAsync(compatible.Source)).Succeeded);
 

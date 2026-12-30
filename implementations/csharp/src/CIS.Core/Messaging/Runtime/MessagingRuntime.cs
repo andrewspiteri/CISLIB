@@ -181,6 +181,9 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
     private async Task RunPublisherAsync()
     {
         CancellationToken token = loopStopping.Token;
+        int remainingHeads = snapshot.Settings.PublisherBatchSize;
+        int? orderedLimit = null;
+
         while (!token.IsCancellationRequested)
         {
             try
@@ -191,7 +194,13 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
                     continue;
                 }
 
-                MessagePumpResult pumped = await publisher.PumpAsync(token).ConfigureAwait(false);
+                if (orderedLimit is not null && !IsAccepting)
+                {
+                    return;
+                }
+
+                MessagePumpResult pumped = await publisher.PumpAsync(orderedLimit, token).ConfigureAwait(false);
+                orderedLimit = null;
                 if (pumped.Attempts.Any(attempt => attempt.SettlementFault is not null))
                 {
                     SetStoreUnavailable(publication: true);
@@ -199,9 +208,16 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
                 }
                 else
                 {
+                    bool settled = (pumped.FilledBatch || pumped.OrderedPartialBatch)
+                        && pumped.Confirmed == pumped.Reserved
+                        && pumped.Attempts.All(attempt => attempt.UpdatePrepared
+                            && attempt.SettlementCompletion?.Outcome == TransactionOutcome.Committed);
+                    MessageStoreObservation? backlog = null;
                     if (schedule is null)
                     {
-                        await ObserveStoreAsync(token).ConfigureAwait(false);
+                        // Ordered heads can become eligible while the subscriber finishes its prior
+                        // receipt. A stale count cannot witness that transition or a new cleanup fault.
+                        backlog = await ObserveStoreAsync(token).ConfigureAwait(false);
                         UpdateReadiness();
                     }
                     else if (pumped.ReservationCompletion?.Outcome == TransactionOutcome.Committed)
@@ -217,15 +233,23 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
                             }
                         }
                     }
-                    // A full, durably confirmed grant justifies checking for more work. The next
-                    // pump must sample fresh credit before reserving any further finite records.
-                    // Yield even for synchronous adapters so startup and shutdown can make progress.
-                    if (pumped.FilledBatch && pumped.Confirmed == pumped.Reserved
-                        && pumped.Attempts.All(attempt => attempt.UpdatePrepared
-                            && attempt.SettlementCompletion?.Outcome == TransactionOutcome.Committed))
+
+                    // Charge only partial grants. Filling a smaller recheck budget is not a full grant.
+                    // Full grants keep their existing rule and cannot replenish the partial budget.
+                    if (settled && (pumped.FilledBatch || HasEligibleBacklog(backlog)))
                     {
-                        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-                        continue;
+                        if (!pumped.FilledBatch)
+                        {
+                            remainingHeads -= pumped.Reserved;
+                            orderedLimit = remainingHeads;
+                        }
+
+                        if (remainingHeads > 0)
+                        {
+                            // Yield even for synchronous adapters so startup and shutdown can make progress.
+                            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+                            continue;
+                        }
                     }
 
                     if (schedule is not null && PublicationDelay(schedule) is { } next)
@@ -249,6 +273,9 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
                 FailPublisher(error);
                 return;
             }
+
+            remainingHeads = snapshot.Settings.PublisherBatchSize;
+            orderedLimit = null;
             try
             {
                 if (schedule is null)
@@ -270,7 +297,13 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
         }
     }
 
-    private async Task ObserveStoreAsync(CancellationToken token)
+    /// <summary>Uses the completed post-pump observation as a hint only. Delayed-only rows have no eligible age.</summary>
+    /// <remarks>An overflowing page can still witness an eligible row. An empty page can report age zero.</remarks>
+    private static bool HasEligibleBacklog(MessageStoreObservation? observed)
+        => observed is { IsComplete: true, PendingCount: > 0, OldestAgeSeconds: >= 0 and < double.PositiveInfinity }
+            or { IsComplete: false, PendingCount: null, OldestAgeSeconds: > 0 and < double.PositiveInfinity };
+
+    private async Task<MessageStoreObservation?> ObserveStoreAsync(CancellationToken token)
     {
         long observedVersion = Volatile.Read(ref storeFailureVersion);
         ILocalTransaction owner = await transactions.BeginAsync(database,
@@ -292,7 +325,7 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
         {
             if (publicationFailed || observedVersion != storeFailureVersion)
             {
-                return;
+                return null;
             }
 
             if (schedule is not null)
@@ -303,6 +336,7 @@ internal sealed partial class MessagingRuntime : IStartable, IAsyncDisposable
             storeAvailable = true;
         }
         observations.Observe(observed);
+        return observed;
     }
 
     private void SetStoreUnavailable(bool publication = false)

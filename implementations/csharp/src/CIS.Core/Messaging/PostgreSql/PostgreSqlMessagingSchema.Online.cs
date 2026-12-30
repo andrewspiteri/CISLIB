@@ -98,7 +98,12 @@ public static partial class PostgreSqlMessagingSchema
                     (context, token) => ExecuteMigrationAsync(context, ReadSql(WriterFenceScript, context.Schema), token))
                 {
                     Verify = VerifyWriterFenceAsync
-                }
+                },
+                // This index was never part of offline v3. Apply and verify it after
+                // the original steps on both historical and new installations.
+                ExpiryIndex("outbox_delivery_expiry_recorded", "expiry_deadline",
+                    "((expiry_policy_id IS NOT NULL) AND (expiry_recorded_at IS NOT NULL) AND (envelope IS NOT NULL))")
+                    with { AdoptFrom = [] }
             ]
             : [];
 
@@ -120,7 +125,8 @@ public static partial class PostgreSqlMessagingSchema
                 SELECT NOT EXISTS (
                     SELECT 1 FROM pg_class AS relation JOIN pg_namespace AS scope ON scope.oid=relation.relnamespace
                     WHERE scope.nspname=@schema AND relation.relname IN ('outbox','processing','rejections','storage_budget',
-                        'delivery_expiry_activation','outbox_delivery_expiry_due','outbox_delivery_expiry_open','outbox_delivery_expiry_metadata')
+                        'delivery_expiry_activation','outbox_delivery_expiry_due','outbox_delivery_expiry_open',
+                        'outbox_delivery_expiry_metadata','outbox_delivery_expiry_recorded')
                 )
                 """, "Messaging tables exist without a recognized schema marker.", token, ("schema", context.Schema)).ConfigureAwait(false);
             return null;
@@ -130,7 +136,9 @@ public static partial class PostgreSqlMessagingSchema
         int version = await ReadLegacyVersionAsync(context, token).ConfigureAwait(false);
         if (version == DeliveryExpiryVersion)
         {
-            foreach (PostgreSqlMigrationStep step in GetMigrationModule(context.Schema, requireFeature: true).Steps.Where(step => !step.Transactional))
+            PostgreSqlMigrationModule feature = GetMigrationModule(context.Schema, requireFeature: true);
+            foreach (PostgreSqlMigrationStep step in feature.Steps.Where(step =>
+                !step.Transactional && step.AdoptFrom.Contains(OfflineExpiryBaseline, StringComparer.Ordinal)))
             {
                 await step.Verify!(context, token).ConfigureAwait(false);
             }
@@ -142,7 +150,8 @@ public static partial class PostgreSqlMessagingSchema
                 SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass(@outbox) AND attname='expiry_policy_id' AND NOT attisdropped
             ) AND to_regclass(@activation) IS NULL
                 AND NOT EXISTS (SELECT 1 FROM pg_class WHERE relnamespace=to_regnamespace(quote_ident(@schema))
-                    AND relname IN ('outbox_delivery_expiry_due','outbox_delivery_expiry_open','outbox_delivery_expiry_metadata'))
+                    AND relname IN ('outbox_delivery_expiry_due','outbox_delivery_expiry_open',
+                        'outbox_delivery_expiry_metadata','outbox_delivery_expiry_recorded'))
             """, "Messaging v2 has an unrecognized partial expiry installation.", token,
             ("outbox", Relation(context.Schema, "outbox")),
             ("activation", Relation(context.Schema, "delivery_expiry_activation")), ("schema", context.Schema)).ConfigureAwait(false);

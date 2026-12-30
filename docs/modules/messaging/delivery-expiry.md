@@ -156,6 +156,21 @@ operation after settled work and inspect after Unknown. A skipped row or
 unavailable database delays the physical operation while the original cutoff
 still governs logical expiry.
 
+The PostgreSQL worker samples one database instant for its candidate search.
+It locks elapsed source deadlines in deadline and record-ID order first.
+If the database clock moved backward, a previously recorded expiry may
+now have a later deadline. Such rows with retained payloads fill any remaining
+source slots. Metadata receives the unused slots after excluding those same
+source IDs. All ranges use the selected owner and store alias and skip rows
+another worker has locked. The worker samples the clock again under the locks
+before changing state or releasing capacity.
+
+The independent observation includes locked work. Its payload ranges share
+one overflow witness. For example, with a limit of three, two elapsed payloads
+and two previously recorded future payloads give an unknown count and the
+age of the oldest elapsed payload. A recorded future payload on its own
+has age zero. An unrecorded future payload remains outside this queue.
+
 Authorized inspection distinguishes the effective cutoff, materialized
 retirement, broker evidence and payload availability. Track overdue payload age
 and the freshness of successful observations. Physical cleanup refers to the
@@ -237,6 +252,27 @@ Use the corrected preparation binary for subsequent owner activations.
 Keep the gate, indexes and committed records. Retrying the same preparation can
 recover a same-definition invalid index left by interruption. A conflicting
 physical definition blocks preparation and needs investigation.
+
+### Upgrade the expiry scans
+
+For deployments with an existing expiry plan, prepare the same feature
+target again. The new nontransactional step `outbox_delivery_expiry_recorded`
+builds a partial index concurrently on application, environment, deadline
+and record ID. It contains only finite rows with a recorded expiry and a
+retained envelope. Budget for index construction, write cost and deployment
+timeouts. An ordinary target without the expiry feature does not select it.
+
+The original v3 offline scripts and checksums remain unchanged. Adoption
+verifies their original three expiry indexes and applies the new index
+separately. Direct users of the offline installer can still execute both
+range queries without it, but should prepare and validate the feature plan
+before measuring performance. That plan also installs its access policies
+and writer fence. Review the owner and login procedure above before adoption.
+Use `ValidateAsync` to check both migration history and the actual index.
+A changed definition or a missing recorded index fails verification.
+Inspect the [upgrade and drift cases](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageOnlineMigrationTests.cs)
+and [native range cases](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageOnlineMigrationTests.ExpiryRanges.cs)
+for the expected verification and rollback behavior.
 
 See [PostgreSQL setup](postgresql.md), [publication](publication.md),
 [administration](failure-handling.md) and [test evidence boundaries](testing.md).

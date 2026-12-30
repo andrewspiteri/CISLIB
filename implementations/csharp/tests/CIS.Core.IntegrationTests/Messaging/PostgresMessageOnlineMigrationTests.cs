@@ -170,7 +170,7 @@ public sealed partial class PostgresMessageOnlineMigrationTests
         var older = new PostgreSqlMigrationPlan("messaging-ordinary-contract", [PostgreSqlMessagingSchema.GetMigrationModule(fixture.Schema)]);
         PostgreSqlMigrationResult compatibleSuperset = await older.PrepareAsync(fixture.Source, otherOwner.Source);
         Assert.IsTrue(compatibleSuperset.Succeeded, compatibleSuperset.Detail);
-        Assert.AreEqual(9, compatibleSuperset.Modules.Single().Completed.Count);
+        Assert.AreEqual(10, compatibleSuperset.Modules.Single().Completed.Count);
     }
 
     [TestMethod]
@@ -214,12 +214,64 @@ public sealed partial class PostgresMessageOnlineMigrationTests
         Assert.IsTrue(adopted.Succeeded, adopted.Detail);
         Assert.AreEqual(3, await VersionAsync(fixture));
         Assert.AreEqual(6, adopted.Modules.Single().Completed.Count(step => step.Provenance == "adopted"));
+        Assert.AreEqual("applied", adopted.Modules.Single().Completed.Single(step => step.Id == "outbox_delivery_expiry_recorded").Provenance);
         Assert.IsTrue((await plan.PrepareAsync(fixture.Source, runtime.Source)).Succeeded);
 
         await fixture.SqlAsync($"DROP INDEX {fixture.Table("outbox_delivery_expiry_due")}; CREATE INDEX outbox_delivery_expiry_due ON {fixture.Table("outbox")}(record_id)");
         PostgreSqlMigrationResult malformed = await plan.PrepareAsync(fixture.Source, runtime.Source);
         Assert.IsFalse(malformed.Succeeded);
         StringAssert.Contains(malformed.Detail!, "does not match the packaged index definition");
+    }
+
+    /// <summary>A previous release owes exactly one concurrent index. Its original step receipts remain intact.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RecordedExpiryIndexUpgradesExistingHistoryAndRejectsPhysicalDrift(bool offline)
+    {
+        const string index = "outbox_delivery_expiry_recorded";
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: offline);
+        await using MigrationLogin runtime = await MigrationLogin.CreateAsync(fixture);
+        PostgreSqlMigrationModule current = PostgreSqlMessagingSchema.GetMigrationModule(fixture.Schema, requireFeature: true);
+        PostgreSqlMigrationStep addition = current.Steps.Last();
+        Assert.AreEqual(index, addition.Id);
+        Assert.IsFalse(addition.Transactional);
+        Assert.IsEmpty(addition.AdoptFrom);
+
+        var old = new PostgreSqlMigrationPlan("messaging-before-recorded-index",
+            [current with { Steps = current.Steps.SkipLast(1).ToArray() }]);
+        PostgreSqlMigrationResult original = await old.PrepareAsync(fixture.Source, runtime.Source);
+        Assert.IsTrue(original.Succeeded, original.Detail);
+        var plan = new PostgreSqlMigrationPlan("messaging-recorded-index", [current]);
+        PostgreSqlMigrationResult missing = await plan.ValidateAsync(runtime.Source);
+        Assert.IsFalse(missing.Succeeded);
+        Assert.AreEqual(index, missing.Modules.Single().Pending.Single());
+
+        string wrong = $"CREATE INDEX {index} ON {fixture.Table("outbox")}(application, environment, expiry_deadline, record_id)";
+        await fixture.SqlAsync(wrong);
+        PostgreSqlMigrationResult conflict = await plan.PrepareAsync(fixture.Source, runtime.Source);
+        Assert.IsFalse(conflict.Succeeded);
+        StringAssert.Contains(conflict.Detail!, "does not match the packaged index definition");
+        await fixture.SqlAsync($"DROP INDEX {fixture.Table(index)}");
+
+        PostgreSqlMigrationResult upgraded = await plan.PrepareAsync(fixture.Source, runtime.Source);
+        Assert.IsTrue(upgraded.Succeeded, upgraded.Detail);
+        var completed = upgraded.Modules.Single().Completed;
+        var previous = original.Modules.Single().Completed;
+        CollectionAssert.IsSubsetOf(previous.ToArray(), completed.ToArray());
+        var receipt = completed.Except(previous).Single();
+        Assert.AreEqual(index, receipt.Id);
+        Assert.AreEqual("applied", receipt.Provenance);
+        Assert.AreEqual(offline ? 3 : 2, await VersionAsync(fixture));
+        Assert.IsTrue((await plan.ValidateAsync(runtime.Source)).Succeeded);
+        Assert.IsTrue((await old.ValidateAsync(runtime.Source)).Succeeded);
+
+        // A receipt alone never proves that the partial predicate still holds.
+        await fixture.SqlAsync($"DROP INDEX {fixture.Table(index)}; {wrong}");
+        PostgreSqlMigrationResult drift = await plan.ValidateAsync(runtime.Source);
+        Assert.IsFalse(drift.Succeeded);
+        StringAssert.Contains(drift.Detail!, "does not match the packaged index definition");
+        Assert.IsFalse((await plan.PrepareAsync(fixture.Source, runtime.Source)).Succeeded);
     }
 
     private static async Task<MessageReservation> ReadHistoricalReservationAsync(PostgresMessageFixture fixture,

@@ -81,6 +81,40 @@ required capabilities. Oversized/malformed input is rejected, never truncated
 into a different subject. Application/environment keep the existing 255-Unicode-
 scalar bounds and ordinal case-sensitive comparison.
 
+### Looking up grants in large policies
+
+Snapshots with at least 128 grants and at least one exact resource build an
+immutable index during capture. Smaller and entirely non-exact catalogs retain the
+linear scan. The index borrows the existing resource strings, stores one integer
+per grant and one starting position per distinct resource type and identifier
+pair. Its lifetime is that of the snapshot. Replacement builds a fresh index
+even when the version label stays the same.
+
+An application-only request selects target-only candidates. A resource request
+combines exact matches and all-of-type grants for the same type in their original
+enrollment order. For example, a request for country `MT` also considers grants
+for every country. Each capability still needs a single complete match against
+the current profile, caller, provider and mapped roles, application, environment
+and actual resource. Every request runs the native authorization and audit path.
+No prior allow or deny decision is reused.
+
+To compare capture and authorization costs, run the following from
+`implementations/csharp` in an isolated Release test process with the same
+runtime settings and fixture on both revisions.
+
+```console
+dotnet test tests/CIS.Core.UnitTests/CIS.Core.UnitTests.csproj -c Release --filter FullyQualifiedName~SecurityGrantMeasurements --logger "console;verbosity=detailed"
+```
+
+Each `GRANT_PROFILE` line reports warmed capture time, allocations on the
+capture thread and the change in managed heap after full collections with the
+20,417-grant snapshot held alive. The input policy remains alive on both sides
+of that measurement. The heap delta includes unrelated process activity.
+Forward and reverse enrollments use the same targets, 80 warmups and 180
+samples per band. Each sample times four pairs of service and member checks.
+Use these observations to compare memory cost and sensitivity to grant order.
+They do not measure application throughput.
+
 ## Integrate the selected native scheme
 
 The platform adapter registers its named native handler and its scoped projector:

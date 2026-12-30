@@ -146,7 +146,7 @@ internal sealed class CapabilityRequirementHandler(SecurityPolicySnapshot policy
         {
             operation.CancellationToken.ThrowIfCancellationRequested();
             if (!policy.IsRegisteredCapability(capability)
-                || !policy.Grants.Any(grant => Matches(grant, capability, operation.Target, authority)))
+                || !HasCompleteGrant(capability, operation.Target, authority))
             {
                 operation.Failure = SecurityFailures.Denied();
                 context.Fail();
@@ -155,6 +155,21 @@ internal sealed class CapabilityRequirementHandler(SecurityPolicySnapshot policy
         }
         operation.CompleteGrantAllowed = true;
         context.Succeed(requirement);
+    }
+
+    /// <summary>Checks each whole candidate against the current caller, capability and authoritative target.</summary>
+    private bool HasCompleteGrant(string capability, CapabilityTarget target, SecurityCallerState.Authority authority)
+    {
+        var candidates = policy.GrantIndex.Candidates(target);
+        while (candidates.TryTake(out CapabilityGrant? grant))
+        {
+            if (Matches(grant, capability, target, authority))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool Matches(CapabilityGrant grant, string capability, CapabilityTarget target,
