@@ -215,21 +215,27 @@ public sealed partial class RabbitMqOrderingBoundaryTests
         private readonly ServiceProvider provider;
         private readonly string queue;
         internal readonly RabbitMqTransport Transport;
-        internal int Created, Reads, Disposed, ConnectionsClosed;
+        internal int Created;
+        internal int Reads;
+        internal int Disposed;
+        internal int ConnectionsClosed;
         internal Exception? DisposeFault;
-        internal Task? Opening, Disposing;
+        internal Task? Opening;
+        internal Task? Disposing;
         internal uint Depth;
         internal bool ChannelOpen = true;
         internal Func<CancellationToken, Task<uint>>? Read;
 
-        internal QueueProbe(int limit, int prefetch, string profile = "single")
+        /// <summary>Provides real definitions for both local and publisher-only transport registration tests.</summary>
+        internal static MessagingSnapshot Snapshot(int prefetch, string profile, bool publisherOnly = false)
         {
             var local = LocalApplicationIdentity.Capture();
             var codec = new Codec();
             var options = new MessagingOptions();
             if (profile != "no-expiry")
             {
-                options.DeliveryExpiryBindings = [new(local.Application, local.Environment, "Messaging", "events",
+                options.DeliveryExpiryBindings = [new(profile == "other-application" ? "another-writer" : local.Application,
+                    profile == "other-environment" ? "another-environment" : local.Environment, "Messaging", "events",
                     codec.Contract, new("event-window", 1, TimeSpan.FromSeconds(5)), "fixture")];
                 options.DeliveryExpiryMaintenance = new(TimeSpan.FromSeconds(1), 256, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10));
                 options.MaintenanceCapabilities = ["fixture.maintain"];
@@ -243,20 +249,27 @@ public sealed partial class RabbitMqOrderingBoundaryTests
                     Concurrency = 1
                 });
             List<MessageRouteDefinition> routes = [new MessageRouteDefinition<int>("events", MessageKind.Event, codec,
-                allowNoSubscribers: false, allowsFiniteDeliveryExpiry: true)];
+                allowNoSubscribers: profile == "optional", allowsFiniteDeliveryExpiry: true)];
             if (profile == "two-routes")
             {
                 routes.Add(new MessageRouteDefinition<int>("completion", MessageKind.Event, codec));
             }
-            var snapshot = new MessagingSnapshot(options, routes, [new("Messaging", "Ledger")], profile switch
+            return new MessagingSnapshot(options, routes, [new("Messaging", "Ledger")], publisherOnly ? [] : profile switch
             {
                 "two-queues" => [Subscription("account"), Subscription("other")],
                 "no-subscriber" => [],
                 _ => [Subscription("account")]
             }, []);
-            provider = CreateProvider("account", null, snapshot, limit);
+        }
+
+        internal QueueProbe(int limit, int prefetch, string profile = "single",
+            RabbitMqOptions? broker = null, string? expectedQueue = null)
+        {
+            var local = LocalApplicationIdentity.Capture();
+            var snapshot = Snapshot(prefetch, profile);
+            provider = CreateProvider("account", null, snapshot, limit, broker);
             Transport = provider.GetRequiredService<RabbitMqTransport>();
-            queue = RabbitMqTopology.GetSubscriptionQueue(provider.GetRequiredService<RabbitMqSettings>(),
+            queue = expectedQueue ?? RabbitMqTopology.GetSubscriptionQueue(provider.GetRequiredService<RabbitMqSettings>(),
                 local.Application, local.Environment, "account");
             var connection = Client.Create<IConnection>((name, args) => name switch
             {

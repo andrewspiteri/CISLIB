@@ -59,6 +59,14 @@ unclaimed while ordinary records can still run. That fallback, an empty or
 partial batch, or an unsuccessful publication uses the normal idle wait and
 wake signal. Existing retry deadlines continue to govern eligibility.
 
+For a single finite route, RabbitMQ can also [observe an independent
+receiver](rabbitmq.md#pressure-from-an-independent-event-receiver) without
+starting a local consumer. With this option an unavailable depth sample
+defers finite reservations. The receiver needs its own publisher for
+targeted retries. A publisher-only process and receiver using the same
+application and environment must have separate outboxes. Leave the option
+unset for the existing local or unobserved behavior.
+
 1. Open a fresh short ReadCommitted owner, reserve at most 32 **metadata-only**
    rows with database-time fencing, and inspect actual reservation completion.
 2. Start no body read or broker operation unless that reservation is known

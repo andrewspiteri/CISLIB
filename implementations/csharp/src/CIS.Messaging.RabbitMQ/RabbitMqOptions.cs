@@ -62,6 +62,14 @@ public sealed class RabbitMqOptions
     public string Namespace { get; set; } = "cis.messaging";
     /// <summary>Gets or sets the exact allowed recipient namespaces, at most sixteen.</summary>
     public IReadOnlyList<RabbitMqEndpointNamespace> EndpointNamespaces { get; set; } = [];
+    /// <summary>Gets or sets the independent receiver to observe before claiming finite work.</summary>
+    /// <remarks>Leave null for the existing local subscription behavior. Configure the receiver's
+    /// actual queue limit in <see cref="MaximumQueueMessages"/> and provision its queue before startup.</remarks>
+    /// <example><c>options.ExternalReceiver = new("payments", "balances", "Production", "posting", 1);</c></example>
+    public RabbitMqExternalReceiver? ExternalReceiver
+    {
+        get; set;
+    }
     /// <summary>Gets or sets the maximum accepted queue bytes, with reject-publish overflow.</summary>
     public long MaximumQueueBytes { get; set; } = 67_108_864;
     /// <summary>Gets or sets a finite queue record bound.</summary>
@@ -141,6 +149,12 @@ public sealed class RabbitMqSettings
             throw new ArgumentException("Register one to sixteen distinct exact endpoint namespaces.", nameof(options.EndpointNamespaces));
         }
         EndpointNamespaces = Array.AsReadOnly(namespaces);
+        ExternalReceiver = options.ExternalReceiver;
+        if (ExternalReceiver is { } receiver)
+        {
+            ExternalReceiverQueue = receiver.ResolveQueue(this);
+        }
+
         SafeDeadLetteringVerified = options.SafeDeadLetteringVerified;
         ValidateTopologyEquivalence = options.ValidateTopologyEquivalence;
         OrderedSubscriptions = options.OrderedSubscriptions.ToDictionary(
@@ -198,6 +212,18 @@ public sealed class RabbitMqSettings
     {
         get;
     }
+    /// <summary>Gets the selected independent recipient, or null for local capacity detection.</summary>
+    public RabbitMqExternalReceiver? ExternalReceiver
+    {
+        get;
+    }
+
+    /// <summary>Gets the exact queue derived once from the allowlisted recipient and subscription.</summary>
+    internal string? ExternalReceiverQueue
+    {
+        get;
+    }
+
     /// <summary>Gets the queue byte bound.</summary>
     public long MaximumQueueBytes
     {
@@ -233,7 +259,7 @@ public sealed class RabbitMqSettings
 
     internal RabbitMqEndpointNamespace GetNamespace(string application, string environment)
         => EndpointNamespaces.SingleOrDefault(item => item.Application == application && item.Environment == environment)
-            ?? throw new ArgumentException("The reply endpoint namespace is not permitted.");
+            ?? throw new ArgumentException("The endpoint namespace is not permitted.");
 }
 
 internal static class RabbitMqText

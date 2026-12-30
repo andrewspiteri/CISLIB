@@ -152,6 +152,78 @@ subscriptions retain ordinary scheduling. In all cases the original broker
 limits, confirmations, retry policy and inbox idempotency remain necessary.
 See the [capacity boundary tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/RabbitMqOrderingBoundaryTests.Capacity.cs).
 
+### Pressure from an independent event receiver
+
+A publisher with no local subscription normally has no queue to sample.
+When a separate receiver owns the sole finite event subscription, set
+[`RabbitMqOptions.ExternalReceiver`](../../../implementations/csharp/src/CIS.Messaging.RabbitMQ/RabbitMqExternalReceiver.cs)
+on the publisher before calling `AddCisRabbitMqMessaging`. For example, the
+following writer uses an independently hosted receiver with prefetch one.
+Both roots use the same virtual host and namespace prefix. Each owns a
+separate outbox and runs its own publisher.
+
+```csharp
+options.EndpointNamespaces = [
+    new("payments", "Production", "writer"),
+    new("balances", "Production", "reader")
+];
+options.MaximumQueueMessages = 64;
+options.ExternalReceiver = new("payments-posted", "balances", "Production", "posting", prefetch: 1);
+services.AddCisRabbitMqMessaging(options);
+```
+
+The publishing application in this example is `payments`. The option takes
+the exact event route, recipient application,
+environment and subscription alias. It uses the same queue naming as
+`RabbitMqTopology.GetSubscriptionQueue` at settings capture. These values
+come from trusted deployment configuration. They grant no publish, consume
+or retry authority. A change requires a fresh host.
+
+**Never share an outbox under the same application and environment between
+the publisher-only process and the receiver.** They can reuse one broker
+namespace entry for that identity. Isolate their outboxes, for example in two
+databases on one server with separate logins. A different logical store alias
+alone does not isolate ordinary rows. PostgreSQL [reservations](../../../implementations/csharp/src/CIS.Core/Messaging/PostgreSql/PostgreSqlMessagingStore.Publication.cs)
+select ordinary rows by application and environment, without filtering by
+subscription. A writer could claim a targeted retry that it cannot route.
+The [RabbitMQ transport](../../../implementations/csharp/src/CIS.Messaging.RabbitMQ/RabbitMqTransport.cs)
+requires a local subscription to route retry, redrive, terminal and rejection
+records. Run a publisher on the receiver with its own subscription, store and
+current authority to handle those records.
+
+Choose an unambiguous queue name. For example, endpoint `a` with subscription
+`b.c` and endpoint `a.b` with subscription `c` both produce the suffix
+`a.b.c`. External receiver selection rejects either choice if both endpoint
+aliases are configured. Dotted names remain valid when no other configured
+endpoint can produce the same queue with a valid ordinary subscription.
+Check for collisions with unlisted endpoints separately at deployment.
+
+Use one mandatory event route with a matching finite binding for this
+publisher and no local subscriptions. Other combinations fail validation.
+Install the recipient queue and its binding **before** starting the writer.
+Only the receiver's setup provisions that subscription. Give the writer
+permission to check the exact queue passively. Startup fails if the check
+fails, even when active equivalence checks are off. The writer never creates,
+binds or consumes that queue. Verify the actual binding, message and byte
+limits, effective policies and receiver prefetch separately at deployment.
+The passive operation cannot verify those settings or discover other fan-out
+targets.
+
+Use the receiver's actual prefetch and queue limit. The margin calculation
+matches local delivery. With these settings, 62 ready messages allow one
+finite reservation and 63 allow none. A failed or timed-out observation
+withholds finite credit until a fresh successful check. This leaves ordinary
+reservations available in the writer's own outbox. Receiver retries proceed
+through its separate publisher. The one-second observation limit, caller
+cancellation and shutdown ownership remain in effect. A long
+interruption can still exhaust finite delivery deadlines. Monitor backlog
+and expiry independently. Broker confirmations and durable processing receipts
+remain separate requirements.
+
+The [controlled tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/RabbitMqOrderingBoundaryTests.ExternalReceiver.cs)
+cover selection, credit and drain. The [native tests](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/RabbitMqExternalReceiverTests.cs)
+exercise the queue over TLS, including restoration after it becomes unavailable.
+
 ### Ordered event subscriptions
 
 For events that require local ordering within a group, supply an ordering key

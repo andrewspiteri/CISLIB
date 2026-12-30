@@ -16,6 +16,7 @@ public static class RabbitMqTopology
         RabbitMqSettings settings = setupOptions.Capture();
         LocalApplicationIdentity local = LocalApplicationIdentity.Capture();
         RabbitMqEndpointNamespace own = settings.GetNamespace(local.Application, local.Environment);
+        settings.ExternalReceiver?.ValidateSource(snapshot, own);
         using var native = new RabbitMqConnectionSettings(settings,
             MessagingLimits.MaximumSupportedPayloadBytes + MessagingLimits.MaximumMetadataBytes);
         native.Factory.AutomaticRecoveryEnabled = false;
@@ -67,6 +68,12 @@ public static class RabbitMqTopology
     internal static async Task ValidateAsync(IChannel channel, RabbitMqSettings settings, MessagingSnapshot snapshot,
         RabbitMqEndpointNamespace own, CancellationToken cancellationToken)
     {
+        if (settings.ExternalReceiverQueue is { } queue)
+        {
+            // An independent owner installed the queue. Never apply local declarations or bindings to it.
+            await channel.QueueDeclarePassiveAsync(queue, cancellationToken).ConfigureAwait(false);
+        }
+
         foreach (MessageRouteDefinition route in snapshot.Routes)
         {
             await DeclareRouteAsync(channel, settings, route, true, cancellationToken).ConfigureAwait(false);

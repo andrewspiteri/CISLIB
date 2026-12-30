@@ -48,6 +48,7 @@ public sealed partial class RabbitMqTransport : IMessageTransport, IMessageDeliv
         snapshot.Validate();
         local = LocalApplicationIdentity.Capture();
         own = settings.GetNamespace(local.Application, local.Environment);
+        settings.ExternalReceiver?.ValidateSource(snapshot, own);
         SecurityProfile profile = policy.GetProfile(settings.SecurityProfile);
         SecurityIdentityMapping? producer = profile.IdentityMappings.SingleOrDefault(item =>
             item.Subject == new SecuritySubject(settings.SubjectIssuer, settings.UserName)

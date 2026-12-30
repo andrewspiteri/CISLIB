@@ -321,10 +321,10 @@ public sealed partial class RabbitMqOrderingBoundaryTests
     }
 
     private static ServiceProvider CreateProvider(string alias, Func<MessageEnvelope, string>? orderBy,
-        MessagingSnapshot? snapshot = null, int? queueLimit = null)
+        MessagingSnapshot? snapshot = null, int? queueLimit = null, RabbitMqOptions? broker = null)
     {
         var local = LocalApplicationIdentity.Capture();
-        var options = Options();
+        var options = broker ?? Options();
         if (queueLimit.HasValue)
         {
             options.MaximumQueueMessages = queueLimit.Value;

@@ -9,18 +9,34 @@ public sealed partial class RabbitMqTransport : IMessagePublicationCapacity
     // close a publisher-confirm channel or interfere with a consumer acknowledgement.
     private IChannel? capacityProbe;
 
-    /// <summary>Samples the sole local finite event queue before reserving another publication batch.</summary>
+    /// <summary>Samples the sole selected finite event queue before reserving another publication batch.</summary>
     /// <remarks>Ready depth excludes unacknowledged deliveries and cannot reserve space against other producers.
     /// Keep a small margin for change between the read and send. The broker still enforces count and byte
-    /// limits, and each actual send still requires a confirm. A failed observation restores ordinary polling.</remarks>
+    /// limits, and each actual send still requires a confirm. A failed external observation defers finite
+    /// work until the next sample. The local advisory probe keeps its original batch fallback.</remarks>
     /// <example>With a 64-message limit, prefetch eight and 48 ready, claim at most eight more messages.</example>
     async ValueTask<int> IMessagePublicationCapacity.GetFiniteCapacityAsync(CancellationToken cancellationToken)
     {
         int batch = snapshot.Settings.PublisherBatchSize;
-        // A queue belonging to one route must not withhold another route's leases.
-        if (snapshot.Routes.Count != 1 || snapshot.Settings.DeliveryExpiryBindings.Count != 1
-            || snapshot.Subscriptions is not [var subscription])
+        int unavailable = batch;
+        int prefetch;
+        string queue;
+        if (settings.ExternalReceiver is { } receiver)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            queue = settings.ExternalReceiverQueue!;
+            prefetch = receiver.Prefetch;
+            unavailable = 0;
+        }
+        else if (snapshot.Routes.Count == 1 && snapshot.Settings.DeliveryExpiryBindings.Count == 1
+            && snapshot.Subscriptions is [var subscription])
+        {
+            queue = RabbitMqTopology.SubscriptionQueue(settings, own, subscription.Alias);
+            prefetch = subscription.Settings.Prefetch;
+        }
+        else
+        {
+            // A queue belonging to one route must not withhold another route's leases.
             return batch;
         }
 
@@ -29,7 +45,7 @@ public sealed partial class RabbitMqTransport : IMessagePublicationCapacity
         {
             if (!ready || stopping || connection?.IsOpen != true)
             {
-                return batch;
+                return unavailable;
             }
             current = connection;
             activePublications++;
@@ -48,9 +64,8 @@ public sealed partial class RabbitMqTransport : IMessagePublicationCapacity
                 capacityProbe = await current.CreateChannelAsync(cancellationToken: timeout.Token).ConfigureAwait(false);
             }
 
-            string queue = RabbitMqTopology.SubscriptionQueue(settings, own, subscription.Alias);
             uint readyCount = await capacityProbe.MessageCountAsync(queue, timeout.Token).ConfigureAwait(false);
-            int margin = Math.Min(subscription.Settings.Prefetch, settings.MaximumQueueMessages / 4);
+            int margin = Math.Min(prefetch, settings.MaximumQueueMessages / 4);
             int highWater = settings.MaximumQueueMessages - margin;
             return readyCount >= highWater ? 0 : Math.Min(batch, highWater - (int)readyCount);
         }
@@ -58,7 +73,7 @@ public sealed partial class RabbitMqTransport : IMessagePublicationCapacity
             or OperationCanceledException or ObjectDisposedException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return batch;
+            return unavailable;
         }
         finally
         {
