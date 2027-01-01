@@ -36,19 +36,28 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
         [
             item with { MessageId = Guid.NewGuid() },
             item with { Destination = new("Different") },
+            item with { Destination = new(Route, new(Application, Environment, Guid.NewGuid())) },
             item with { Owner = Guid.NewGuid() },
             item with { Version = item.Version + 1 },
             item with { ExpiresAtUtc = item.ExpiresAtUtc.AddTicks(1) },
             item with { ExpiresAtUtc = item.ExpiresAtUtc.AddSeconds(1) },
+            item with { ExpiresAtUtc = DateTimeOffset.MinValue },
+            item with { ExpiresAtUtc = DateTimeOffset.MaxValue },
             item with { Digest = new MessageDigest(new byte[32]) },
             item with { EncodedLength = item.EncodedLength + 1 },
             item with { Purpose = MessageRecordPurpose.Retry },
             item with { TargetSubscription = "Other" },
+            item with { ProcessingKey = new(Application, Environment, "Other", item.MessageId) },
             item with { DeliveryOrdinal = 2 },
             item with { Generation = 1 },
             item with { DeliveryExpiry = later },
             item with { DeliveryExpiry = changed },
             item with { DeliveryExpiry = expiry with { StoreAlias = "Other" } },
+            item with { DeliveryExpiry = expiry with { StoreAlias = null } },
+            item with { DeliveryExpiry = expiry with { StoreAlias = "bad\0claim" } },
+            item with { DeliveryExpiry = expiry with { StoreAlias = "bad\ud800claim" } },
+            item with { DeliveryExpiry = expiry with { StoreAlias = new string('a', 65) } },
+            item with { DeliveryExpiry = expiry with { Contract = null } },
             item with { DeliveryExpiry = expiry with { Contract = new("country.updated", 2) } },
             item with { DeliveryExpiry = expiry with { Contract = new("other.event", 1) } }
         ];
@@ -68,6 +77,26 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
         Assert.AreEqual(MessagePublicationBodyDisposition.Available, body.Disposition);
         CollectionAssert.AreEqual(message.CopyBytes(), payloads.Single());
         Assert.IsTrue((await active.RollbackAsync()).RollbackConfirmed);
+    }
+
+    /// <summary>Injects a corrupt result length after SQL eligibility without changing the database constraints.</summary>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(int.MaxValue)]
+    public async Task ReadRejectsACorruptLengthBeforeDecodingAnEligibleEnvelope(int length)
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromMinutes(2))]);
+        await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessageReservation item = await ReserveCommittedAsync(fixture);
+        var observed = ObserveReturnedBytes(fixture, length);
+        await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging");
+        var error = await Assert.ThrowsExactlyAsync<InvalidDataException>(
+            () => fixture.Store.ReadReservedPublicationAsync(owner.Context, item));
+        Assert.AreEqual("Retained messaging envelope length is corrupt.", error.Message);
+        Assert.HasCount(1, observed);
+        Assert.IsTrue(owner.Context.IsRollbackOnly);
+        Assert.IsTrue((await owner.RollbackAsync()).RollbackConfirmed);
     }
 
     /// <summary>The clock sampled after the share lock controls whether PostgreSQL can send the body.</summary>
@@ -90,7 +119,7 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
 
     /// <summary>Inspect the native result before the store reads it. Only the envelope can exceed a 32-byte digest.</summary>
     /// <remarks>Each intercepted command executes once on its real transaction. The copied result keeps the database clock and locks intact.</remarks>
-    private static List<byte[]> ObserveReturnedBytes(PostgresMessageFixture fixture)
+    private static List<byte[]> ObserveReturnedBytes(PostgresMessageFixture fixture, int? corruptLength = null)
     {
         var payloads = new List<byte[]>();
         fixture.Boundary.ExecuteReaderOverride = async (command, behavior, token) =>
@@ -110,6 +139,10 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
             {
                 var values = new object[native.FieldCount];
                 native.GetValues(values);
+                if (corruptLength is { } length)
+                {
+                    values[native.GetOrdinal("encoded_length")] = length;
+                }
                 payloads.AddRange(values.OfType<byte[]>().Where(bytes => bytes.Length > 32));
                 results.Rows.Add(values);
             }

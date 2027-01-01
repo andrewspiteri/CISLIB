@@ -24,7 +24,8 @@ public sealed partial class PostgreSqlMessagingStore
         ValidateContext(context);
         return await context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
-            FinitePublicationRow? row = await LockFinitePublicationAsync(connection, transaction, reservation, "FOR SHARE", token).ConfigureAwait(false);
+            FinitePublicationRow? row = await LockFinitePublicationAsync(connection, transaction, reservation, "FOR SHARE", token,
+                readBody: true).ConfigureAwait(false);
             if (row is null)
             {
                 return new MessagePublicationBodyRead(MessagePublicationBodyDisposition.ContentUnavailable);
@@ -43,20 +44,12 @@ public sealed partial class PostgreSqlMessagingStore
             {
                 return new MessagePublicationBodyRead(MessagePublicationBodyDisposition.StaleFence);
             }
-            if (!row.HasPayload)
+            if (row.EligibleEnvelope is null)
             {
                 return new MessagePublicationBodyRead(MessagePublicationBodyDisposition.ContentUnavailable);
             }
 
-            EncodedMessage? body = await ReadEncodedAsync(connection, transaction, $"""
-                SELECT encoded_length,envelope FROM {Outbox}
-                WHERE record_id=@id AND application=@application AND environment=@environment
-                """, command => AddFiniteIdentity(command, reservation), token).ConfigureAwait(false);
-            if (body is null)
-            {
-                return new MessagePublicationBodyRead(MessagePublicationBodyDisposition.ContentUnavailable);
-            }
-
+            EncodedMessage body = DecodeEnvelope(row.EligibleEnvelope);
             if (body.Length != reservation.EncodedLength || !body.Digest.Equals(reservation.Digest)
                 || body.Envelope.MessageId != reservation.MessageId || body.Envelope.Kind != MessageKind.Event
                 || body.Envelope.Contract != row.Expiry.Contract)
@@ -184,10 +177,10 @@ public sealed partial class PostgreSqlMessagingStore
 
     /// <summary>Checks the installed schema, locks one finite source and samples time in one round trip for a fresh layout.</summary>
     /// <remarks>Each owner checks its own snapshot. The installed version gates the lock, and the outer
-    /// projection samples time only after the materialized lock returns. Keep the payload out of this query.</remarks>
+    /// projection samples time only after the materialized lock returns. Only a read owner requests the guarded payload.</remarks>
     /// <example>A deleted record on a supported schema returns no source. A missing version fails even for that record.</example>
     private async Task<FinitePublicationRow?> LockFinitePublicationAsync(DbConnection connection, DbTransaction transaction,
-        MessageReservation reservation, string lockClause, CancellationToken token)
+        MessageReservation reservation, string lockClause, CancellationToken token, bool readBody = false)
     {
         await using DbCommand command = Command(connection, transaction, $"""
             WITH installed AS MATERIALIZED
@@ -195,21 +188,20 @@ public sealed partial class PostgreSqlMessagingStore
                 SELECT {InlineVersionSql} AS version
             ), locked AS MATERIALIZED
             (
-                SELECT outgoing.message_id,outgoing.route_alias,outgoing.digest,outgoing.encoded_length,outgoing.state,
-                    outgoing.reservation_owner,outgoing.reservation_version,outgoing.reserved_until,outgoing.envelope IS NOT NULL AS has_payload,
-                    outgoing.expiry_recorded_at,outgoing.expiry_admission_sequence,outgoing.expiry_admitted_owner,outgoing.expiry_admitted_version,
-                    outgoing.expiry_admitted_at,outgoing.expiry_last_disposition,outgoing.expiry_last_not_invoked_reason,outgoing.expiry_last_outcome_at,
-                    outgoing.expiry_confirmation_observed,outgoing.expiry_uncertainty_observed,{DeliveryExpiryColumns("outgoing")}
+                SELECT {FiniteLockColumns}{(readBody ? ",outgoing.envelope" : "")}
                 FROM {Outbox} AS outgoing
                 WHERE outgoing.record_id=@id AND outgoing.application=@application AND outgoing.environment=@environment
                     AND outgoing.expiry_policy_id IS NOT NULL
                     AND (SELECT version FROM installed)=@schema_version
                 {lockClause}
             )
-            SELECT locked.*,clock_timestamp() AS observed_at,installed.version
-            FROM installed LEFT JOIN locked ON true
+            {(readBody ? FiniteReadProjection : FiniteWriteProjection)}
             """);
         AddFiniteIdentity(command, reservation);
+        if (readBody)
+        {
+            AddFiniteReadFence(command, reservation);
+        }
         await using DbDataReader reader = await ExecuteContractReaderAsync(connection, transaction, command, 32, token, finite: true).ConfigureAwait(false);
         if (reader.IsDBNull(0))
         {
@@ -223,7 +215,7 @@ public sealed partial class PostgreSqlMessagingStore
             reader.IsDBNull(15) ? null : (MessagePublicationNotInvokedReason)reader.GetInt16(15), ExpiryTime(reader, 16),
             reader.GetBoolean(17), reader.GetBoolean(18),
             ReadDeliveryExpiry(reader, 19) ?? throw new InvalidDataException("Retained finite source metadata is unavailable."),
-            Time(reader, 31));
+            Time(reader, 31), readBody && !reader.IsDBNull(33) ? ReadEnvelopeBytes(reader, 3, 33) : null);
     }
 
     /// <summary>Reports a pre-expiry schema that PostgreSQL rejects while parsing the guarded lock.</summary>
@@ -275,13 +267,11 @@ public sealed partial class PostgreSqlMessagingStore
         MessageOutboxState State, Guid? Owner, long Version, DateTimeOffset? ReservedUntil, bool HasPayload, DateTimeOffset? ExpiryRecordedAt,
         long Sequence, Guid? AdmittedOwner, long? AdmittedVersion, DateTimeOffset? AdmittedAt, MessagePublicationDisposition? LastDisposition,
         MessagePublicationNotInvokedReason? LastNotInvoked, DateTimeOffset? LastOutcomeAt,
-        bool ConfirmationObserved, bool UncertaintyObserved, MessageDeliveryExpiry Expiry, DateTimeOffset ObservedAt)
+        bool ConfirmationObserved, bool UncertaintyObserved, MessageDeliveryExpiry Expiry, DateTimeOffset ObservedAt, byte[]? EligibleEnvelope)
     {
         internal bool Matches(MessageReservation reservation)
             => MessageId == reservation.MessageId && Route == reservation.Destination.RouteAlias && Digest.Equals(reservation.Digest)
-                && EncodedLength == reservation.EncodedLength && reservation.Purpose == MessageRecordPurpose.Application
-                && reservation.Destination.ReplyRoute is null && reservation.ProcessingKey is null && reservation.TargetSubscription is null
-                && reservation.DeliveryOrdinal == 1 && reservation.Generation == 0 && Expiry == reservation.DeliveryExpiry;
+                && EncodedLength == reservation.EncodedLength && IsFiniteEvent(reservation) && Expiry == reservation.DeliveryExpiry;
 
         internal bool IsExpired(DateTimeOffset now) => ExpiryRecordedAt is not null || now >= Expiry.DeadlineUtc;
 

@@ -469,16 +469,27 @@ public sealed partial class PostgreSqlMessagingStore : IMessagingStore, IMessage
         {
             return null;
         }
-        int length = reader.GetInt32(0);
+        return DecodeEnvelope(ReadEnvelopeBytes(reader, 0, 1));
+    }
+
+    /// <summary>Validates the retained length before allocating the body for either publication path.</summary>
+    private static byte[] ReadEnvelopeBytes(DbDataReader reader, int lengthColumn, int envelopeColumn)
+    {
+        int length = reader.GetInt32(lengthColumn);
         if (length is < 1 || length > StorageLimits.MaximumEnvelopeBytes)
         {
             throw new InvalidDataException("Retained messaging envelope length is corrupt.");
         }
-        byte[] body = reader.GetFieldValue<byte[]>(1);
+        return reader.GetFieldValue<byte[]>(envelopeColumn);
+    }
+
+    /// <summary>Decodes a retained envelope after its declared length and read authority have been checked.</summary>
+    private static EncodedMessage DecodeEnvelope(byte[] body)
+    {
         if (!MessageWire.TryDecode(body, out EncodedMessage? encoded, out _, StorageLimits))
         {
             throw new InvalidDataException("Retained messaging envelope is corrupt.");
         }
-        return encoded;
+        return encoded!;
     }
 }

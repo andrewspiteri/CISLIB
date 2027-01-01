@@ -35,7 +35,7 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
             Assert.AreEqual(reservation.Digest, body.Body!.Digest);
             Assert.AreEqual(TransactionOutcome.Committed, (await read.CommitAsync()).Outcome);
         }
-        AssertLockAndFollowUp("FOR SHARE", "SELECT encoded_length,envelope");
+        AssertLockAndFollowUp("FOR SHARE", null);
         MessagePublicationAdmission admission = await AdmitCommittedAsync(fixture, reservation);
         AssertLockAndFollowUp("FOR UPDATE", "UPDATE");
         MessagePublicationOutcomeResult result = await RecordCommittedAsync(fixture, admission, new(MessagePublicationDisposition.Confirmed));
@@ -44,13 +44,16 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
         AssertLockAndFollowUp("FOR UPDATE", "UPDATE");
         Assert.IsTrue((await ReadAsync(fixture, fixture.Store, receipt)).DeliveryExpiry!.ConfirmationObserved);
 
-        void AssertLockAndFollowUp(string mode, string next)
+        void AssertLockAndFollowUp(string mode, string? next)
         {
-            Assert.HasCount(2, commands);
+            Assert.HasCount(next is null ? 1 : 2, commands);
             StringAssert.Contains(commands[0], fixture.Table("schema_version"));
             StringAssert.Contains(commands[0], fixture.Table("outbox"));
             StringAssert.Contains(commands[0], mode);
-            StringAssert.StartsWith(commands[1], next);
+            if (next is not null)
+            {
+                StringAssert.StartsWith(commands[1], next);
+            }
             commands.Clear();
         }
     }
