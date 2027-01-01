@@ -1,0 +1,120 @@
+using System.Data;
+using CIS.Messaging;
+using CIS.Transactions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace CIS.Tests.IntegrationTests.Messaging;
+
+public sealed partial class PostgresMessageDeliveryExpiryTests
+{
+    /// <summary>A rejected caller must receive no payload from PostgreSQL, even if the public result discards it.</summary>
+    /// <example>A lease extended by one .NET tick rounds to the stored microsecond but is a different fence.</example>
+    [TestMethod]
+    public async Task RejectedFiniteReadsNeverTransferTheEncodedEnvelope()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(1))]);
+        EncodedMessage message = PostgresMessageFixture.Message();
+        await StageCommittedAsync(fixture, message);
+        MessageReservation item = await ReserveCommittedAsync(fixture);
+        MessageDeliveryExpiry expiry = item.DeliveryExpiry!;
+        var later = new MessageDeliveryExpiry(expiry.PolicyId, expiry.PolicyVersion, expiry.PolicyFingerprint,
+            expiry.ConfigurationRevision, expiry.Window, expiry.ExpiryMetadataRetention, expiry.DatabaseRecordedAtUtc.AddSeconds(1),
+            expiry.DeadlineUtc.AddSeconds(1), expiry.MetadataDeadlineUtc!.Value.AddSeconds(1))
+        {
+            StoreAlias = expiry.StoreAlias,
+            Contract = expiry.Contract
+        };
+        var changed = new MessageDeliveryExpiry(expiry.PolicyId, expiry.PolicyVersion, expiry.PolicyFingerprint,
+            "deployment-v2", expiry.Window, expiry.ExpiryMetadataRetention, expiry.DatabaseRecordedAtUtc,
+            expiry.DeadlineUtc, expiry.MetadataDeadlineUtc)
+        {
+            StoreAlias = expiry.StoreAlias,
+            Contract = expiry.Contract
+        };
+        MessageReservation[] stale =
+        [
+            item with { MessageId = Guid.NewGuid() },
+            item with { Destination = new("Different") },
+            item with { Owner = Guid.NewGuid() },
+            item with { Version = item.Version + 1 },
+            item with { ExpiresAtUtc = item.ExpiresAtUtc.AddTicks(1) },
+            item with { ExpiresAtUtc = item.ExpiresAtUtc.AddSeconds(1) },
+            item with { Digest = new MessageDigest(new byte[32]) },
+            item with { EncodedLength = item.EncodedLength + 1 },
+            item with { Purpose = MessageRecordPurpose.Retry },
+            item with { TargetSubscription = "Other" },
+            item with { DeliveryOrdinal = 2 },
+            item with { Generation = 1 },
+            item with { DeliveryExpiry = later },
+            item with { DeliveryExpiry = changed },
+            item with { DeliveryExpiry = expiry with { StoreAlias = "Other" } },
+            item with { DeliveryExpiry = expiry with { Contract = new("country.updated", 2) } },
+            item with { DeliveryExpiry = expiry with { Contract = new("other.event", 1) } }
+        ];
+        var payloads = ObserveReturnedBytes(fixture);
+        foreach (MessageReservation candidate in stale)
+        {
+            await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging");
+            MessagePublicationBodyRead read = await fixture.Store.ReadReservedPublicationAsync(owner.Context, candidate);
+            Assert.AreEqual(MessagePublicationBodyDisposition.StaleFence, read.Disposition);
+            Assert.IsNull(read.Body);
+            Assert.IsEmpty(payloads);
+            Assert.IsTrue((await owner.RollbackAsync()).RollbackConfirmed);
+        }
+
+        await using ILocalTransaction active = await fixture.Factory.BeginAsync("Messaging");
+        MessagePublicationBodyRead body = await fixture.Store.ReadReservedPublicationAsync(active.Context, item);
+        Assert.AreEqual(MessagePublicationBodyDisposition.Available, body.Disposition);
+        CollectionAssert.AreEqual(message.CopyBytes(), payloads.Single());
+        Assert.IsTrue((await active.RollbackAsync()).RollbackConfirmed);
+    }
+
+    /// <summary>The clock sampled after the share lock controls whether PostgreSQL can send the body.</summary>
+    [TestMethod]
+    public async Task FiniteReadThatWaitsAcrossExpiryReturnsNoBytes()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromSeconds(2))]);
+        MessageStageReceipt receipt = await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessageReservation item = await ReserveCommittedAsync(fixture);
+        var payloads = ObserveReturnedBytes(fixture);
+        await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging");
+        MessagePublicationBodyRead body = await CrossDeadlineUnderLockAsync(fixture, receipt, owner.Context,
+            () => fixture.Store.ReadReservedPublicationAsync(owner.Context, item));
+        Assert.AreEqual(MessagePublicationBodyDisposition.Expired, body.Disposition);
+        Assert.IsNull(body.Body);
+        Assert.IsEmpty(payloads);
+        Assert.IsTrue((await owner.RollbackAsync()).RollbackConfirmed);
+    }
+
+    /// <summary>Inspect the native result before the store reads it. Only the envelope can exceed a 32-byte digest.</summary>
+    /// <remarks>Each intercepted command executes once on its real transaction. The copied result keeps the database clock and locks intact.</remarks>
+    private static List<byte[]> ObserveReturnedBytes(PostgresMessageFixture fixture)
+    {
+        var payloads = new List<byte[]>();
+        fixture.Boundary.ExecuteReaderOverride = async (command, behavior, token) =>
+        {
+            await using var native = await command.ExecuteReaderAsync(behavior, token);
+            var results = new DataTable();
+            for (int i = 0; i < native.FieldCount; i++)
+            {
+                var column = results.Columns.Add(native.GetName(i), native.GetFieldType(i));
+                if (column.DataType == typeof(DateTime))
+                {
+                    column.DateTimeMode = DataSetDateTime.Utc;
+                }
+            }
+
+            while (await native.ReadAsync(token))
+            {
+                var values = new object[native.FieldCount];
+                native.GetValues(values);
+                payloads.AddRange(values.OfType<byte[]>().Where(bytes => bytes.Length > 32));
+                results.Rows.Add(values);
+            }
+            return results.CreateDataReader();
+        };
+        return payloads;
+    }
+}
