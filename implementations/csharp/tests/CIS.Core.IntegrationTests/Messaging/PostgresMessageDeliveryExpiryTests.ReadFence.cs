@@ -99,6 +99,28 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
         Assert.IsTrue((await owner.RollbackAsync()).RollbackConfirmed);
     }
 
+    /// <summary>The inclusive storage bounds remain representable. Mismatched metadata still fails the immutable fence.</summary>
+    /// <example>A result claiming the maximum size for a smaller envelope must return no body without faulting the owner.</example>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(MessagingLimits.MaximumSupportedPayloadBytes + MessagingLimits.MaximumMetadataBytes)]
+    public async Task ReadDistinguishesLegalLengthBoundariesFromCorruptLengths(int length)
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromMinutes(2))]);
+        await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessageReservation item = await ReserveCommittedAsync(fixture);
+        Assert.AreNotEqual(length, item.EncodedLength);
+        var observed = ObserveReturnedBytes(fixture, length);
+        await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging");
+        MessagePublicationBodyRead result = await fixture.Store.ReadReservedPublicationAsync(owner.Context, item);
+        Assert.AreEqual(MessagePublicationBodyDisposition.StaleFence, result.Disposition);
+        Assert.IsNull(result.Body);
+        Assert.HasCount(1, observed);
+        Assert.IsFalse(owner.Context.IsRollbackOnly);
+        Assert.IsTrue((await owner.RollbackAsync()).RollbackConfirmed);
+    }
+
     /// <summary>Missing eligible content never produces a usable read, even when the remaining metadata is correct.</summary>
     [TestMethod]
     public async Task MissingBodyAfterEligibilityReturnsContentUnavailable()

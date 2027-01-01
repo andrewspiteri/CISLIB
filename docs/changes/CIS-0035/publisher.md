@@ -240,3 +240,49 @@ These SQL controls do not replace C# mutation testing.
 | coverage2/run.trx | `5fcc7fe1984d9d8ad767f9a6192757870512c7364bbd40fc0984f6c227bf36b5` |
 | coverage2 Cobertura XML | `7495183ae6e0561baacc272f85a2c4cf2a9961506225d3809f258d5e440cf365` |
 | activation/run.trx | `eb27bcb923fa17bc49abcc1ebc71dacbd6483b25acbf87b93c6aef1771d7dd2d` |
+
+### C# mutation checks
+
+Stryker 4.16.0 ran from `implementations/csharp/src/CIS.Core` with
+`CisMutationTesting=true`, Release, VSTest, Complete mutation level,
+per-test coverage, one worker and the normal 90% break threshold. The
+first selection used eight integration cases and the provider ranges
+listed above, expressed as character spans for the pinned files.
+The entire new projection file was included. The report classified
+91 of 96 eligible mutants as killed (94.79%), with five survivors, zero
+timeouts and zero errors. This is scoped evidence. Stryker also
+instrumented unrelated code while compiling. The global rollbacks for
+non-compiling mutations do not count as kills. Within the projection
+file nine generated mutations failed to compile and one enclosing block
+was ignored by Stryker. None was credited to the score.
+
+| Source | Killed / eligible | Survivors |
+|---|---:|---|
+| ExpiryRead | 62/64 | Two printable-character boundary substitutions on the store alias. Space and tilde are outside the installed alias grammar. |
+| ExpiryAdmission | 19/20 | One continuation-context Boolean on the read await. The broader suite separately exercises the caller synchronization context. |
+| Shared reader and decoder | 10/12 | Two inclusive length boundaries. |
+
+The initial decoder result exposed a test gap. A malformed native result
+can claim a representable size different from the expected one. The new
+cases inject exactly 1 and 1,064,960 bytes as the declared size without
+altering the database. Those values must reach the immutable fence check
+and return StaleFence. The existing zero and oversized cases still require
+InvalidDataException and rollback-only ownership.
+
+The focused rerun covered the same twelve shared decoder mutations
+with ten native cases. All 12 were killed, with zero survivors, zero
+timeouts and zero errors. The full 96-mutant selection was not repeated.
+A standalone no-dependencies test invocation during the Stryker rebuild
+could not find the Core reference assembly and did not execute. After
+the mutation run, the ordinary build with project references restored
+the native test assembly. All four boundary cases passed the strict
+service report check. The test-only follow-ups left shipping sources
+unchanged.
+
+| Private local artifact | SHA-256 |
+|---|---|
+| stryker2.json configuration | `689d3d18d620e8bf429ed0e6b19dd790e2a2fc22683b8516363fac6f2a3363d1` |
+| First Stryker report | `139b81a557b3ed8c1a5453a0571288d7048b5285fec771b5119a605b3e6b7316` |
+| decoder.json configuration | `63034dba91f2a5eeb0977c160bc78de5bd0ca5764a5b77b3001f69da52dbd9bb` |
+| Focused decoder Stryker report | `49b041cac5c43d1dcd7ed323b96c6f32ba7463c9caca48d2cf746a69331b558b` |
+| bounds-final/run.trx | `ce1e0f92e4edfd459d8a2b81d870290b1b6a1371e3b47c076d5efb9713e4199a` |
