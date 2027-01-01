@@ -99,6 +99,78 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
         Assert.IsTrue((await owner.RollbackAsync()).RollbackConfirmed);
     }
 
+    /// <summary>Missing eligible content never produces a usable read, even when the remaining metadata is correct.</summary>
+    [TestMethod]
+    public async Task MissingBodyAfterEligibilityReturnsContentUnavailable()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromMinutes(2))]);
+        await StageCommittedAsync(fixture, PostgresMessageFixture.Message());
+        MessageReservation item = await ReserveCommittedAsync(fixture);
+        var observed = ObserveReturnedBytes(fixture, omitEnvelope: true);
+        await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging");
+        MessagePublicationBodyRead result = await fixture.Store.ReadReservedPublicationAsync(owner.Context, item);
+        Assert.AreEqual(MessagePublicationBodyDisposition.ContentUnavailable, result.Disposition);
+        Assert.IsNull(result.Body);
+        Assert.IsEmpty(observed);
+        Assert.IsTrue((await owner.RollbackAsync()).RollbackConfirmed);
+    }
+
+    /// <summary>A pending confirmation must settle before the reader projects the envelope.</summary>
+    /// <example>Commit suppresses the bytes. Rollback leaves the same protected reservation readable.</example>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ReadWaitsForSettlementBeforeInspectingTheLockedTuple(bool commit)
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: true,
+            expiryBindings: [Binding(TimeSpan.FromMinutes(2))]);
+        EncodedMessage message = PostgresMessageFixture.Message();
+        await StageCommittedAsync(fixture, message);
+        MessageReservation item = await ReserveCommittedAsync(fixture);
+        MessagePublicationAdmission admission = await AdmitCommittedAsync(fixture, item);
+        await using ILocalTransaction settlement = await fixture.Factory.BeginAsync("Messaging");
+        var update = new MessagePublicationOutcomeUpdate(admission, new(MessagePublicationDisposition.Confirmed));
+        var prepared = await fixture.Store.RecordPublicationOutcomeAsync(settlement.Context, update);
+        Assert.AreEqual(MessagePublicationSchedulingDisposition.Updated, prepared.Scheduling);
+
+        await using ILocalTransaction reader = await fixture.Factory.BeginAsync("Messaging");
+        int backend = await fixture.BackendAsync(reader.Context);
+        var payloads = ObserveReturnedBytes(fixture);
+        Task<MessagePublicationBodyRead> pending = fixture.Store.ReadReservedPublicationAsync(reader.Context, item);
+        try
+        {
+            await fixture.WaitForLockAsync(backend);
+            Assert.IsFalse(pending.IsCompleted);
+            Assert.IsEmpty(payloads);
+        }
+        finally
+        {
+            if (commit)
+            {
+                Assert.AreEqual(TransactionOutcome.Committed, (await settlement.CommitAsync()).Outcome);
+            }
+            else
+            {
+                Assert.IsTrue((await settlement.RollbackAsync()).RollbackConfirmed);
+            }
+        }
+
+        MessagePublicationBodyRead observed = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        if (commit)
+        {
+            Assert.AreEqual(MessagePublicationBodyDisposition.StaleFence, observed.Disposition);
+            Assert.IsNull(observed.Body);
+            Assert.IsEmpty(payloads);
+        }
+        else
+        {
+            Assert.AreEqual(MessagePublicationBodyDisposition.Available, observed.Disposition);
+            CollectionAssert.AreEqual(message.CopyBytes(), payloads.Single());
+        }
+        Assert.IsTrue((await reader.RollbackAsync()).RollbackConfirmed);
+    }
+
     /// <summary>The clock sampled after the share lock controls whether PostgreSQL can send the body.</summary>
     [TestMethod]
     public async Task FiniteReadThatWaitsAcrossExpiryReturnsNoBytes()
@@ -119,7 +191,7 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
 
     /// <summary>Inspect the native result before the store reads it. Only the envelope can exceed a 32-byte digest.</summary>
     /// <remarks>Each intercepted command executes once on its real transaction. The copied result keeps the database clock and locks intact.</remarks>
-    private static List<byte[]> ObserveReturnedBytes(PostgresMessageFixture fixture, int? corruptLength = null)
+    private static List<byte[]> ObserveReturnedBytes(PostgresMessageFixture fixture, int? corruptLength = null, bool omitEnvelope = false)
     {
         var payloads = new List<byte[]>();
         fixture.Boundary.ExecuteReaderOverride = async (command, behavior, token) =>
@@ -142,6 +214,10 @@ public sealed partial class PostgresMessageDeliveryExpiryTests
                 if (corruptLength is { } length)
                 {
                     values[native.GetOrdinal("encoded_length")] = length;
+                }
+                if (omitEnvelope)
+                {
+                    values[native.GetOrdinal("eligible_envelope")] = DBNull.Value;
                 }
                 payloads.AddRange(values.OfType<byte[]>().Where(bytes => bytes.Length > 32));
                 results.Rows.Add(values);

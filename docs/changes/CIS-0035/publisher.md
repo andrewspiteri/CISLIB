@@ -122,3 +122,121 @@ and installer were unchanged.
 This is provider attribution and pre-change regression evidence. A matched
 consumer comparison and failure-path qualification are required before
 selecting a change. L050 remains open.
+
+## Guarded body candidate
+
+The [projection and parameters](../../../implementations/csharp/src/CIS.Core/Messaging/PostgreSql/PostgreSqlMessagingStore.ExpiryRead.cs)
+at `574c22be632a0f5370600fa253cb4e05ce922924` extend the read owner only.
+PostgreSQL projects the body from the same materialized locked tuple,
+avoiding a second lookup under an earlier statement snapshot. One
+post-lock clock observation governs both the returned metadata and CASE
+expression. Caller shape, lease precision, binary digest, immutable lifetime,
+route, contract, store, state, authorization fence and lack of prior
+confirmation must all agree before PostgreSQL returns the envelope.
+The store checks exact metadata, length, decoded bytes and digest.
+The v2 path and the acquisition and completion of each owner remain
+unchanged. No migration, DDL, package version, index or dependency pin changed.
+
+The statement still carries the version and activation guard and uses
+the original migration fallback. Admission and settlement retain their
+metadata-only locks and guarded writes. Combining those statements
+would require reproducing the current duplicate, expiry, retry,
+uncertainty and late evidence classifications while verifying exactly
+which mutation happened. Both retain a primary-key lookup, trigger and
+independent commit. No equivalent single-dispatch write was demonstrated
+in this experiment.
+
+### Local comparison
+
+Each run used the same five rollback trials per statement and plan mode
+and ten sampled owner calls per stage and size. The candidate needed 140
+plans after the body lookup was removed. Results below include all three
+local screens. The intermediate implementation still relied on the validated
+reservation and length equality for the size check. The final implementation
+also validates the declared length immediately before materializing bytes.
+In the intermediate run even the unchanged 600-row generic reserve took
+41.793 ms and its commit 28.344 ms, compared with 9.366 and 6.724 ms on
+the baseline. This host variability prevents interpreting the local
+client medians as a causal throughput effect.
+
+| Rows | Version | Read commands | Shared hits | WAL bytes | Custom plan / execution ms | Generic plan / execution ms | Call / rollback ms |
+|---|---|---:|---:|---:|---|---|---|
+| 200 | Pinned | 2 | 5 + 2 | 54 + 0 | 0.709 + 0.312 / 0.479 + 0.144 | 0.616 + 0.242 / 0.498 + 0.151 | 6.444 / 1.905 |
+| 200 | Intermediate | 1 | 5 | 54 | 0.775 / 0.533 | 0.752 / 0.536 | 10.803 / 7.063 |
+| 200 | Final | 1 | 5 | 54 | 0.695 / 0.402 | 0.691 / 0.417 | 5.084 / 2.904 |
+| 600 | Pinned | 2 | 6 + 3 | 54 + 0 | 0.617 + 0.255 / 0.381 + 0.119 | 0.566 + 0.236 / 0.382 + 0.129 | 7.517 / 1.997 |
+| 600 | Intermediate | 1 | 6 | 54 | 0.862 / 0.569 | 0.783 / 0.571 | 14.808 / 19.290 |
+| 600 | Final | 1 | 6 | 54 | 0.751 / 0.522 | 0.728 / 0.423 | 5.065 / 2.554 |
+
+The plus signs separate the medians of distinct statements. At 600 rows
+the custom execution time alone did not improve. Planning and shared
+buffer visits declined. Both plan modes kept the schema and outbox
+primary keys, with zero median physical reads. Neither read invoked a
+trigger. The reservation, admission and settlement writes retained their
+trigger, command counts and WAL medians. PostgreSQL CPU time and the cost
+of each individual constraint were not independently measured here.
+An integrated decision requires matched Ledger observations.
+
+### Candidate verification
+
+The Release build completed without warnings and the scoped whitespace
+verification passed. Both versions passed the 92 offline publisher and
+expiry cases. The intermediate PostgreSQL run passed 26 expiry cases
+and the probe. The final provider passed 28 expiry cases and the probe.
+This includes the injected zero and oversized native result length
+before decode, invalid alias claims, lease rounding and post-lock expiry.
+
+| Private local artifact | SHA-256 |
+|---|---|
+| candidate1.json | `4214dddbb43d3c0147749eaf4ebdfd8285842a4eeaa7ffb43cd45b28306e62f9` |
+| candidate2.json | `c7836ca3c5c7907e00fd2f18e2a113c64f01743046e413847fde23e06c7fd699` |
+| candidate2/run.trx | `34126cdf8d89d861ee5c171f10359129336ac72a96de4b5f759d1dc1ad7d861f` |
+| final-unit/run.trx | `440e0690cfdc3415b2d73dab23e7d777851d58d159b5d88b448ef3794750de99` |
+
+### Safety and quality checks
+
+The first combined collector run passed its 32 PostgreSQL cases. Seven
+TLS RabbitMQ tests stopped before publishing because selecting only
+the shipping collector bypassed the ordinary service-test identity.
+The rerun imported the unchanged shipping collector into the existing
+strict service profile. The identity guard and all production settings
+stayed in place. The complete rerun passed the repository service
+report check with 42 passed, zero failed, zero skipped. It covered
+31 expiry cases including two real lock waits for confirmed and rolled-back
+settlement, three migration cases, a private native guard mutation probe
+and seven TLS RabbitMQ cases. The latter exercised ordering, stop,
+requeue with preserved bytes and ordinal, acknowledgement, unroutable
+publication and broker application restart. These are native provider
+checks, separate from a funded Ledger run.
+
+An additional [activation check](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageOnlineMigrationTests.cs)
+extended the fresh runtime login case. The deployed role claimed the actual
+finite event, denied a mismatched fence and read the exact digest from a
+new owner. Its focused repeat passed the native report check. The original
+application and security settings were retained.
+
+Scoped shipping coverage used the repository Cobertura collector and
+the provider revision above. The full new projection file reached 55/55
+executable lines and 28/28 branches. Read and lock change ranges in
+`PostgreSqlMessagingStore.ExpiryAdmission.cs` (27–28, 47–52, 185–199,
+201–204, 218, 274) reached 27/27 and 8/8. The shared decoder ranges
+in `PostgreSqlMessagingStore.cs` (472–494) reached 9/9 and 6/6.
+The combined 91/91 and 42/42 apply to those ranges only.
+
+The private native SQL probe changed one predicate at a time in a
+disposable PostgreSQL read owner. For 20 mismatched bindings the original
+projection returned no bytes and removing the corresponding predicate
+exposed the exact original bytes. For five live eligibility predicates,
+the normal projection returned the exact bytes and negating the tested
+predicate suppressed them. All 25 mutations were detected. The test
+rolled back the read owner and kept real locking and schema validation.
+These SQL controls do not replace C# mutation testing.
+
+| Private local artifact | SHA-256 |
+|---|---|
+| SqlMutants.cs | `2122690bb2fac57c4acc4ad66fcf1d8a419ab36f2581e15c437f6290cf57524e` |
+| mutation.targets | `dbc7f7b80d3f2220bf5814294f9fe155a5f6b95aaa570c2d2d5b79ed1f93614f` |
+| coverage.runsettings | `9995d5f9f6d5cbc792627e298852647067e90f6ce78986970b9b64e00fc77ce8` |
+| coverage2/run.trx | `5fcc7fe1984d9d8ad767f9a6192757870512c7364bbd40fc0984f6c227bf36b5` |
+| coverage2 Cobertura XML | `7495183ae6e0561baacc272f85a2c4cf2a9961506225d3809f258d5e440cf365` |
+| activation/run.trx | `eb27bcb923fa17bc49abcc1ebc71dacbd6483b25acbf87b93c6aef1771d7dd2d` |

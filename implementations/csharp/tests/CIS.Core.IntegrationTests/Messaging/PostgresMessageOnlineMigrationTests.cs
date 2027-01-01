@@ -193,7 +193,39 @@ public sealed partial class PostgresMessageOnlineMigrationTests
                 DeliveryExpiryBindings = [new(Application, Environment, "Messaging", Route, new("country.updated", 1),
                     new("retention", 1, TimeSpan.FromSeconds(2)), "revision-one")]
             });
-            Assert.IsNotNull((await StageAsync(runtime, producer, Application)).DeliveryExpiry);
+            MessageStageReceipt staged = await StageAsync(runtime, producer, Application);
+            Assert.IsNotNull(staged.DeliveryExpiry);
+            MessageReservation selected;
+            await using (ILocalTransaction claim = await runtime.Factory.BeginAsync("Messaging"))
+            {
+                selected = (await producer.ReserveForPublicationAsync(claim.Context,
+                    new(Application, Environment, Guid.NewGuid())
+                    {
+                        StoreAlias = "Messaging"
+                    })).Single();
+                Assert.AreEqual(staged.RecordId, selected.RecordId);
+                Assert.AreEqual(TransactionOutcome.Committed, (await claim.CommitAsync()).Outcome);
+            }
+
+            // Both reads must negotiate the activation guard on their own owners, including the stale fence.
+            await using (ILocalTransaction stale = await runtime.Factory.BeginAsync("Messaging"))
+            {
+                MessagePublicationBodyRead denied = await producer.ReadReservedPublicationAsync(stale.Context,
+                    selected with
+                    {
+                        Owner = Guid.NewGuid()
+                    });
+                Assert.AreEqual(MessagePublicationBodyDisposition.StaleFence, denied.Disposition);
+                Assert.IsNull(denied.Body);
+                Assert.IsTrue((await stale.RollbackAsync()).RollbackConfirmed);
+            }
+            await using (ILocalTransaction owner = await runtime.Factory.BeginAsync("Messaging"))
+            {
+                MessagePublicationBodyRead body = await producer.ReadReservedPublicationAsync(owner.Context, selected);
+                Assert.AreEqual(MessagePublicationBodyDisposition.Available, body.Disposition);
+                Assert.AreEqual(selected.Digest, body.Body!.Digest);
+                Assert.IsTrue((await owner.RollbackAsync()).RollbackConfirmed);
+            }
             Assert.IsTrue((await plan.PrepareAsync(fixture.Source, runtime.Source)).Succeeded);
         }
         finally
