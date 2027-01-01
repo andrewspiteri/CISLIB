@@ -291,13 +291,26 @@ public sealed partial class PostgreSqlMessagingStore
         ValidateContext(context);
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
+            // Only a newly inserted claim can have version one. Scheduling a handoff, redriving
+            // or attaching a terminal reply advances the version. Recheck both empty anchors
+            // after handler work and avoid firing UPDATE OF reply_id for a no-op assignment.
+            bool originalWithoutReply = completion is { ExpectedVersion: 1, ReplyRecordId: null };
+            string assignment = originalWithoutReply ? string.Empty : "reply_id=@reply, ";
+            string anchors = originalWithoutReply ? "handoff_id IS NULL AND reply_id IS NULL" : $"""
+                (@reply IS NULL OR EXISTS(SELECT 1 FROM {Outbox} AS reply WHERE reply.record_id=@reply AND reply.purpose=3
+                    AND reply.processing_application=@application AND reply.processing_environment=@environment
+                    AND reply.application=@application AND reply.environment=@environment AND reply.staged_xid=pg_current_xact_id()
+                    AND reply.subscription=@subscription AND reply.original_message_id=@message AND reply.reply_to_message_id=@message
+                    AND reply.ordinal=@ordinal AND reply.generation=@generation AND reply.rejection_id IS NULL))
+                """;
+
             await using DbCommand command = Command(connection, transaction, $"""
                 WITH installed AS MATERIALIZED
                 (
                     SELECT {InlineVersionSql} AS version
                 ), completed AS
                 (
-                    UPDATE {Processing} SET state=1, reply_id=@reply, version=version+1, updated_at=clock_timestamp(),
+                    UPDATE {Processing} SET state=1, {assignment}version=version+1, updated_at=clock_timestamp(),
                         payload_expires=CASE WHEN payload_retention_micros IS NULL THEN NULL
                             ELSE clock_timestamp()+payload_retention_micros*INTERVAL '1 microsecond' END,
                         protection_expires=CASE WHEN protection_retention_micros IS NULL THEN NULL
@@ -306,17 +319,17 @@ public sealed partial class PostgreSqlMessagingStore
                         AND version<9223372036854775807 AND ordinal=@ordinal AND generation=@generation
                         AND operation_binding IS NOT DISTINCT FROM @binding
                         AND EXISTS (SELECT 1 FROM installed WHERE version=@schema_version)
-                        AND (@reply IS NULL OR EXISTS(SELECT 1 FROM {Outbox} AS reply WHERE reply.record_id=@reply AND reply.purpose=3
-                            AND reply.processing_application=@application AND reply.processing_environment=@environment
-                            AND reply.application=@application AND reply.environment=@environment AND reply.staged_xid=pg_current_xact_id()
-                            AND reply.subscription=@subscription AND reply.original_message_id=@message AND reply.reply_to_message_id=@message
-                            AND reply.ordinal=@ordinal AND reply.generation=@generation AND reply.rejection_id IS NULL))
+                        AND {anchors}
                     RETURNING true AS secured
                 )
                 SELECT installed.version, completed.secured FROM installed LEFT JOIN completed ON true
                 """);
             AddKey(command, completion.Key);
-            Parameter(command, "reply", DbType.Guid, completion.ReplyRecordId);
+            if (!originalWithoutReply)
+            {
+                Parameter(command, "reply", DbType.Guid, completion.ReplyRecordId);
+            }
+
             Parameter(command, "version", DbType.Int64, completion.ExpectedVersion);
             Parameter(command, "ordinal", DbType.Int32, completion.ExpectedOrdinal);
             Parameter(command, "generation", DbType.Int32, completion.Generation);
