@@ -1,0 +1,974 @@
+{
+  "providerParent": "25b4a828ce5f0d2f5ad968e350ff073e712cccb8",
+  "arm": "candidate",
+  "profileSha256": "b1a0b086025bb9c1669bb77a515e8e279f52b9bd0614e75c3eaef817ec3cc39d",
+  "processingSha256": "de494882bfe10b39e6b6d3f3fe2ef2b1f3edc7560025c056e8657aa66ca0bc90",
+  "scope": "PG 18.7 Testcontainers, 12 rollback probes per cell, prepared EXPLAIN ANALYZE. Medians use calls 6-12. First five trials retained privately. Wall, broker and commit time excluded.",
+  "rawSha256": {
+    "candidate.trx": "9f0f520167b73385e7e0b92ff058e25eefcc6842a48e6e6d7f8aa8c27125f508",
+    "receipt-True.json": "e9725fbd78a4da8566ebd3f95becbc76bf61343c9bc744ca78fe4b7e2894c66d",
+    "receipt-False.json": "bcb828e8454f2378f53cde25bb42a28f5be226b2d1f29d8cca99a284d06fe2d7"
+  },
+  "cells": [
+    {
+      "limited": true,
+      "retained": 200,
+      "analyzed": false,
+      "mode": "auto",
+      "medians": {
+        "claim": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 51.0,
+          "executeUs": 677.0,
+          "sharedHits": 40,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 200,
+          "anchorUs": 114.0
+        },
+        "charge": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 25.0,
+          "executeUs": 216.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 38.0,
+          "executeUs": 568.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 200,
+      "analyzed": false,
+      "mode": "force_custom_plan",
+      "medians": {
+        "claim": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 550.0,
+          "executeUs": 951.0,
+          "sharedHits": 18,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 351.0
+        },
+        "charge": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 148.0,
+          "executeUs": 193.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 385.0,
+          "executeUs": 622.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 167,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 200,
+      "analyzed": false,
+      "mode": "force_generic_plan",
+      "medians": {
+        "claim": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 50.0,
+          "executeUs": 761.0,
+          "sharedHits": 40,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 200,
+          "anchorUs": 105.0
+        },
+        "charge": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 24.0,
+          "executeUs": 216.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 40.0,
+          "executeUs": 623.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 167,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 200,
+      "analyzed": true,
+      "mode": "auto",
+      "medians": {
+        "claim": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 52.0,
+          "executeUs": 723.0,
+          "sharedHits": 11,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 99.0
+        },
+        "charge": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 25.0,
+          "executeUs": 258.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 42.0,
+          "executeUs": 625.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 200,
+      "analyzed": true,
+      "mode": "force_custom_plan",
+      "medians": {
+        "claim": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 471.0,
+          "executeUs": 1024.0,
+          "sharedHits": 18,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 381.0
+        },
+        "charge": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 155.0,
+          "executeUs": 225.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 382.0,
+          "executeUs": 592.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 167,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 200,
+      "analyzed": true,
+      "mode": "force_generic_plan",
+      "medians": {
+        "claim": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 50.0,
+          "executeUs": 760.0,
+          "sharedHits": 11,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 91.0
+        },
+        "charge": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 24.0,
+          "executeUs": 256.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 40.0,
+          "executeUs": 627.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 600,
+      "analyzed": false,
+      "mode": "auto",
+      "medians": {
+        "claim": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 51.0,
+          "executeUs": 697.0,
+          "sharedHits": 12,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 98.0
+        },
+        "charge": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 23.0,
+          "executeUs": 204.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 38.0,
+          "executeUs": 607.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 600,
+      "analyzed": false,
+      "mode": "force_custom_plan",
+      "medians": {
+        "claim": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 474.0,
+          "executeUs": 1149.0,
+          "sharedHits": 19,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 406.0
+        },
+        "charge": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 165.0,
+          "executeUs": 244.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 532.0,
+          "executeUs": 637.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 167,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 600,
+      "analyzed": false,
+      "mode": "force_generic_plan",
+      "medians": {
+        "claim": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 55.0,
+          "executeUs": 753.0,
+          "sharedHits": 12,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 101.0
+        },
+        "charge": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 25.0,
+          "executeUs": 242.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 41.0,
+          "executeUs": 767.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 600,
+      "analyzed": true,
+      "mode": "auto",
+      "medians": {
+        "claim": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 53.0,
+          "executeUs": 1003.0,
+          "sharedHits": 12,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 135.0,
+          "lastPlan": [
+            {
+              "node": "Seq Scan",
+              "relation": "schema_version",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 1
+            },
+            {
+              "node": "Seq Scan",
+              "relation": "storage_budget",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 1
+            },
+            {
+              "node": "ModifyTable",
+              "relation": "processing",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 10
+            }
+          ]
+        },
+        "charge": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 25.0,
+          "executeUs": 271.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0,
+          "lastPlan": [
+            {
+              "node": "ModifyTable",
+              "relation": "storage_budget",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 3
+            },
+            {
+              "node": "Seq Scan",
+              "relation": "storage_budget",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 1
+            }
+          ]
+        },
+        "complete": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 41.0,
+          "executeUs": 843.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0,
+          "lastPlan": [
+            {
+              "node": "Seq Scan",
+              "relation": "schema_version",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 1
+            },
+            {
+              "node": "ModifyTable",
+              "relation": "processing",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 7
+            },
+            {
+              "node": "Index Scan",
+              "relation": "processing",
+              "index": "processing_pkey",
+              "loops": 1,
+              "sharedHits": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 600,
+      "analyzed": true,
+      "mode": "force_custom_plan",
+      "medians": {
+        "claim": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 521.0,
+          "executeUs": 1013.0,
+          "sharedHits": 19,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 388.0
+        },
+        "charge": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 152.0,
+          "executeUs": 222.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 482.0,
+          "executeUs": 638.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 167,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": true,
+      "retained": 600,
+      "analyzed": true,
+      "mode": "force_generic_plan",
+      "medians": {
+        "claim": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 50.0,
+          "executeUs": 728.0,
+          "sharedHits": 12,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 90.0
+        },
+        "charge": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 23.0,
+          "executeUs": 207.0,
+          "sharedHits": 3,
+          "sharedReads": 0,
+          "walBytes": 72,
+          "outboxRows": 0,
+          "anchorUs": 0
+        },
+        "complete": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 38.0,
+          "executeUs": 588.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 167,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 200,
+      "analyzed": false,
+      "mode": "auto",
+      "medians": {
+        "claim": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 49.0,
+          "executeUs": 985.0,
+          "sharedHits": 40,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 200,
+          "anchorUs": 142.0
+        },
+        "complete": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 40.0,
+          "executeUs": 831.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 200,
+      "analyzed": false,
+      "mode": "force_custom_plan",
+      "medians": {
+        "claim": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 661.0,
+          "executeUs": 1350.0,
+          "sharedHits": 18,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 486.0
+        },
+        "complete": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 409.0,
+          "executeUs": 764.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 200,
+      "analyzed": false,
+      "mode": "force_generic_plan",
+      "medians": {
+        "claim": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 48.0,
+          "executeUs": 1099.0,
+          "sharedHits": 40,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 200,
+          "anchorUs": 132.0
+        },
+        "complete": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 37.0,
+          "executeUs": 754.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 167,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 200,
+      "analyzed": true,
+      "mode": "auto",
+      "medians": {
+        "claim": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 53.0,
+          "executeUs": 1119.0,
+          "sharedHits": 11,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 132.0
+        },
+        "complete": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 39.0,
+          "executeUs": 844.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 200,
+      "analyzed": true,
+      "mode": "force_custom_plan",
+      "medians": {
+        "claim": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 520.0,
+          "executeUs": 1393.0,
+          "sharedHits": 18,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 495.0
+        },
+        "complete": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 433.0,
+          "executeUs": 837.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 200,
+      "analyzed": true,
+      "mode": "force_generic_plan",
+      "medians": {
+        "claim": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 48.0,
+          "executeUs": 1064.0,
+          "sharedHits": 11,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 118.0
+        },
+        "complete": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 42.0,
+          "executeUs": 848.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 600,
+      "analyzed": false,
+      "mode": "auto",
+      "medians": {
+        "claim": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 46.0,
+          "executeUs": 876.0,
+          "sharedHits": 12,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 112.0
+        },
+        "complete": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 38.0,
+          "executeUs": 762.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 600,
+      "analyzed": false,
+      "mode": "force_custom_plan",
+      "medians": {
+        "claim": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 463.0,
+          "executeUs": 1013.0,
+          "sharedHits": 19,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 376.0
+        },
+        "complete": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 488.0,
+          "executeUs": 696.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 600,
+      "analyzed": false,
+      "mode": "force_generic_plan",
+      "medians": {
+        "claim": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 41.0,
+          "executeUs": 657.0,
+          "sharedHits": 12,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 71.0
+        },
+        "complete": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 37.0,
+          "executeUs": 666.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 600,
+      "analyzed": true,
+      "mode": "auto",
+      "medians": {
+        "claim": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 54.0,
+          "executeUs": 785.0,
+          "sharedHits": 12,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 101.0,
+          "lastPlan": [
+            {
+              "node": "Seq Scan",
+              "relation": "schema_version",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 1
+            },
+            {
+              "node": "Seq Scan",
+              "relation": "storage_budget",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 1
+            },
+            {
+              "node": "ModifyTable",
+              "relation": "processing",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 10
+            }
+          ]
+        },
+        "complete": {
+          "custom": 5,
+          "generic": 7,
+          "planUs": 42.0,
+          "executeUs": 708.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0,
+          "lastPlan": [
+            {
+              "node": "Seq Scan",
+              "relation": "schema_version",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 1
+            },
+            {
+              "node": "ModifyTable",
+              "relation": "processing",
+              "index": null,
+              "loops": 1,
+              "sharedHits": 7
+            },
+            {
+              "node": "Index Scan",
+              "relation": "processing",
+              "index": "processing_pkey",
+              "loops": 1,
+              "sharedHits": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 600,
+      "analyzed": true,
+      "mode": "force_custom_plan",
+      "medians": {
+        "claim": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 492.0,
+          "executeUs": 1091.0,
+          "sharedHits": 19,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 400.0
+        },
+        "complete": {
+          "custom": 12,
+          "generic": 0,
+          "planUs": 522.0,
+          "executeUs": 683.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    },
+    {
+      "limited": false,
+      "retained": 600,
+      "analyzed": true,
+      "mode": "force_generic_plan",
+      "medians": {
+        "claim": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 51.0,
+          "executeUs": 798.0,
+          "sharedHits": 12,
+          "sharedReads": 0,
+          "walBytes": 887,
+          "outboxRows": 0,
+          "anchorUs": 106.0
+        },
+        "complete": {
+          "custom": 0,
+          "generic": 12,
+          "planUs": 44.0,
+          "executeUs": 709.0,
+          "sharedHits": 8,
+          "sharedReads": 0,
+          "walBytes": 166,
+          "outboxRows": 0,
+          "anchorUs": 0
+        }
+      }
+    }
+  ]
+}

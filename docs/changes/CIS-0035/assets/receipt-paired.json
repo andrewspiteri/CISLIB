@@ -1,0 +1,107 @@
+{
+  "source": "6002a42d6aac9d3afb0938a217b42e873b5d2f3b",
+  "profileSha256": "c4df1f3446f8aa20ee81f11908c5debdc9b0f0f4203d337b693df19212c0abc3",
+  "rawSha256": {
+    "paired.trx": "6ea7dbe95910524610b7f3041f2d6ffecbdbf17995182d728a0166146c417e24",
+    "receipt-paired.json": "45fa26e2d8d97eedcae0e87fdac50aca4f08d6e4855320fc30f24e9b45ffa018"
+  },
+  "scope": "One receiver session, 38 pairs per group, alternating order, 6 warm-up pairs then 32 retained. Execution and plan figures are PostgreSQL EXPLAIN medians. CPU, transaction commits and network excluded.",
+  "cells": [
+    {
+      "retained": 200,
+      "analyzed": false,
+      "mode": "auto",
+      "genericChecks": {
+        "planUs": 47.0,
+        "executeUs": 1195.0,
+        "sharedHits": 37.0,
+        "outboxRows": 200.0,
+        "walBytes": 166.0,
+        "anchorCalls": 1.0
+      },
+      "nullAnchors": {
+        "planUs": 46.0,
+        "executeUs": 879.5,
+        "sharedHits": 8.0,
+        "outboxRows": 0.0,
+        "walBytes": 166.0,
+        "anchorCalls": 0.0
+      },
+      "pairs": 32,
+      "medianPairDeltaUs": -270.5,
+      "fasterPairs": 26
+    },
+    {
+      "retained": 200,
+      "analyzed": false,
+      "mode": "force_custom_plan",
+      "genericChecks": {
+        "planUs": 483.0,
+        "executeUs": 1180.0,
+        "sharedHits": 15.0,
+        "outboxRows": 0.0,
+        "walBytes": 166.0,
+        "anchorCalls": 1.0
+      },
+      "nullAnchors": {
+        "planUs": 448.5,
+        "executeUs": 641.0,
+        "sharedHits": 8.0,
+        "outboxRows": 0.0,
+        "walBytes": 166.0,
+        "anchorCalls": 0.0
+      },
+      "pairs": 32,
+      "medianPairDeltaUs": -564.0,
+      "fasterPairs": 31
+    },
+    {
+      "retained": 600,
+      "analyzed": true,
+      "mode": "auto",
+      "genericChecks": {
+        "planUs": 41.0,
+        "executeUs": 788.5,
+        "sharedHits": 8.0,
+        "outboxRows": 0.0,
+        "walBytes": 166.0,
+        "anchorCalls": 1.0
+      },
+      "nullAnchors": {
+        "planUs": 39.5,
+        "executeUs": 563.5,
+        "sharedHits": 8.0,
+        "outboxRows": 0.0,
+        "walBytes": 166.0,
+        "anchorCalls": 0.0
+      },
+      "pairs": 32,
+      "medianPairDeltaUs": -199.5,
+      "fasterPairs": 27
+    },
+    {
+      "retained": 600,
+      "analyzed": true,
+      "mode": "force_custom_plan",
+      "genericChecks": {
+        "planUs": 445.5,
+        "executeUs": 1129.5,
+        "sharedHits": 15.0,
+        "outboxRows": 0.0,
+        "walBytes": 166.0,
+        "anchorCalls": 1.0
+      },
+      "nullAnchors": {
+        "planUs": 427.0,
+        "executeUs": 649.5,
+        "sharedHits": 8.0,
+        "outboxRows": 0.0,
+        "walBytes": 166.0,
+        "anchorCalls": 0.0
+      },
+      "pairs": 32,
+      "medianPairDeltaUs": -415.5,
+      "fasterPairs": 31
+    }
+  ]
+}

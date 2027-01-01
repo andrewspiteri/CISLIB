@@ -1,0 +1,163 @@
+{
+  "scope": "Provider-only PostgreSQL Testcontainers with fixed-width synthetic inputs, no platform payments or broker work. 200 committed setup rows, then 400 committed rows per isolated schema. Widths and snapshot duration are diagnostic sensitivities. Plans are not observations from an Ubuntu cohort.",
+  "cells": [
+    {
+      "mode": "fresh",
+      "widthAtSetup": 1912.0,
+      "widthAtEnd": 1912.0,
+      "pagesAtSetup": 101,
+      "pagesAtEnd": 301,
+      "hotUpdates": 400,
+      "indexPlans": 400,
+      "average": {
+        "hits": 8,
+        "records": 2,
+        "bytes": 162.03
+      }
+    },
+    {
+      "mode": "vacuum",
+      "widthAtSetup": 1912.0,
+      "widthAtEnd": 1912.0,
+      "pagesAtSetup": 101,
+      "pagesAtEnd": 251,
+      "hotUpdates": 400,
+      "indexPlans": 400,
+      "average": {
+        "hits": 8,
+        "records": 2.0,
+        "bytes": 162.17
+      }
+    },
+    {
+      "mode": "empty",
+      "widthAtSetup": 1912.0,
+      "widthAtEnd": 1912.0,
+      "pagesAtSetup": 101,
+      "pagesAtEnd": 301,
+      "hotUpdates": 400,
+      "indexPlans": 0,
+      "average": {
+        "hits": 206,
+        "records": 2.5,
+        "bytes": 191.04
+      }
+    },
+    {
+      "mode": "oddfresh",
+      "widthAtSetup": 1576.0,
+      "widthAtEnd": 1576.0,
+      "pagesAtSetup": 51,
+      "pagesAtEnd": 151,
+      "hotUpdates": 400,
+      "indexPlans": 400,
+      "average": {
+        "hits": 8,
+        "records": 2.5,
+        "bytes": 194.02
+      }
+    },
+    {
+      "mode": "oddvacuum",
+      "widthAtSetup": 1576.0,
+      "widthAtEnd": 1576.0,
+      "pagesAtSetup": 51,
+      "pagesAtEnd": 144,
+      "hotUpdates": 375,
+      "indexPlans": 400,
+      "average": {
+        "hits": 8.5,
+        "records": 2.65,
+        "bytes": 301.69
+      }
+    },
+    {
+      "mode": "oddheap",
+      "widthAtSetup": 1576.0,
+      "widthAtEnd": 1576.0,
+      "pagesAtSetup": 51,
+      "pagesAtEnd": 151,
+      "hotUpdates": 400,
+      "indexPlans": 0,
+      "average": {
+        "hits": 105.75,
+        "records": 2.75,
+        "bytes": 207.54
+      }
+    },
+    {
+      "mode": "snapshot-wide",
+      "widthAtSetup": 1912.0,
+      "widthAtEnd": 1912.0,
+      "pagesAtSetup": 101,
+      "pagesAtEnd": 301,
+      "hotUpdates": 400,
+      "indexPlans": 400,
+      "average": {
+        "hits": 8,
+        "records": 2,
+        "bytes": 162.02
+      }
+    },
+    {
+      "mode": "snapshot-heap",
+      "widthAtSetup": 1576.0,
+      "widthAtEnd": 1576.0,
+      "pagesAtSetup": 80,
+      "pagesAtEnd": 240,
+      "hotUpdates": 320,
+      "indexPlans": 0,
+      "average": {
+        "hits": 167.0,
+        "records": 2.61,
+        "bytes": 516.02
+      }
+    },
+    {
+      "mode": "snapshot-index",
+      "widthAtSetup": 1576.0,
+      "widthAtEnd": 1576.0,
+      "pagesAtSetup": 80,
+      "pagesAtEnd": 240,
+      "hotUpdates": 320,
+      "indexPlans": 400,
+      "average": {
+        "hits": 9.6,
+        "records": 2.61,
+        "bytes": 516.21
+      }
+    },
+    {
+      "mode": "snapshot-mixed",
+      "widthAtSetup": 1576.0,
+      "widthAtEnd": 1800.0,
+      "pagesAtSetup": 80,
+      "pagesAtEnd": 280,
+      "hotUpdates": 400,
+      "indexPlans": 400,
+      "average": {
+        "hits": 8,
+        "records": 2,
+        "bytes": 162.02
+      }
+    }
+  ],
+  "rawSha256": {
+    "heap/heap-fresh.json": "7e8c7d70cbd92f0461207c3dde85fa2d795d70bef42e310000641f027095ceaa",
+    "heap/heap-vacuum.json": "b381a67ef22e001278581195418016027654544f56daf4b0e8f3285e17d9058f",
+    "heap/heap-empty.json": "b255889a103d1c539031589053f08389787b867cc55ecd48119d757b95668520",
+    "heap/heap.trx": "d5f1f746c6df5181b0369039cec1cc6efef19e1758c02390b38d50fb7ae68157",
+    "heap/receipt-heap-probe.cs.txt": "c349a8acc3e7fc08842082548f01afb5c28594951f9ae53a41b446792b44724a",
+    "heap-odd/heap-oddfresh.json": "695d4869638cb8aa90245e4d2cd179038bd39f7d01fe0e12efde2b91b4cbcf98",
+    "heap-odd/heap-oddvacuum.json": "773bedaa5dc9dfb6867ef960f3f035c61c82e528deff49a42f2ee259ec4ffb84",
+    "heap-odd/heap-oddheap.json": "6681e0fd7a2be46646511223516b00db76158ef584432114c75404a7af8a7818",
+    "heap-odd/heap-odd.trx": "385f8fdabdc0f48f68a576862cbe608b80b616bb631dea9bf4b67e5a5120708a",
+    "heap-odd/receipt-heap-probe.cs.txt": "390cacab7cba5e883179e07f823d17d6f7f2226dd811c008e35dff4010eed7b9",
+    "heap-snapshot/heap-snapshot-wide.json": "c70a59723a7635d65b05731826d6ae0b9f4840f4d511a5f59a49d1bcb76ac93c",
+    "heap-snapshot/heap-snapshot-heap.json": "c7bea2d32c58a529c9b1b19a906d71d2f1efcac9bf6e0700f0658593abc13ada",
+    "heap-snapshot/heap-snapshot-index.json": "485c11fecc27cbd81e9b7720418bf649803709b48bb6a61f316ef257d95a25e5",
+    "heap-snapshot/heap-snapshot-mixed.json": "52d96c1b1517a3157ee2b551f7cee360d976a39c3b80a45ad056621ef58a3167",
+    "heap-snapshot/heap-snapshot.trx": "4fe4ded1f4f58bac7764b000d67de870793dd1e7860eb53f54a15b0b7c2e3d93",
+    "heap-snapshot/receipt-heap-probe.cs.txt": "9f347a313229ab5168458f859e81295dc1216c41e38d52f879d2e398cedda2c8"
+  }
+}

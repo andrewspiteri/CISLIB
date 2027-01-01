@@ -502,6 +502,11 @@ public sealed class PostgresMessageStoreTests
             new(attempt.Key, claim.Record.Version, 1, ReplyRecordId: outgoing.RecordId)));
         Assert.AreEqual(TransactionOutcome.Committed, (await owner.CommitAsync()).Outcome);
         await using ILocalTransaction other = await fixture.Factory.BeginAsync("Messaging");
+        // A successful guard alone does not establish that the reply pointer survived the commit.
+        MessageProcessingRecord? retained = await fixture.Store.ReadProcessingAsync(other.Context, attempt.Key);
+        Assert.IsNotNull(retained);
+        Assert.AreEqual(MessageProcessingDisposition.Handled, retained.Disposition);
+        Assert.AreEqual(outgoing.RecordId, retained.ReplyRecordId);
         Assert.IsFalse(await fixture.Store.CompleteProcessingAsync(other.Context,
             new(attempt.Key, claim.Record.Version, 1, ReplyRecordId: outgoing.RecordId)));
     }

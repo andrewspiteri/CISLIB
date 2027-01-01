@@ -1,0 +1,313 @@
+{
+  "provider": "6002a42d6aac9d3afb0938a217b42e873b5d2f3b",
+  "scope": "Overlapping local provider selections. Cases are not additive. The two Rabbit cleanup failures also ran in the coverage pass on a fresh service.",
+  "trx": {
+    "control-neighbours": {
+      "trxSha256": "285e026e0edd110e5f38fbb0de8963510c72a565cc4978ed578ae2e854dbe816",
+      "total": 104,
+      "passed": 104,
+      "failed": []
+    },
+    "candidate-primary": {
+      "trxSha256": "41fdf519c0980caca958f19cddd35897b4f41adb5b9e0b81a5df5a81c292351b",
+      "total": 122,
+      "passed": 122,
+      "failed": []
+    },
+    "unit": {
+      "trxSha256": "d4c0c4226cb8d7b3cb7b36b230129d50e35be16f291005a6c3359fc854b5c8f0",
+      "total": 332,
+      "passed": 332,
+      "failed": []
+    },
+    "rabbit": {
+      "trxSha256": "8d1694b5465c6e6e8d0c78ae47bbe614dfab0597b80bc24525438e24d69e9c4f",
+      "total": 23,
+      "passed": 21,
+      "failed": [
+        "TwoLiveCallerEndpointsAndAResponderGeneratedChangedDigestDenialCannotCrossComplete",
+        "ActualBrokerConsumerCancellationRemainsVisibleWithoutStartingAnotherRecoveryOwner"
+      ]
+    },
+    "coverage": {
+      "trxSha256": "72aa67b781fe5736fbc862325051ba869d6ee9f848a716abf3e92d04c344ac48",
+      "total": 76,
+      "passed": 76,
+      "failed": []
+    },
+    "paired": {
+      "trxSha256": "6ea7dbe95910524610b7f3041f2d6ffecbdbf17995182d728a0166146c417e24",
+      "total": 1,
+      "passed": 1,
+      "failed": []
+    },
+    "candidate": {
+      "trxSha256": "9f0f520167b73385e7e0b92ff058e25eefcc6842a48e6e6d7f8aa8c27125f508",
+      "total": 2,
+      "passed": 2,
+      "failed": []
+    }
+  },
+  "coberturaSha256": "cbec90d0efc72aaa6af249ccba8e0a8ebe90338a3ed5ab109b8466eb3ef335db",
+  "coverageConfigurationSha256": "9995d5f9f6d5cbc792627e298852647067e90f6ce78986970b9b64e00fc77ce8",
+  "coverage": {
+    "file": {
+      "lines": 299,
+      "allLines": 313,
+      "branches": 130,
+      "allBranches": 160
+    },
+    "completion": {
+      "lines": 57,
+      "allLines": 58,
+      "branches": 17,
+      "allBranches": 18
+    },
+    "changed": {
+      "lines": 35,
+      "allLines": 35,
+      "branches": 10,
+      "allBranches": 10
+    },
+    "lineNumbers": {
+      "completion": "275..339",
+      "changed": "297..331"
+    }
+  },
+  "mutation": {
+    "version": "4.16.0",
+    "profile": {
+      "project": "CIS.Core.csproj",
+      "test-projects": [
+        "../../tests/CIS.Core.IntegrationTests/CIS.Core.IntegrationTests.csproj"
+      ],
+      "test-case-filter": "FullyQualifiedName~PostgresMessageCompletionTests|FullyQualifiedName~PostgresMessageStoreTests.CompletionRequiresItsOwnClaimAndAnActualLinkedReplyInTheSameTransaction",
+      "test-runner": "vstest",
+      "target-framework": "net10.0",
+      "configuration": "Release",
+      "mutate": [
+        "**/PostgreSqlMessagingStore.Processing.cs{16132..18638}"
+      ],
+      "mutation-level": "Complete",
+      "coverage-analysis": "off",
+      "reporters": [
+        "json",
+        "html",
+        "progress"
+      ],
+      "concurrency": 1,
+      "break-on-initial-test-failure": true,
+      "disable-bail": true,
+      "additional-timeout": 10000,
+      "thresholds": {
+        "high": 100,
+        "low": 90,
+        "break": 90
+      }
+    },
+    "selection": "Mutants whose location lies in the changed no-reply completion span. Times out count against the score. No kill credit for ignored or compilation failures.",
+    "runs": [
+      {
+        "reportSha256": "8eacec0be74778842700363e949ff939806eaf092c8b3238d1f43b9e1344c80b",
+        "totals": {
+          "Killed": 12,
+          "Survived": 2,
+          "Ignored": 1
+        },
+        "scorePercent": 85.71,
+        "mutants": [
+          {
+            "id": "36797",
+            "line": 297,
+            "mutator": "Equality mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36798",
+            "line": 298,
+            "mutator": "Conditional (true) mutation",
+            "status": "Survived"
+          },
+          {
+            "id": "36799",
+            "line": 298,
+            "mutator": "Conditional (false) mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36800",
+            "line": 298,
+            "mutator": "String mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36801",
+            "line": 298,
+            "mutator": "String mutation",
+            "status": "Survived"
+          },
+          {
+            "id": "36802",
+            "line": 299,
+            "mutator": "Conditional (true) mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36803",
+            "line": 299,
+            "mutator": "Conditional (false) mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36804",
+            "line": 299,
+            "mutator": "String mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36805",
+            "line": 299,
+            "mutator": "String mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36806",
+            "line": 307,
+            "mutator": "String mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36807",
+            "line": 327,
+            "mutator": "Statement mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36808",
+            "line": 328,
+            "mutator": "LogicalNotExpression to un-LogicalNotExpression mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36809",
+            "line": 329,
+            "mutator": "Block removal mutation",
+            "status": "Ignored"
+          },
+          {
+            "id": "36810",
+            "line": 330,
+            "mutator": "Statement mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36811",
+            "line": 330,
+            "mutator": "String mutation",
+            "status": "Killed"
+          }
+        ]
+      },
+      {
+        "reportSha256": "d75bbe46e25b321314f3c8bd6cc24d1cbeb38590063685ced0985b1fa923a06c",
+        "totals": {
+          "Killed": 14,
+          "Ignored": 1
+        },
+        "scorePercent": 100.0,
+        "mutants": [
+          {
+            "id": "36797",
+            "line": 297,
+            "mutator": "Equality mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36798",
+            "line": 298,
+            "mutator": "Conditional (true) mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36799",
+            "line": 298,
+            "mutator": "Conditional (false) mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36800",
+            "line": 298,
+            "mutator": "String mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36801",
+            "line": 298,
+            "mutator": "String mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36802",
+            "line": 299,
+            "mutator": "Conditional (true) mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36803",
+            "line": 299,
+            "mutator": "Conditional (false) mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36804",
+            "line": 299,
+            "mutator": "String mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36805",
+            "line": 299,
+            "mutator": "String mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36806",
+            "line": 307,
+            "mutator": "String mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36807",
+            "line": 327,
+            "mutator": "Statement mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36808",
+            "line": 328,
+            "mutator": "LogicalNotExpression to un-LogicalNotExpression mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36809",
+            "line": 329,
+            "mutator": "Block removal mutation",
+            "status": "Ignored"
+          },
+          {
+            "id": "36810",
+            "line": 330,
+            "mutator": "Statement mutation",
+            "status": "Killed"
+          },
+          {
+            "id": "36811",
+            "line": 330,
+            "mutator": "String mutation",
+            "status": "Killed"
+          }
+        ]
+      }
+    ]
+  }
+}
