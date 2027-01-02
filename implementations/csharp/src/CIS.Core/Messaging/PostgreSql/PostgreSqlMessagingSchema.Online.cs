@@ -101,8 +101,7 @@ public static partial class PostgreSqlMessagingSchema
                 {
                     Verify = VerifyWriterFenceAsync
                 },
-                new(AnchorLookupStep, ReadResource(AnchorLookupScript),
-                    (context, token) => ExecuteMigrationAsync(context, ReadSql(AnchorLookupScript, context.Schema), token))
+                new(AnchorLookupStep, ReadResource(AnchorLookupScript), ApplyAnchorLookupAsync)
                 {
                     Verify = VerifyAnchorLookupAsync
                 }
@@ -173,6 +172,8 @@ public static partial class PostgreSqlMessagingSchema
         await VerifyDefaultsAsync(context, ExpiryDefaults, token).ConfigureAwait(false);
         await VerifyExpiryChecksAsync(context, validated, token).ConfigureAwait(false);
         await VerifyExpiryTriggersAsync(context, token).ConfigureAwait(false);
+        // Verify a legacy function before the owner gate can grant it owner execution.
+        await VerifyAnchorRoutineAsync(context, allowExpansion: true, allowLegacyInvoker: true, token).ConfigureAwait(false);
     }
 
     private static Task VerifyExpiryChecksAsync(PostgreSqlMigrationContext context, bool validated, CancellationToken token)
@@ -311,25 +312,49 @@ public static partial class PostgreSqlMessagingSchema
             ("key_body", packaged.Split("$owner_lock_key$", StringSplitOptions.None)[1]));
     }
 
-    /// <summary>Verify the installed lookup still checks every populated anchor independently of caller row visibility.</summary>
-    private static Task VerifyAnchorLookupAsync(PostgreSqlMigrationContext context, CancellationToken token)
+    /// <summary>Upgrade only a recognized guard under the deployment transaction, before recording the new step.</summary>
+    /// <remarks>The expansion and the offline installer can supply different original bodies. By this point
+    /// the owner gate must already protect both. Never repair an unknown routine by overwriting it.</remarks>
+    private static async Task ApplyAnchorLookupAsync(PostgreSqlMigrationContext context, CancellationToken token)
     {
-        string packaged = ReadSql(AnchorLookupScript, context.Schema).Replace("\r\n", "\n", StringComparison.Ordinal);
+        await VerifyExpiryTriggersAsync(context, token).ConfigureAwait(false);
+        await VerifyAnchorRoutineAsync(context, allowExpansion: true, allowLegacyInvoker: false, token).ConfigureAwait(false);
+        await ExecuteMigrationAsync(context, ReadSql(AnchorLookupScript, context.Schema), token).ConfigureAwait(false);
+    }
+
+    /// <summary>Once the step is recorded, only the new lookup body is valid.</summary>
+    private static Task VerifyAnchorLookupAsync(PostgreSqlMigrationContext context, CancellationToken token)
+        => VerifyAnchorRoutineAsync(context, allowExpansion: false, allowLegacyInvoker: false, token);
+
+    /// <summary>Require the outbox owner's exact guard and fixed search path for every populated reference.</summary>
+    /// <remarks>Only the historical offline installation and initial expansion used caller rights.
+    /// Recognize that state only before owner preparation and without any outbox row policy.</remarks>
+    private static Task VerifyAnchorRoutineAsync(PostgreSqlMigrationContext context, bool allowExpansion,
+        bool allowLegacyInvoker, CancellationToken token)
+    {
+        string Body(string resource) => ReadSql(resource, context.Schema).Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split("$guard_finite_source_anchor$", StringSplitOptions.None)[1];
+
+        string current = Body(AnchorLookupScript);
         return RequireAsync(context, """
             SELECT EXISTS (
                 SELECT 1 FROM pg_proc AS routine
                 JOIN pg_language AS language ON language.oid=routine.prolang
                 JOIN pg_class AS relation ON relation.oid=to_regclass(@outbox)
                 WHERE routine.oid=to_regprocedure(@guard) AND routine.proowner=relation.relowner
-                    AND NOT relation.relforcerowsecurity AND routine.prosecdef
-                    AND routine.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+                    AND NOT relation.relforcerowsecurity
+                    AND ((routine.prosecdef AND routine.proconfig=ARRAY['search_path=pg_catalog, pg_temp'])
+                        OR (@legacy AND NOT routine.prosecdef AND routine.proconfig IS NULL
+                            AND NOT relation.relrowsecurity AND to_regclass(@activation) IS NULL))
                     AND language.lanname='plpgsql' AND routine.prokind='f' AND routine.provolatile='v'
                     AND routine.prorettype='trigger'::regtype AND NOT routine.proretset
-                    AND replace(routine.prosrc,E'\r\n',E'\n')=@guard_body)
+                    AND NOT routine.proisstrict AND NOT routine.proleakproof AND routine.proparallel='u'
+                    AND replace(routine.prosrc,E'\r\n',E'\n') IN (@guard_body,@accepted_body))
             """, "Messaging finite-source anchor guard does not match the packaged contract.", token,
             ("outbox", Relation(context.Schema, "outbox")),
             ("guard", Relation(context.Schema, "guard_finite_source_anchor") + "()"),
-            ("guard_body", packaged.Split("$guard_finite_source_anchor$", StringSplitOptions.None)[1]));
+            ("legacy", allowLegacyInvoker), ("activation", Relation(context.Schema, "delivery_expiry_activation")),
+            ("guard_body", current), ("accepted_body", allowExpansion ? Body(ExpandScript) : current));
     }
 
     private static Task VerifyOwnerPolicyAsync(PostgreSqlMigrationContext context, string relation, string finite, CancellationToken token)

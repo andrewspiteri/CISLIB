@@ -1,3 +1,11 @@
+---
+title: Testing messaging consumers
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.messaging.testing
+---
+
 # Testing messaging consumers
 
 For [Audit](../audit/README.md), `ScriptedAuditWriter` supplies bounded public
@@ -28,7 +36,8 @@ The existing named integration fixtures establish different facts:
 | --- | --- |
 | [PostgreSQL store](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageStoreTests.cs) | Original-context SQL atomicity, uniqueness, fences and retained responsibility. |
 | [Finite source expiry](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageDeliveryExpiryTests.cs) | Schema v3, deadlines sampled under native locks, real commit with simulated acknowledgment loss, independent cleanup and quota. Directly supplied outcomes are scripted broker facts. |
-| [Receiver anchor guard](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageOnlineMigrationTests.Anchor.cs) | PostgreSQL relation locks before and after the online upgrade, fresh and adopted v3 stores, finite handoff and reply rejection under row security, and guard drift detection. |
+| [Receiver anchor guard](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageOnlineMigrationTests.Anchor.cs) | Count nested guard reads for native claim and completion. Isolate trigger locks in separate transactions. Check fresh and adopted stores, missing references, ordinary pairs and hidden finite records. |
+| [Receiver anchor recovery](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/PostgresMessageOnlineMigrationTests.AnchorRecovery.cs) | Reject drift before granting owner rights or replacing a routine. Roll back interrupted replacement and resume without changing earlier checksums. |
 | [Publication](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/MessagePublicationIntegrationTests.cs) | Real broker acceptance and immutable wire, including finite payload cutoff and a controlled lost-result seam after actual acceptance. |
 | [Native RabbitMQ](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/RabbitMqTransportTests.cs) | TLS/principal authority, actual confirms/manual settlement, queue bounds and owned broker restart. |
 | [Dispatch](../../../implementations/csharp/tests/CIS.Core.IntegrationTests/Messaging/MessageDispatchIntegrationTests.cs) | Concurrent native deliveries, unkeyed SQL effects, independent subscriptions and actual Operations replay. |

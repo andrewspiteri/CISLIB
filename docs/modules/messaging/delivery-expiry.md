@@ -197,6 +197,18 @@ and verifies the owner, fixed search path and body. Existing trigger bindings,
 schema markers and applied migration checksums stay intact. A fresh offline v3
 installation already includes the same lookup rule.
 
+Run the offline installer as the table owner. Its guard executes with the
+owner's visibility and a fixed `pg_catalog, pg_temp` search path. The online
+plan checks the guard and trigger bindings before it grants owner execution
+or replaces the function. An older invoker guard is recognized only before
+owner preparation on a store without outbox row security. An unexpected body,
+owner, search path or binding stops preparation. Investigate the discrepancy
+before retrying. An interrupted replacement rolls back with its history entry.
+
+Applications that seal their own schema and package manifest must follow
+their own installation procedure. Do not apply generic feature preparation
+to a sealed Ledger installation. Keep its matching package with its data.
+
 For example, claiming and completing a notification without a handoff or reply
 leaves both references null. The receiver guard can return without reading the
 outbox on both writes. A populated handoff or reply still requires checking
