@@ -105,6 +105,41 @@ store initializes it and repeats both checks in a fresh statement, including
 when another transaction won the initialization race. Only a successful
 insert consumes the corresponding storage capacity.
 
+### Prepared plans for receipt completion
+
+A connection can first prepare the conditional receipt update while the
+processing table occupies a single page. A sequential scan is reasonable then.
+Reusing that plan after thousands of other receipts arrive can make the same
+update read almost every heap page.
+
+[PostgreSQL receipt handling](../../../implementations/csharp/src/CIS.Core/Messaging/PostgreSql/PostgreSqlMessagingStore.Processing.cs)
+uses two command texts for this one update. A successful insert or retry
+acquisition observes the size of the processing heap in its existing SQL call.
+At or above 128 KiB, the store adds a fixed table alias to the update. A driver
+that keys its statement cache by text can prepare a new plan for the larger
+table. Both texts use the same parameters, conditions and return contract.
+For example, one Npgsql session can keep its original plan for a new store
+and prepare a second one after the processing heap has grown to 16 ordinary
+8 KiB pages.
+
+The observation is a weak association with the exact participant in this
+store instance. It cannot keep the owner alive. No database handle, receipt
+key or financial result is retained. A fresh owner without a growth observation
+uses the original text. Multiple claims on one participant keep the larger
+plan once observed. A missing or stale observation can affect planning only.
+Every completion still requires the installed schema, exact receipt key,
+Ready state, claiming transaction, expected version, ordinal, generation,
+operation binding and any required staged reply. A failed conditional update
+returns false. There is no second attempt with weaker predicates.
+
+No schema upgrade, index, refresh, extra SQL round trip or change to
+transaction isolation is required. The runtime role must be able to execute
+the standard PostgreSQL function `pg_catalog.pg_relation_size(regclass)`.
+Check this permission on installations that restrict built-in functions.
+The size is the main heap in bytes, excluding indexes and TOAST. The switch
+is a planning heuristic. It cannot force an index, limit the number of retained
+receipts or replace ordinary PostgreSQL maintenance.
+
 ### Lock order for finite storage
 
 A fresh inbox claim charges the local storage budget before invoking the handler.

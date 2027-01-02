@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 using CIS.Transactions;
 using CIS.Transactions.AdoNet;
 
@@ -7,6 +8,24 @@ namespace CIS.Messaging.PostgreSql;
 
 public sealed partial class PostgreSqlMessagingStore
 {
+    // At 16 standard PostgreSQL pages, give completion a fresh prepared statement instead of
+    // retaining a sequential scan chosen at first use on a nearly empty processing table.
+    // The value changes only the UPDATE alias. No receipt or transaction fact is cached.
+    private const int CompletionPlanBytes = 128 * 1024;
+    private static readonly object GrownMarker = new();
+    private readonly ConditionalWeakTable<ILocalTransactionContext, object> grownProcessing = new();
+
+    /// <summary>Remember a size observation only for this exact participant and store.</summary>
+    /// <remarks>The weak key cannot extend owner lifetime. Missing or stale hints have no effect
+    /// on the conditional write, including for retries and multiple claims in one transaction.</remarks>
+    private void ObserveProcessingSize(ILocalTransactionContext context, bool grown)
+    {
+        if (grown)
+        {
+            grownProcessing.GetValue(context, static _ => GrownMarker);
+        }
+    }
+
     /// <inheritdoc />
     public Task<MessageProcessingRecord?> ReadProcessingAsync(ILocalTransactionContext context, MessageProcessingKey key,
         CancellationToken cancellationToken = default)
@@ -63,6 +82,7 @@ public sealed partial class PostgreSqlMessagingStore
             }
             if (inserted.Row is not null)
             {
+                ObserveProcessingSize(context, inserted.Grown);
                 return new MessageProcessingClaim(MessageClaimDisposition.Acquired, row.Record);
             }
             if (row.Record.Disposition == MessageProcessingDisposition.Handled)
@@ -87,14 +107,20 @@ public sealed partial class PostgreSqlMessagingStore
                 await using DbCommand command = Command(connection, transaction, $"""
                     UPDATE {Processing} SET state=0, claim_xid=pg_current_xact_id(), version=version+1, updated_at=clock_timestamp()
                     WHERE {KeyPredicate} AND version=@version AND version<9223372036854775807
-                    RETURNING version
+                    RETURNING version, pg_catalog.pg_relation_size('{Processing}'::pg_catalog.regclass) >= {CompletionPlanBytes}
                     """);
                 AddKey(command, attempt.Key);
                 Parameter(command, "version", DbType.Int64, row.Record.Version);
-                if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not long)
+                await using (DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
                 {
-                    return new MessageProcessingClaim(MessageClaimDisposition.Corrupt, row.Record);
+                    if (!await reader.ReadAsync(token).ConfigureAwait(false) || reader.GetValue(0) is not long)
+                    {
+                        return new MessageProcessingClaim(MessageClaimDisposition.Corrupt, row.Record);
+                    }
+
+                    ObserveProcessingSize(context, reader.GetBoolean(1));
                 }
+
                 return new MessageProcessingClaim(MessageClaimDisposition.Acquired,
                     (await ReadProcessingRowAsync(connection, transaction, attempt.Key, false, token).ConfigureAwait(false))!.Record);
             }
@@ -103,7 +129,7 @@ public sealed partial class PostgreSqlMessagingStore
         }
     }
 
-    private readonly record struct ProcessingInsert(ProcessingRow? Row, bool Corrupt);
+    private readonly record struct ProcessingInsert(ProcessingRow? Row, bool Corrupt, bool Grown = false);
 
     /// <summary>Claims an original delivery in one command for an established owner on a fresh layout.</summary>
     /// <remarks>Only a missing budget needs initialization. If another transaction creates it first,
@@ -146,7 +172,10 @@ public sealed partial class PostgreSqlMessagingStore
                 (
                     {ProcessingInsertSql(projection, guard)}
                 )
-                SELECT claimed.*, deployment.installed, deployment.matches
+                SELECT claimed.*, deployment.installed, deployment.matches,
+                    CASE WHEN claimed.version IS NOT NULL
+                        THEN pg_catalog.pg_relation_size('{Processing}'::pg_catalog.regclass) >= {CompletionPlanBytes}
+                        ELSE false END
                 FROM deployment LEFT JOIN claimed ON true
                 """);
             BindProcessingInsert(command, attempt);
@@ -172,7 +201,7 @@ public sealed partial class PostgreSqlMessagingStore
             }
             try
             {
-                return new(DecodeProcessingRow(reader, attempt.Key), false);
+                return new(DecodeProcessingRow(reader, attempt.Key), false, reader.GetBoolean(17));
             }
             catch (InvalidDataException)
             {
@@ -291,13 +320,16 @@ public sealed partial class PostgreSqlMessagingStore
         ValidateContext(context);
         return context.UseAdoNetAsync(async (connection, transaction, token) =>
         {
+            // Different command texts partition the connection's statement cache. Both use the same
+            // predicates, return contract and single UPDATE, even if the table shrinks or a hint is absent.
+            string alias = grownProcessing.TryGetValue(context, out _) ? " AS grown_receipt" : string.Empty;
             await using DbCommand command = Command(connection, transaction, $"""
                 WITH installed AS MATERIALIZED
                 (
                     SELECT {InlineVersionSql} AS version
                 ), completed AS
                 (
-                    UPDATE {Processing} SET state=1, reply_id=@reply, version=version+1, updated_at=clock_timestamp(),
+                    UPDATE {Processing}{alias} SET state=1, reply_id=@reply, version=version+1, updated_at=clock_timestamp(),
                         payload_expires=CASE WHEN payload_retention_micros IS NULL THEN NULL
                             ELSE clock_timestamp()+payload_retention_micros*INTERVAL '1 microsecond' END,
                         protection_expires=CASE WHEN protection_retention_micros IS NULL THEN NULL
