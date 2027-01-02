@@ -18,6 +18,8 @@ public sealed class PostgresMessageClaimContinuationTests
     [DataRow("initialized")]
     [DataRow("conflict")]
     [DataRow("completion")]
+    [DataRow("retry-update")]
+    [DataRow("retry-read")]
     public async Task InboxParticipationDoesNotCaptureTheCallerContext(string phase)
     {
         await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync();
@@ -33,6 +35,21 @@ public sealed class PostgresMessageClaimContinuationTests
             Assert.AreEqual(MessageClaimDisposition.Acquired, originalClaim.Disposition);
             Assert.IsTrue(await fixture.Store.CompleteProcessingAsync(original.Context, new(attempt.Key, originalClaim.Record!.Version, 1)));
             Assert.AreEqual(TransactionOutcome.Committed, (await original.CommitAsync()).Outcome);
+        }
+        if (phase is "retry-update" or "retry-read")
+        {
+            await using ILocalTransaction original = await fixture.Factory.BeginAsync("Messaging");
+            MessageDispositionResult scheduled = await fixture.Store.SecureDispositionAsync(original.Context,
+                new(attempt, MessageProcessingDisposition.RetryScheduled, PostgresMessageFixture.Handoff(attempt), "messaging.test_failure"));
+            Assert.AreEqual(MessageDispositionResultKind.Secured, scheduled.Disposition);
+            Assert.AreEqual(TransactionOutcome.Committed, (await original.CommitAsync()).Outcome);
+
+            attempt = attempt with
+            {
+                DeliveryOrdinal = 2,
+                Purpose = MessageRecordPurpose.Retry,
+                HandoffRecordId = scheduled.HandoffRecordId
+            };
         }
 
         await using ILocalTransaction owner = await fixture.Factory.BeginAsync("Messaging");
@@ -53,9 +70,20 @@ public sealed class PostgresMessageClaimContinuationTests
                 ? DelayScalarAsync(command, token)
                 : Task.FromResult(command.ExecuteScalar());
         fixture.Boundary.ExecuteReaderOverride = (command, behavior, token) =>
-            IsDelayedReader(command.CommandText)
-                ? DelayReaderAsync(command, behavior, token)
-                : Task.FromResult(command.ExecuteReader(behavior));
+        {
+            if (!IsDelayedReader(command.CommandText))
+            {
+                return Task.FromResult(command.ExecuteReader(behavior));
+            }
+
+            // Separate waiting for the UPDATE command from waiting for its first RETURNING row.
+            if (phase == "retry-read")
+            {
+                return Task.FromResult<DbDataReader>(new DelayedRead(command.ExecuteReader(behavior), entered, release.Task));
+            }
+
+            return DelayReaderAsync(command, behavior, token);
+        };
         var caller = new TrackingCallerContext();
         SynchronizationContext? previous = SynchronizationContext.Current;
         Task pending;
@@ -97,6 +125,7 @@ public sealed class PostgresMessageClaimContinuationTests
             "initialized" => sql.Contains($"INSERT INTO {table}", StringComparison.Ordinal) && ++inserts == 2,
             "conflict" => sql.Contains(table, StringComparison.Ordinal) && sql.EndsWith("FOR UPDATE", StringComparison.Ordinal),
             "completion" => sql.Contains($"UPDATE {table}", StringComparison.Ordinal),
+            "retry-update" or "retry-read" => sql.Contains($"UPDATE {table} SET state=0", StringComparison.Ordinal),
             _ => false
         };
 
@@ -113,6 +142,54 @@ public sealed class PostgresMessageClaimContinuationTests
             await release.Task.WaitAsync(token).ConfigureAwait(false);
             return await command.ExecuteReaderAsync(behavior, token).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Hold the first asynchronous read until the caller has actually suspended. Keep the provider's real row.</summary>
+    private sealed class DelayedRead(DbDataReader reader, TaskCompletionSource<SynchronizationContext?> entered, Task release)
+        : DbDataReader
+    {
+        public override async Task<bool> ReadAsync(CancellationToken cancellationToken)
+        {
+            entered.TrySetResult(SynchronizationContext.Current);
+            await release.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        public override object this[int ordinal] => reader[ordinal];
+        public override object this[string name] => reader[name];
+        public override int Depth => reader.Depth;
+        public override int FieldCount => reader.FieldCount;
+        public override bool HasRows => reader.HasRows;
+        public override bool IsClosed => reader.IsClosed;
+        public override int RecordsAffected => reader.RecordsAffected;
+        public override bool NextResult() => reader.NextResult();
+        public override bool Read() => reader.Read();
+        public override void Close() => reader.Close();
+        public override ValueTask DisposeAsync() => reader.DisposeAsync();
+        public override System.Collections.IEnumerator GetEnumerator() => reader.GetEnumerator();
+        public override string GetName(int ordinal) => reader.GetName(ordinal);
+        public override int GetOrdinal(string name) => reader.GetOrdinal(name);
+        public override object GetValue(int ordinal) => reader.GetValue(ordinal);
+        public override int GetValues(object[] values) => reader.GetValues(values);
+        public override bool IsDBNull(int ordinal) => reader.IsDBNull(ordinal);
+        public override Type GetFieldType(int ordinal) => reader.GetFieldType(ordinal);
+        public override string GetDataTypeName(int ordinal) => reader.GetDataTypeName(ordinal);
+        public override bool GetBoolean(int ordinal) => reader.GetBoolean(ordinal);
+        public override byte GetByte(int ordinal) => reader.GetByte(ordinal);
+        public override char GetChar(int ordinal) => reader.GetChar(ordinal);
+        public override DateTime GetDateTime(int ordinal) => reader.GetDateTime(ordinal);
+        public override decimal GetDecimal(int ordinal) => reader.GetDecimal(ordinal);
+        public override double GetDouble(int ordinal) => reader.GetDouble(ordinal);
+        public override float GetFloat(int ordinal) => reader.GetFloat(ordinal);
+        public override Guid GetGuid(int ordinal) => reader.GetGuid(ordinal);
+        public override short GetInt16(int ordinal) => reader.GetInt16(ordinal);
+        public override int GetInt32(int ordinal) => reader.GetInt32(ordinal);
+        public override long GetInt64(int ordinal) => reader.GetInt64(ordinal);
+        public override string GetString(int ordinal) => reader.GetString(ordinal);
+        public override long GetBytes(int ordinal, long offset, byte[]? buffer, int start, int count) =>
+            reader.GetBytes(ordinal, offset, buffer, start, count);
+        public override long GetChars(int ordinal, long offset, char[]? buffer, int start, int count) =>
+            reader.GetChars(ordinal, offset, buffer, start, count);
     }
 
     private sealed class TrackingCallerContext : SynchronizationContext
