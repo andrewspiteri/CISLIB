@@ -1,3 +1,12 @@
+---
+title: "R08 — simpler application screens"
+type: review-package
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-package-r08
+---
+
 # R08 — simpler application screens
 
 **Approved by Andrew Spiteri: “Approve R08 screens”.** The exact decision is in

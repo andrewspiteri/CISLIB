@@ -1,3 +1,11 @@
+---
+title: "Application Configuration JSON workflow"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.portal-configuration-ux
+---
+
 # Application Configuration JSON workflow
 
 The current R09 surface is documented in [Configuration versions](portal-configuration-versions.md). This guide retains the earlier R08 design and historical qualification; it does not describe a second active authoring flow.

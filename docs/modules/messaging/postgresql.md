@@ -1,3 +1,11 @@
+---
+title: "PostgreSQL inbox and outbox"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.messaging.postgresql
+---
+
 # PostgreSQL inbox and outbox
 
 `PostgreSqlMessagingStore` implements the existing `IMessagingStore` in Core with

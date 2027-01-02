@@ -1,3 +1,11 @@
+---
+title: "Complete API discovery"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.api-discovery
+---
+
 # Complete API discovery
 
 The original ServiceInfo `features` and application Capabilities `implementedApis`

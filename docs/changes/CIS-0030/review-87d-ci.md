@@ -1,3 +1,12 @@
+---
+title: "Review correction: portal CI preparation"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-87d-ci
+---
+
 # Review correction: portal CI preparation
 
 Owner: CIS-0030/WORK-199. Review target: `87d18ba6`.

@@ -1,3 +1,12 @@
+---
+title: "WORK-006 retained dependency mapping review"
+type: review-record
+status: draft
+change_id: CIS-0017
+cis:
+  stable_id: cislib:change:cis-0017:review:work-006
+---
+
 # WORK-006 retained dependency mapping review
 
 Independent read-only dependency review against baseline `66e291f4` found no

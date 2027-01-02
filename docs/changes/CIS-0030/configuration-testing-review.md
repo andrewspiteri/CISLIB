@@ -1,3 +1,12 @@
+---
+title: "Fresh Configuration review instance"
+type: review-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:configuration-testing-review
+---
+
 # Fresh Configuration review instance
 
 After the automated qualification, the user-authorized fresh-data replacement

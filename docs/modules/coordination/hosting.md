@@ -1,3 +1,11 @@
+---
+title: "Coordination and jobs in the existing host"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.hosting
+---
+
 # Coordination and jobs in the existing host
 
 Use `CIS.Coordination.Hosting.AddCisCoordination` after the application's selected

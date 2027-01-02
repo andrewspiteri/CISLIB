@@ -1,3 +1,11 @@
+---
+title: "Managed ownership"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.managed
+---
+
 # Managed ownership
 
 `CoordinationRuntime` is one singleton engine over an application-selected

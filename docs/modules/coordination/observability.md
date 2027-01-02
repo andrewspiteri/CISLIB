@@ -1,3 +1,11 @@
+---
+title: "Coordination and jobs observations"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.observability
+---
+
 # Coordination and jobs observations
 
 The [seven metric profiles](../../../contracts/metrics/coordination.md) use the

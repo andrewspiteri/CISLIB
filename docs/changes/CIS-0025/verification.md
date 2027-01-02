@@ -1,3 +1,12 @@
+---
+title: "RM-07 v1.1 correction verification"
+type: verification-record
+status: draft
+change_id: CIS-0025
+cis:
+  stable_id: cislib:change:cis-0025:verification
+---
+
 # RM-07 v1.1 correction verification
 
 The correction uses the existing unmerged `codex/rm07-central-management` branch,

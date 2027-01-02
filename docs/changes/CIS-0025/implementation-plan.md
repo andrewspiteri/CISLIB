@@ -1,3 +1,12 @@
+---
+title: "RM-07 v1.1 correction"
+type: implementation-plan
+status: draft
+change_id: CIS-0025
+cis:
+  stable_id: cislib:change:cis-0025:implementation-plan
+---
+
 # RM-07 v1.1 correction
 
 The current user request authorizes reviewing the updated specification and making the necessary changes. The earlier RM-07 instruction delegates execution without another permission pause. Codex selected the finite profile below; its exact numbers were not separately human-reviewed. CIS-0024 remains complete, and this correction uses fresh owners on the existing unmerged branch.

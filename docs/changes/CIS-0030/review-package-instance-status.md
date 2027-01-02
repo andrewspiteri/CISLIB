@@ -1,3 +1,12 @@
+---
+title: "Instance status — focused desktop preview"
+type: review-package
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-package-instance-status
+---
+
 # Instance status — focused desktop preview
 
 Status: Andrew Spiteri approved this exact layout. Implementation, the production build and the focused real browser/provider check passed; see [current verification](instance-status-verification.md). The preview images below remain synthetic design evidence.

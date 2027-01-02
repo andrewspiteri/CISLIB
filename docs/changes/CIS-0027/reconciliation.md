@@ -1,3 +1,12 @@
+---
+title: "RM-08 reconciliation against current main"
+type: contract-reconciliation
+status: draft
+change_id: CIS-0027
+cis:
+  stable_id: cislib:change:cis-0027:reconciliation
+---
+
 # RM-08 reconciliation against current main
 
 Status: proposed design and scope, not an implementation or approval.

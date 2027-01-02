@@ -1,3 +1,11 @@
+---
+title: "Configuration versions"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.portal-configuration-versions
+---
+
 # Configuration versions
 
 R09 brings saved versions, their JSON and deployment into one desktop Configuration page. Titles use immutable version notes; dates use the browser's local timezone. No sequential version number or readable human author is invented. Exact IDs, native actor references, schema and preconditions remain in collapsed Technical details.

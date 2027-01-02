@@ -1,3 +1,12 @@
+---
+title: "Windows Node serving-time fast-fail diagnosis"
+type: verification-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:windows-node-fastfail-diagnosis
+---
+
 # Windows Node serving-time fast-fail diagnosis
 
 Date: 27 November 2026. Owner: CIS-0030/WORK-192.

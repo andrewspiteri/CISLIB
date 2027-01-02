@@ -1,3 +1,12 @@
+---
+title: "Verification of the 87d18ba6 review corrections"
+type: verification-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-87d-verification
+---
+
 # Verification of the 87d18ba6 review corrections
 
 The [supplied review](reviews/87d18ba6.md) is retained unchanged. This continuation

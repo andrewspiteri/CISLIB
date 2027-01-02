@@ -1,3 +1,11 @@
+---
+title: "Management operator and workload identity"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.operator-security
+---
+
 # Management operator and workload identity
 
 `Security.Mode=entra-management` is the Management application's explicit mixed

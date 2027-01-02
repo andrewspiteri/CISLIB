@@ -1,3 +1,12 @@
+---
+title: "Configuration reliability, remaining browser coverage and closeout"
+type: delivery-plan
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:configuration-followup-plan
+---
+
 # Configuration reliability, remaining browser coverage and closeout
 
 The user explicitly requests these three remaining outcomes. Continue the same

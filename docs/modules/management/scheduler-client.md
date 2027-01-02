@@ -1,3 +1,11 @@
+---
+title: "Optional Scheduler and application catalog clients"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.scheduler-client
+---
+
 # Optional Scheduler and application catalog clients
 
 The optional public ports describe Scheduler intent, original results, application

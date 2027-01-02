@@ -1,3 +1,12 @@
+---
+title: "R08 manual-review corrections"
+type: delivery-plan
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:ux-r08-corrections-plan
+---
+
 # R08 manual-review corrections
 
 The user's 26 November follow-up requests repairs to the existing desktop

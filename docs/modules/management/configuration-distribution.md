@@ -1,3 +1,11 @@
+---
+title: "Coherent releases, assignment maps and preview"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.configuration-distribution
+---
+
 # Coherent releases, assignment maps and preview
 
 Use the [catalog/publication recipe](configuration-service.md) to load the trusted

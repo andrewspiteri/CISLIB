@@ -1,3 +1,11 @@
+---
+title: "Shared coordination"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.readme
+---
+
 # Shared coordination
 
 `CIS.Coordination` and `CIS.Jobs` are additive namespaces in `CIS.Core`.

@@ -1,3 +1,11 @@
+---
+title: "Bounded portal discovery"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.discovery
+---
+
 # Bounded portal discovery
 
 Application list callers may add `query` and `environment` to

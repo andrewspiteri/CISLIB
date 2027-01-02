@@ -76,11 +76,12 @@ internal sealed class PostgresMessageFixture : IAsyncDisposable
     internal const string Application = "rm04-service";
     internal const string EnvironmentName = "test";
 
+    /// <summary>Lease a schema on the shared service or a caller-owned instance for isolated statement statistics.</summary>
     internal static async Task<PostgresMessageFixture> CreateAsync(MessageRetentionPolicy? retention = null, long? capacity = null,
         bool deliveryExpirySchema = false, IReadOnlyList<MessageDeliveryExpiryBinding>? expiryBindings = null,
-        Action<string>? observeCommand = null)
+        Action<string>? observeCommand = null, OwnedPostgresService? database = null)
     {
-        OwnedPostgresService service = await IntegrationServices.GetPostgresAsync();
+        OwnedPostgresService service = database ?? await IntegrationServices.GetPostgresAsync();
         IDisposable lease = service.AcquireClientLease();
         NpgsqlDataSource? source = null;
         PostgresMessageFixture? fixture = null;

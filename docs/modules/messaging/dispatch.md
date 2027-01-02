@@ -1,3 +1,11 @@
+---
+title: "Authorized transactional delivery"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.messaging.dispatch
+---
+
 # Authorized transactional delivery
 
 When managed execution is selected, the existing dispatcher also checks

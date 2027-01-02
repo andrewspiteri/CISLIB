@@ -1,3 +1,11 @@
+---
+title: "Transactional staging and publication"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.messaging.publication
+---
+
 # Transactional staging and publication
 
 [Audit](../audit/README.md) reuses these exact public publication ports with its

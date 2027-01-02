@@ -1,3 +1,12 @@
+---
+title: "Retained dependency restore correction"
+type: decision-proposal
+status: draft
+change_id: CIS-0017
+cis:
+  stable_id: cislib:change:cis-0017:restore-source-mapping-proposal
+---
+
 # Retained dependency restore correction
 
 **Approved:** Andrew Spiteri answered “Approve the two retained-package mappings.”

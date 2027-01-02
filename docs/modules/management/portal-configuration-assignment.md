@@ -1,3 +1,11 @@
+---
+title: "Configuration assignment maps"
+type: guide
+status: active
+cis:
+  stable_id: cislib:guide:management-portal-configuration-assignment
+---
+
 # Configuration assignment maps
 
 Open **Manage assignment map** from a Configuration definition, or deliberately continue from a known committed release. Publication and release creation never assign automatically. **Inspect Configuration adoption** is a separate read of recipient observations; a committed map is not a restart, deployment or consumer acceptance result.

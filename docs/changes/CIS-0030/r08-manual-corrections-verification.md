@@ -1,3 +1,12 @@
+---
+title: "R08 manual-review corrections — 26 November 2026"
+type: verification-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:r08-manual-corrections-verification
+---
+
 # R08 manual-review corrections — 26 November 2026
 
 The requested repairs retain the approved desktop direction. Application details

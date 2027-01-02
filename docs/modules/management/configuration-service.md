@@ -1,3 +1,11 @@
+---
+title: "Configuration catalog and immutable publication"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.configuration-service
+---
+
 # Configuration catalog and immutable publication
 
 The independent Management application selects configuration publication with

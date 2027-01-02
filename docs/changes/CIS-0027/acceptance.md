@@ -1,3 +1,12 @@
+---
+title: "RM-08 acceptance observations"
+type: verification-record
+status: draft
+change_id: CIS-0027
+cis:
+  stable_id: cislib:change:cis-0027:acceptance
+---
+
 # RM-08 acceptance observations
 
 Initial implementation candidate: `842f60e8` on `codex/rm08-central-configuration`, based on

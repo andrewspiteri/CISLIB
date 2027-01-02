@@ -1,3 +1,12 @@
+---
+title: "Testcontainers correction implementation plan"
+type: implementation-plan
+status: draft
+change_id: CIS-0021
+cis:
+  stable_id: cislib:change:cis-0021:implementation-plan
+---
+
 # Testcontainers correction implementation plan
 
 RM-04 was merged through [PR13](https://github.com/andrewspiteri/CISLIB/pull/13) at `df1e5d90584fd88d7b48bfb0144ff574166bb1a5`. Work continues on `codex/testcontainers-integration`. The exact attachment is retained under [planning/testing/sources](../../../planning/testing/sources/CISLIB_Testcontainers_Implementation_Instructions.txt); its audit predates the two current RM-04 fixes and does not override the merged contracts.

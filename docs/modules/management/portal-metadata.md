@@ -1,3 +1,11 @@
+---
+title: "Application display metadata"
+type: guide
+status: active
+cis:
+  stable_id: cislib:guide:management-portal-metadata
+---
+
 # Application display metadata
 
 The application detail page's **Display metadata** link opens a document-scoped editor. Application identity, environment and application ID remain fixed. The page independently reads current native metadata and advisory capability hints; changing metadata requires both the actual application write grant and original-result lookup grant. A readable application can therefore have a read-only metadata view.

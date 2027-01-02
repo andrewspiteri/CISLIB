@@ -1,3 +1,11 @@
+---
+title: "Failed deliveries and administration"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.messaging.failure-handling
+---
+
 # Failed deliveries and administration
 
 The dispatcher awaits the original transaction and its cleanup before selecting

@@ -1,3 +1,12 @@
+---
+title: "Prior manual review lifetime closeout"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:r09-prior-review-lifetime-closeout
+---
+
 # Prior manual review lifetime closeout
 
 Observed 26 November 2026. This is an evidence addendum to the historical

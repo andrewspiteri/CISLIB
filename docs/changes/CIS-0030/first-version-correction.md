@@ -1,3 +1,12 @@
+---
+title: "First Configuration version correction"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:first-version-correction
+---
+
 # First Configuration version correction
 
 The user reported that **Create first version** on Billing Worker's

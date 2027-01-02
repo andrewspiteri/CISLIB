@@ -1,3 +1,12 @@
+---
+title: "R08 — first application UX simplification"
+type: delivery-plan
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:ux-r08-plan
+---
+
 # R08 — first application UX simplification
 
 Status: R08 screens approved by Andrew Spiteri; bounded implementation accepted under

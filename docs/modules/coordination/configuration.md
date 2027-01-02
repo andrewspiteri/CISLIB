@@ -1,3 +1,11 @@
+---
+title: "Job configuration adoption"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.configuration
+---
+
 # Job configuration adoption
 
 `JobConfigurationSubscription<TConfiguration>` connects one existing retained

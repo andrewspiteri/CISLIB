@@ -1,3 +1,12 @@
+---
+title: "Scheduler portal contract follow-ups"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:scheduler-contract-followups
+---
+
 # Scheduler portal contract follow-ups
 
 This is a read-only contract comparison of the imported [RM10 v1.1 specification](../../../planning/scheduler/sources/CISLIB_RM10_Application_Scheduler_and_Triggers_Specification_v1.1.md), the approved [R07 design](wireframes.md), and [scheduler contract reconciliation](scheduler-contract-reconciliation.md). The imported source remains SHA-256 `cbb75ceec89564cefeebb003ab51eed565c2bbcad4e18235954accad97c36510`; the repeated attachment introduces no source revision delta.

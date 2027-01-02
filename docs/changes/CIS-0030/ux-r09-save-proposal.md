@@ -1,3 +1,12 @@
+---
+title: "R09 proposal — Save a JSON version, then Apply it"
+type: decision-proposal
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:ux-r09-save-proposal
+---
+
 # R09 proposal — Save a JSON version, then Apply it
 
 Historical, superseded proposal. The user's later version-led model is recorded

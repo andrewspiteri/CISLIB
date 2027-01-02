@@ -1,3 +1,12 @@
+---
+title: "Cross-tab session correction for 87d18ba6"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-87d-session
+---
+
 # Cross-tab session correction for `87d18ba6`
 
 The review correctly identified a document-only invalidation boundary: another

@@ -45,9 +45,11 @@ public static partial class PostgreSqlMessagingSchema
     private const string OwnerGateScript = "online-expiry-owner-gate.sql";
     private const string RetentionGateScript = "online-expiry-retention-gate.sql";
     private const string WriterFenceScript = "online-expiry-writer-fence.sql";
+    private const string AnchorLookupScript = "online-expiry-anchor-lookup.sql";
     private const string OwnerGateStep = "online-expiry-owner-gate";
     private const string RetentionGateStep = "online-expiry-retention-gate";
     private const string WriterFenceStep = "online-expiry-writer-fence";
+    private const string AnchorLookupStep = "online-expiry-anchor-lookup";
     private const string ValidateChecks = """
         ALTER TABLE __CIS_MESSAGING_SCHEMA__.outbox
             VALIDATE CONSTRAINT outbox_state_v3,
@@ -98,6 +100,10 @@ public static partial class PostgreSqlMessagingSchema
                     (context, token) => ExecuteMigrationAsync(context, ReadSql(WriterFenceScript, context.Schema), token))
                 {
                     Verify = VerifyWriterFenceAsync
+                },
+                new(AnchorLookupStep, ReadResource(AnchorLookupScript), ApplyAnchorLookupAsync)
+                {
+                    Verify = VerifyAnchorLookupAsync
                 }
             ]
             : [];
@@ -166,6 +172,8 @@ public static partial class PostgreSqlMessagingSchema
         await VerifyDefaultsAsync(context, ExpiryDefaults, token).ConfigureAwait(false);
         await VerifyExpiryChecksAsync(context, validated, token).ConfigureAwait(false);
         await VerifyExpiryTriggersAsync(context, token).ConfigureAwait(false);
+        // Verify a legacy function before the owner gate can grant it owner execution.
+        await VerifyAnchorRoutineAsync(context, allowExpansion: true, allowLegacyInvoker: true, token).ConfigureAwait(false);
     }
 
     private static Task VerifyExpiryChecksAsync(PostgreSqlMigrationContext context, bool validated, CancellationToken token)
@@ -229,6 +237,10 @@ public static partial class PostgreSqlMessagingSchema
             await VerifyOwnerGateAsync(context, token).ConfigureAwait(false);
             await VerifyRetentionGateAsync(context, token).ConfigureAwait(false);
             await VerifyWriterFenceAsync(context, token).ConfigureAwait(false);
+            if (await context.HasRecordedStepAsync("messaging", AnchorLookupStep, token).ConfigureAwait(false))
+            {
+                await VerifyAnchorLookupAsync(context, token).ConfigureAwait(false);
+            }
         }
     }
 
@@ -298,6 +310,51 @@ public static partial class PostgreSqlMessagingSchema
             ("guard_body", packaged.Split("$owner_first_write$", StringSplitOptions.None)[1]),
             ("key", Relation(context.Schema, "expiry_owner_lock_key") + "(text,text)"),
             ("key_body", packaged.Split("$owner_lock_key$", StringSplitOptions.None)[1]));
+    }
+
+    /// <summary>Upgrade only a recognized guard under the deployment transaction, before recording the new step.</summary>
+    /// <remarks>The expansion and the offline installer can supply different original bodies. By this point
+    /// the owner gate must already protect both. Never repair an unknown routine by overwriting it.</remarks>
+    private static async Task ApplyAnchorLookupAsync(PostgreSqlMigrationContext context, CancellationToken token)
+    {
+        await VerifyExpiryTriggersAsync(context, token).ConfigureAwait(false);
+        await VerifyAnchorRoutineAsync(context, allowExpansion: true, allowLegacyInvoker: false, token).ConfigureAwait(false);
+        await ExecuteMigrationAsync(context, ReadSql(AnchorLookupScript, context.Schema), token).ConfigureAwait(false);
+    }
+
+    /// <summary>Once the step is recorded, only the new lookup body is valid.</summary>
+    private static Task VerifyAnchorLookupAsync(PostgreSqlMigrationContext context, CancellationToken token)
+        => VerifyAnchorRoutineAsync(context, allowExpansion: false, allowLegacyInvoker: false, token);
+
+    /// <summary>Require the outbox owner's exact guard and fixed search path for every populated reference.</summary>
+    /// <remarks>Only the historical offline installation and initial expansion used caller rights.
+    /// Recognize that state only before owner preparation and without any outbox row policy.</remarks>
+    private static Task VerifyAnchorRoutineAsync(PostgreSqlMigrationContext context, bool allowExpansion,
+        bool allowLegacyInvoker, CancellationToken token)
+    {
+        string Body(string resource) => ReadSql(resource, context.Schema).Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split("$guard_finite_source_anchor$", StringSplitOptions.None)[1];
+
+        string current = Body(AnchorLookupScript);
+        return RequireAsync(context, """
+            SELECT EXISTS (
+                SELECT 1 FROM pg_proc AS routine
+                JOIN pg_language AS language ON language.oid=routine.prolang
+                JOIN pg_class AS relation ON relation.oid=to_regclass(@outbox)
+                WHERE routine.oid=to_regprocedure(@guard) AND routine.proowner=relation.relowner
+                    AND NOT relation.relforcerowsecurity
+                    AND ((routine.prosecdef AND routine.proconfig=ARRAY['search_path=pg_catalog, pg_temp'])
+                        OR (@legacy AND NOT routine.prosecdef AND routine.proconfig IS NULL
+                            AND NOT relation.relrowsecurity AND to_regclass(@activation) IS NULL))
+                    AND language.lanname='plpgsql' AND routine.prokind='f' AND routine.provolatile='v'
+                    AND routine.prorettype='trigger'::regtype AND NOT routine.proretset
+                    AND NOT routine.proisstrict AND NOT routine.proleakproof AND routine.proparallel='u'
+                    AND replace(routine.prosrc,E'\r\n',E'\n') IN (@guard_body,@accepted_body))
+            """, "Messaging finite-source anchor guard does not match the packaged contract.", token,
+            ("outbox", Relation(context.Schema, "outbox")),
+            ("guard", Relation(context.Schema, "guard_finite_source_anchor") + "()"),
+            ("legacy", allowLegacyInvoker), ("activation", Relation(context.Schema, "delivery_expiry_activation")),
+            ("guard_body", current), ("accepted_body", allowExpansion ? Body(ExpandScript) : current));
     }
 
     private static Task VerifyOwnerPolicyAsync(PostgreSqlMigrationContext context, string relation, string finite, CancellationToken token)

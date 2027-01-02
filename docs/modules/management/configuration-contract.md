@@ -1,3 +1,11 @@
+---
+title: "Central configuration contract"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.configuration-contract
+---
+
 # Central configuration contract
 
 RM-08 adds an optional `IManagementConfigurationClient` beside `IManagementClient`.

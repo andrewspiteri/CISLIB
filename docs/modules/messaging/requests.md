@@ -1,3 +1,11 @@
+---
+title: "Typed requests and original result recovery"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.messaging.requests
+---
+
 # Typed requests and original result recovery
 
 Register a `MessageRequestDefinition<TRequest,TResponse>` with explicit portable

@@ -1,3 +1,11 @@
+---
+title: "PostgreSQL ownership authority"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.postgresql
+---
+
 # PostgreSQL ownership authority
 
 `CIS.Coordination.PostgreSql.PostgreSqlCoordinationProvider` implements the public

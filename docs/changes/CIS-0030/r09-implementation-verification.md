@@ -1,3 +1,12 @@
+---
+title: "R09 implementation verification"
+type: verification-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:r09-implementation-verification
+---
+
 # R09 implementation verification
 
 The approved Configuration page presents immutable saved versions, exact JSON,

@@ -1,3 +1,12 @@
+---
+title: "Instance status verification"
+type: verification-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:instance-status-verification
+---
+
 # Instance status verification
 
 The approved simplification is implemented in both the standalone page and the

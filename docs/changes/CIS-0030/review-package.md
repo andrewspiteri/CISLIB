@@ -1,3 +1,12 @@
+---
+title: "R07 desktop completion preview"
+type: review-package
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-package
+---
+
 # R07 desktop completion preview
 
 Status: **Approved by Andrew Spiteri on26November2026.** Seventeen new 1600 × 1000 desktop previews and seven exact approved R06 reference states passed native design validation. All examples are synthetic. This is design evidence; production implementation and actual provider/browser acceptance remain pending.

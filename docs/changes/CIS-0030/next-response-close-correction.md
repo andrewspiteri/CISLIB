@@ -1,3 +1,12 @@
+---
+title: "Pinned Next response-close correction"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:next-response-close-correction
+---
+
 # Pinned Next response-close correction
 
 The Configuration matrix exposed the remaining shutdown blocker after the first

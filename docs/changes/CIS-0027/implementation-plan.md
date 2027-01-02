@@ -1,3 +1,12 @@
+---
+title: "RM-08 bounded implementation proposal"
+type: implementation-plan
+status: draft
+change_id: CIS-0027
+cis:
+  stable_id: cislib:change:cis-0027:implementation-plan
+---
+
 # RM-08 bounded implementation proposal
 
 Status: **Implementation authorized on 24 November 2026.** After reviewing this

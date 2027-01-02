@@ -1,3 +1,11 @@
+---
+title: "Managed execution admission for Jobs"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.managed-admission
+---
+
 # Managed execution admission for Jobs
 
 Jobs can consume the selected `CIS.Management.IManagedWorkAdmission` port without

@@ -1,3 +1,11 @@
+---
+title: "Current and past instances"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.portal-instances
+---
+
 # Current and past instances
 
 The application Instances tab has two expanded sections. **Current instances**

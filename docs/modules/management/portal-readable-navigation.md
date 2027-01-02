@@ -1,3 +1,11 @@
+---
+title: "Readable portal navigation and exact JSON formatting"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.portal-readable-navigation
+---
+
 # Readable portal navigation and exact JSON formatting
 
 Portal links use readable labels in the path while retaining exact native selectors in the query:

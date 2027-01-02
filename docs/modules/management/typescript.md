@@ -1,3 +1,11 @@
+---
+title: "TypeScript configuration client"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.typescript
+---
+
 # TypeScript configuration client
 
 `@cislib/management-client` exports the separate `ManagementConfigurationClient`

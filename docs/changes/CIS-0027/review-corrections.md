@@ -1,3 +1,12 @@
+---
+title: "RM-08 review corrections"
+type: document
+status: draft
+change_id: CIS-0027
+cis:
+  stable_id: cislib:change:cis-0027:review-corrections
+---
+
 # RM-08 review corrections
 
 The user supplied [this review of 842f60e8](review-842f60e8.md) after the initial

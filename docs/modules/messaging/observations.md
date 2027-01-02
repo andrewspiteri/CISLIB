@@ -1,3 +1,11 @@
+---
+title: "Messaging measurements and evidence"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.messaging.observations
+---
+
 # Messaging measurements and evidence
 
 Use the existing Metrics facade and optional exporter. The

@@ -1,3 +1,12 @@
+---
+title: "RM-07 review corrections"
+type: implementation-plan
+status: draft
+change_id: CIS-0026
+cis:
+  stable_id: cislib:change:cis-0026:implementation-plan
+---
+
 # RM-07 review corrections
 
 The pasted review of `fe029a85741705dc51c1093403248fc4aa2920ca` requests two

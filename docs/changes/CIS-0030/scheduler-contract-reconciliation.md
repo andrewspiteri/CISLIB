@@ -1,3 +1,12 @@
+---
+title: "Scheduler BRD reconciliation — 26 November 2026"
+type: contract-reconciliation
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:scheduler-contract-reconciliation
+---
+
 # Scheduler BRD reconciliation — 26 November 2026
 
 The newly supplied download is exactly the already imported RM10 v1.1 source:

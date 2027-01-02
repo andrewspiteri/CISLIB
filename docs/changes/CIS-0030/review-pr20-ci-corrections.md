@@ -1,3 +1,12 @@
+---
+title: "PR 20 service-CI corrections"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-pr20-ci-corrections
+---
+
 # PR 20 service-CI corrections
 
 The first actual Ubuntu service run, [46010343490](https://github.com/andrewspiteri/CISLIB/actions/runs/46010343490),

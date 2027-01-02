@@ -1,3 +1,12 @@
+---
+title: "Two session regressions from review 85711214"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-85711214-corrections
+---
+
 # Two session regressions from review 85711214
 
 The user supplied [the review](reviews/85711214.md) as the requested correction.

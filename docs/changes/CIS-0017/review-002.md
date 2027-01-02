@@ -1,3 +1,12 @@
+---
+title: "WORK-002 independent lifecycle review"
+type: review-record
+status: draft
+change_id: CIS-0017
+cis:
+  stable_id: cislib:change:cis-0017:review:work-002
+---
+
 # WORK-002 independent lifecycle review
 
 No required findings or material optional correction remain. An independent

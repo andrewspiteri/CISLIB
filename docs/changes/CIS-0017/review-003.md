@@ -1,3 +1,12 @@
+---
+title: "WORK-003 independent source review"
+type: review-record
+status: draft
+change_id: CIS-0017
+cis:
+  stable_id: cislib:change:cis-0017:review:work-003
+---
+
 # WORK-003 independent source review
 
 No required findings or material optional corrections were identified in the
