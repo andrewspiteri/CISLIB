@@ -170,7 +170,8 @@ public sealed partial class PostgresMessageOnlineMigrationTests
         var older = new PostgreSqlMigrationPlan("messaging-ordinary-contract", [PostgreSqlMessagingSchema.GetMigrationModule(fixture.Schema)]);
         PostgreSqlMigrationResult compatibleSuperset = await older.PrepareAsync(fixture.Source, otherOwner.Source);
         Assert.IsTrue(compatibleSuperset.Succeeded, compatibleSuperset.Detail);
-        Assert.AreEqual(9, compatibleSuperset.Modules.Single().Completed.Count);
+        Assert.AreEqual(10, compatibleSuperset.Modules.Single().Completed.Count);
+        Assert.IsTrue(compatibleSuperset.Modules.Single().Completed.Any(step => step.Id == AnchorStep));
     }
 
     [TestMethod]

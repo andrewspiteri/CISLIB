@@ -190,6 +190,20 @@ ordinary adapters can continue using their existing SQL. The prior drained v3
 installer and migration remain available as historical paths. The plan verifies
 and adopts a recognized offline v3 installation without rerunning its expansion.
 
+For an existing store, use feature preparation to install the appended
+`online-expiry-anchor-lookup` step. Updating the application binaries alone
+leaves the installed trigger unchanged. The step replaces the function in place
+and verifies the owner, fixed search path and body. Existing trigger bindings,
+schema markers and applied migration checksums stay intact. A fresh offline v3
+installation already includes the same lookup rule.
+
+For example, claiming and completing a notification without a handoff or reply
+leaves both references null. The receiver guard can return without reading the
+outbox on both writes. A populated handoff or reply still requires checking
+the referenced row for finite delivery, including rows hidden from the runtime
+by the online owner policy. A rejection always requires a handoff. The normal
+foreign keys and processing completion checks remain in force.
+
 Deploy expiry-aware publication and maintenance with `EnforceDeliveryExpiry = true`
 while the production bindings are empty. This mode handles ordinary messages during
 rolling replacement. Use a distinct, unprivileged PostgreSQL login for the owner
@@ -231,7 +245,7 @@ maintenance when removing production bindings. After finite rows exist, roll bac
 only to a build that enforces their admission, settlement, observation and cleanup.
 For a schema prepared with an earlier owner gate, rerun feature preparation
 with `GetMigrationModule(schema, requireFeature: true)` to install any pending
-retention gate and writer fence before promoting the corrected runtime. This
+retention gate, writer fence and anchor lookup before promoting the corrected runtime. This
 schema preparation does not require owner activation or producer bindings.
 Use the corrected preparation binary for subsequent owner activations.
 Keep the gate, indexes and committed records. Retrying the same preparation can
