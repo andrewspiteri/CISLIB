@@ -4,11 +4,13 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using CIS.Management;
 using CIS.Management.Service;
+using CIS.Management.Service.Backends;
 using CIS.Management.Service.Configuration;
 using CIS.Management.Service.Persistence;
 using CIS.Management.Wire;
 using CIS.Transactions;
 using CIS.Transactions.AdoNet;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CIS.Tests.IntegrationTests.Management;
 
@@ -156,6 +158,25 @@ public sealed class ManagementConfigurationCatalogTests
     }
 
     [TestMethod]
+    public async Task DefinitionDiscoveryStopsAtTheSharedScanLimitWithoutReturningAPartialPage()
+    {
+        var scenario = new DefinitionScanScenario();
+        await using ManagementHostFixture fixture = await ManagementHostFixture.CreateAsync(start: false, configuration: Deployment());
+        await fixture.StartReplicaAsync(configure: builder => builder.Services.AddScoped<IManagementConfigurationBackend>(services =>
+            new ScanLimitedDefinitionsBackend((IManagementConfigurationBackend)services.GetRequiredService<IManagementBackend>(), scenario)));
+
+        using HttpResponseMessage response = await fixture.Client("workload-a").GetAsync("configuration/definitions");
+        Assert.AreEqual(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        byte[] payload = await response.Content.ReadAsByteArrayAsync();
+        ManagementConfigurationProblem problem = ManagementConfigurationWire.DecodeResponse<ManagementConfigurationProblem>(payload)!;
+        Assert.AreEqual("management.discovery.scan_limit", problem.Code);
+        Assert.AreEqual(256, scenario.ReadCount, "The denied request must stop after 4,096 candidates in sixteen-row reads.");
+        using JsonDocument body = JsonDocument.Parse(payload);
+        Assert.IsFalse(body.RootElement.TryGetProperty("items", out _), "A scan-limit response must not expose a partial page.");
+        Assert.IsFalse(body.RootElement.TryGetProperty("nextCursor", out _), "A scan-limit response must not expose a continuation.");
+    }
+
+    [TestMethod]
     public async Task NativeAuditRefusalRollsBackCatalogProvisioningAndItsOriginalOperationClaim()
     {
         await using ManagementHostFixture fixture = await ManagementHostFixture.CreateAsync(configuration: Deployment(), maximumRetainedEnvelopeBytes: 1);
@@ -275,5 +296,33 @@ public sealed class ManagementConfigurationCatalogTests
     {
         await using var command = fixture.Source.CreateCommand($"SELECT count(*) FROM \"{schema}\".\"{table}\"");
         return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    private sealed class DefinitionScanScenario
+    {
+        internal int ReadCount { get; set; }
+    }
+
+    private sealed class ScanLimitedDefinitionsBackend(IManagementConfigurationBackend native, DefinitionScanScenario scenario)
+        : ManagementConfigurationCohortLegacyBackend(native), IManagementConfigurationBackend
+    {
+        Task<ManagementStoreResult<IReadOnlyList<ManagementConfigurationDefinition>>> IManagementConfigurationBackend.ReadDefinitionsAsync(
+            string? after, int take, CancellationToken token)
+        {
+            scenario.ReadCount++;
+            Assert.IsLessThanOrEqualTo(256, scenario.ReadCount, "The endpoint read beyond its aggregate scan budget.");
+            Assert.AreEqual(16, take);
+            string? expectedAfter = scenario.ReadCount == 1 ? null : SourceId((scenario.ReadCount - 1) * take);
+            Assert.AreEqual(expectedAfter, after, "Each bounded read must continue after the last candidate it inspected.");
+            int first = (scenario.ReadCount - 1) * take;
+            IReadOnlyList<ManagementConfigurationDefinition> rows = Array.AsReadOnly(Enumerable.Range(first + 1, take)
+                .Select(index => new ManagementConfigurationDefinition("shared.settings", "1", SourceId(index), "Development", "common",
+                    new("object", false, []), "{}"))
+                .ToArray());
+            return Task.FromResult(new ManagementStoreResult<IReadOnlyList<ManagementConfigurationDefinition>>(rows, null, null, true));
+        }
+
+        private static string SourceId(int index)
+            => "00000000-0000-4000-8000-" + index.ToString("x12", CultureInfo.InvariantCulture);
     }
 }
