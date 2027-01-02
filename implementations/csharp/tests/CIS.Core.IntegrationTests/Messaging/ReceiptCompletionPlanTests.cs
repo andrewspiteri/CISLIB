@@ -21,7 +21,6 @@ namespace CIS.Tests.IntegrationTests.Messaging;
 [TestCategory("RequiresDocker")]
 [TestCategory("PostgreSql")]
 [TestCategory("PerformanceObservation")]
-[TestCategory("ReceiptCompletionPlan")]
 public sealed partial class ReceiptCompletionPlanTests
 {
     private const string Writer = "processing_writer";
@@ -32,6 +31,7 @@ public sealed partial class ReceiptCompletionPlanTests
     /// <summary>Compare the initial physical connector to a new one without refreshing populated tables.</summary>
     /// <param name="tinyStatistics">Also sample one committed receipt before allowing the table to grow.</param>
     [TestMethod]
+    [TestCategory("ReceiptCompletionPlan")]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ProfileNativeReceiptGrowthAsync(bool tinyStatistics)
@@ -71,7 +71,7 @@ public sealed partial class ReceiptCompletionPlanTests
     }
 
     /// <summary>Own the private cluster counters separately from the runtime transactions.</summary>
-    private sealed class Study(PostgresMessageFixture fixture, NpgsqlConnection admin, string mode, CancellationToken token)
+    private sealed partial class Study(PostgresMessageFixture fixture, NpgsqlConnection admin, string mode, CancellationToken token)
     {
         private async Task<object?> ExecuteAsync(string sql)
         {
@@ -99,6 +99,7 @@ public sealed partial class ReceiptCompletionPlanTests
                 GRANT USAGE ON SCHEMA {schema} TO {Writer};
                 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {Writer};
                 """);
+            await ReceiptPlanSelection.ConfigureAsync(fixture.Store, admin, Writer, token);
 
             await using var pooled = new Worker(fixture, mode, token);
             await ExecuteAsync("SELECT pg_stat_statements_reset()");
@@ -181,6 +182,7 @@ public sealed partial class ReceiptCompletionPlanTests
                     rows,
                     pairs,
                     reused = worker == pooled,
+                    backend = worker.Backend,
                     relation,
                     costs,
                     commands,

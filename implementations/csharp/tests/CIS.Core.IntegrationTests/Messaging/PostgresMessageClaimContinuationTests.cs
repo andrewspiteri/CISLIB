@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using CIS.Messaging;
+using CIS.Messaging.PostgreSql;
 using CIS.Transactions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -12,6 +13,57 @@ namespace CIS.Tests.IntegrationTests.Messaging;
 [TestCategory("PostgreSql")]
 public sealed class PostgresMessageClaimContinuationTests
 {
+    /// <summary>Check startup admission, the configured command timeout and asynchronous return to a host caller.</summary>
+    [TestMethod]
+    public async Task ReceiptPlanCapabilityUsesTheStoreTimeoutWithoutCapturingTheCaller()
+    {
+        await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync();
+        const int timeout = 7;
+        var store = new PostgreSqlMessagingStore(new()
+        {
+            Schema = fixture.Schema,
+            CommandTimeoutSeconds = timeout
+        });
+        var missing = await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => store.ConfigureReceiptPlansAsync(null!));
+        Assert.AreEqual("connection", missing.ParamName);
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using DbConnection connection = await fixture.Boundary.OpenConnectionAsync(limit.Token);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var caller = new TrackingCallerContext();
+        int calls = 0;
+        fixture.Boundary.ExecuteScalarOverride = async (command, token) =>
+        {
+            calls++;
+            Assert.AreSame(caller, SynchronizationContext.Current);
+            Assert.AreEqual(timeout, command.CommandTimeout);
+            Assert.AreEqual(limit.Token, token);
+            await release.Task.WaitAsync(token).ConfigureAwait(false);
+            return await command.ExecuteScalarAsync(token).ConfigureAwait(false);
+        };
+
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        Task<bool> pending;
+        bool suspended;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(caller);
+            pending = store.ConfigureReceiptPlansAsync(connection, limit.Token);
+            suspended = !pending.IsCompleted;
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+            release.TrySetResult();
+        }
+
+        Assert.IsTrue(await pending);
+        Assert.IsTrue(suspended);
+        Assert.AreEqual(1, calls);
+        Assert.AreEqual(0, caller.PostCount);
+        Assert.AreEqual(ConnectionState.Open, connection.State);
+    }
+
     [TestMethod]
     [DataRow("budget")]
     [DataRow("insert")]

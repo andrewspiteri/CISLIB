@@ -113,8 +113,27 @@ Reusing that plan after thousands of other receipts arrive can make the same
 update read almost every heap page.
 
 [PostgreSQL receipt handling](../../../implementations/csharp/src/CIS.Core/Messaging/PostgreSql/PostgreSqlMessagingStore.Processing.cs)
-uses two command texts for this one update. A successful insert or retry
-acquisition observes the size of the processing heap in its existing SQL call.
+supports two command texts for this one update. The constructor leaves the
+size check disabled. To opt in, check an open runtime connection before
+starting workers or accepting receipt transactions. For example, at startup
+
+```csharp
+await using var receiver = await source.OpenConnectionAsync(token);
+bool usingSeparatePlans = await store.ConfigureReceiptPlansAsync(receiver, token);
+```
+
+Use one store instance per database, schema and runtime role. Check the
+receiver login, including its effective role, on the same connection profile
+as every participant. The preflight makes one catalogue query, grants
+nothing and leaves connection ownership with the caller. A false result
+means the caller can continue with ordinary receipt processing. No receipt
+statement in this mode refers to the size function. Missing required data
+permissions still prevent unauthorized processing. Setup errors propagate
+and clear a prior selection. A store that has never been configured uses
+the same no-hint behavior.
+
+In the enabled mode, a successful insert or retry acquisition observes the
+size of the processing heap in its existing SQL call.
 At or above 128 KiB, the store adds a fixed table alias to the update. A driver
 that keys its statement cache by text can prepare a new plan for the larger
 table. Both texts use the same parameters, conditions and return contract.
@@ -132,10 +151,15 @@ Ready state, claiming transaction, expected version, ordinal, generation,
 operation binding and any required staged reply. A failed conditional update
 returns false. There is no second attempt with weaker predicates.
 
-No schema upgrade, index, refresh, extra SQL round trip or change to
-transaction isolation is required. The runtime role must be able to execute
-the standard PostgreSQL function `pg_catalog.pg_relation_size(regclass)`.
-Check this permission on installations that restrict built-in functions.
+No schema upgrade, index, refresh, extra SQL round trip per receipt or change
+to transaction isolation is required. The startup check requires the existing
+table SELECT permission and EXECUTE on `pg_catalog.pg_relation_size(regclass)`
+to enable this option. Drain entered work and rerun the check on all store
+instances before resuming after a grant, role, database or pool change.
+This includes an existing pool with prepared commands. Permission changes
+during live work can still abort a transaction. Preserve the error, roll back
+and follow ordinary redelivery and recovery. Do not retry the command in
+an aborted transaction. The preflight never elevates privileges.
 The size is the main heap in bytes, excluding indexes and TOAST. The switch
 is a planning heuristic. It cannot force an index, limit the number of retained
 receipts or replace ordinary PostgreSQL maintenance.

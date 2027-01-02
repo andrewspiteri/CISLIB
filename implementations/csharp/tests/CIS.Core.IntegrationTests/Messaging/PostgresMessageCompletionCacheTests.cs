@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CIS.Messaging;
+using CIS.Messaging.PostgreSql;
 using CIS.Transactions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -24,6 +25,11 @@ public sealed class PostgresMessageCompletionCacheTests
         var commands = new List<string>();
         await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(
             deliveryExpirySchema: expirySchema, observeCommand: commands.Add);
+        await using (var login = await fixture.Source.OpenConnectionAsync())
+        {
+            Assert.IsTrue(await fixture.Store.ConfigureReceiptPlansAsync(login));
+        }
+
         string small = await CompleteOriginalAsync(fixture, commands, "Seed");
         await GrowToAsync(fixture, SplitBytes);
 
@@ -41,6 +47,19 @@ public sealed class PostgresMessageCompletionCacheTests
                 Assert.AreEqual(small, await CompletionTextAsync(fixture, commands, other.Context, missing, expected: false));
                 Assert.AreEqual(TransactionOutcome.NotCommitted, (await other.RollbackAsync()).Outcome);
             }
+
+            // The very same participant has no marker in a second store instance.
+            var independent = new PostgreSqlMessagingStore(new()
+            {
+                Schema = fixture.Schema,
+                SchemaVersion = expirySchema ? PostgreSqlMessagingSchema.DeliveryExpiryVersion : PostgreSqlMessagingSchema.Version
+            });
+            commands.Clear();
+            Assert.IsFalse(await independent.CompleteProcessingAsync(owner.Context, completion with
+            {
+                ExpectedOrdinal = 2
+            }));
+            Assert.AreEqual(small, commands.Single());
 
             grown = await CompletionTextAsync(fixture, commands, owner.Context, completion);
             Assert.AreNotEqual(small, grown);
@@ -67,6 +86,11 @@ public sealed class PostgresMessageCompletionCacheTests
         using ActivityListener listener = Listen();
         var commands = new List<string>();
         await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(observeCommand: commands.Add);
+        await using (var login = await fixture.Source.OpenConnectionAsync())
+        {
+            Assert.IsTrue(await fixture.Store.ConfigureReceiptPlansAsync(login));
+        }
+
         string small = await CompleteOriginalAsync(fixture, commands, "Seed");
         MessageProcessingAttempt original = PostgresMessageFixture.Attempt(PostgresMessageFixture.Message());
         MessageDispositionResult scheduled;

@@ -11,9 +11,40 @@ public sealed partial class PostgreSqlMessagingStore
     // At 16 standard PostgreSQL pages, give completion a fresh prepared statement instead of
     // retaining a sequential scan chosen at first use on a nearly empty processing table.
     // The value changes only the UPDATE alias. No receipt or transaction fact is cached.
-    private const int CompletionPlanBytes = 128 * 1024;
+    private volatile string growthExpression = "false";
     private static readonly object GrownMarker = new();
     private readonly ConditionalWeakTable<ILocalTransactionContext, object> grownProcessing = new();
+
+    /// <summary>Opt in to separate receipt completion plans if the runtime role can measure the processing heap.</summary>
+    /// <param name="connection">Open runtime connection for this store, outside a financial or receipt transaction.</param>
+    /// <param name="cancellationToken">Cancels the capability query.</param>
+    /// <returns>True when the role can use the size expression. Otherwise both claims and retries use no hint.</returns>
+    /// <remarks>Optional. Call during startup with the same database and effective role as all participants.
+    /// Drain entered work and repeat before resuming after any role, grant or connection-profile change.
+    /// A permission change during execution can abort the transaction. Never retry a failed write in place.
+    /// No grant, schema change or transaction is performed. Connection and command failures propagate.</remarks>
+    /// <example><code>
+    /// await using var runtime = await source.OpenConnectionAsync(token);
+    /// bool enabled = await store.ConfigureReceiptPlansAsync(runtime, token);
+    /// </code></example>
+    public async Task<bool> ConfigureReceiptPlansAsync(DbConnection connection, CancellationToken cancellationToken = default)
+    {
+        growthExpression = "false";
+        ArgumentNullException.ThrowIfNull(connection);
+        await using DbCommand command = connection.CreateCommand();
+        command.CommandTimeout = settings.CommandTimeoutSeconds;
+        command.CommandText = $"""
+            SELECT pg_catalog.has_function_privilege('pg_catalog.pg_relation_size(regclass)', 'EXECUTE')
+                AND pg_catalog.has_table_privilege('{Processing}'::pg_catalog.regclass, 'SELECT')
+            """;
+        bool enabled = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is true;
+        if (enabled)
+        {
+            growthExpression = $"pg_catalog.pg_relation_size('{Processing}'::pg_catalog.regclass) >= 131072";
+        }
+
+        return enabled;
+    }
 
     /// <summary>Remember a size observation only for this exact participant and store.</summary>
     /// <remarks>The weak key cannot extend owner lifetime. Missing or stale hints have no effect
@@ -107,7 +138,7 @@ public sealed partial class PostgreSqlMessagingStore
                 await using DbCommand command = Command(connection, transaction, $"""
                     UPDATE {Processing} SET state=0, claim_xid=pg_current_xact_id(), version=version+1, updated_at=clock_timestamp()
                     WHERE {KeyPredicate} AND version=@version AND version<9223372036854775807
-                    RETURNING version, pg_catalog.pg_relation_size('{Processing}'::pg_catalog.regclass) >= {CompletionPlanBytes}
+                    RETURNING version, {growthExpression}
                     """);
                 AddKey(command, attempt.Key);
                 Parameter(command, "version", DbType.Int64, row.Record.Version);
@@ -174,7 +205,7 @@ public sealed partial class PostgreSqlMessagingStore
                 )
                 SELECT claimed.*, deployment.installed, deployment.matches,
                     CASE WHEN claimed.version IS NOT NULL
-                        THEN pg_catalog.pg_relation_size('{Processing}'::pg_catalog.regclass) >= {CompletionPlanBytes}
+                        THEN {growthExpression}
                         ELSE false END
                 FROM deployment LEFT JOIN claimed ON true
                 """);

@@ -12,7 +12,7 @@ namespace CIS.Tests.IntegrationTests.Messaging;
 public sealed partial class ReceiptCompletionPlanTests
 {
     /// <summary>One physical session reused by distinct ReadCommitted transaction owners.</summary>
-    private sealed class Worker : IAsyncDisposable
+    private sealed partial class Worker : IAsyncDisposable
     {
         private readonly PostgresMessageFixture fixture;
         private readonly CancellationToken token;
@@ -20,6 +20,7 @@ public sealed partial class ReceiptCompletionPlanTests
         private readonly ILocalTransactionFactory factory;
         private readonly NpgsqlDataSource source;
         private readonly string mode;
+        private readonly int poolSize;
 
         internal int? Backend
         {
@@ -27,14 +28,15 @@ public sealed partial class ReceiptCompletionPlanTests
         }
         internal List<string> Commands { get; } = [];
 
-        internal Worker(PostgresMessageFixture fixture, string mode, CancellationToken token)
+        internal Worker(PostgresMessageFixture fixture, string mode, CancellationToken token, int poolSize = 1)
         {
             this.fixture = fixture;
             this.mode = mode;
             this.token = token;
+            this.poolSize = poolSize;
             var options = new NpgsqlConnectionStringBuilder(fixture.ConnectionString)
             {
-                MaxPoolSize = 1,
+                MaxPoolSize = poolSize,
                 MaxAutoPrepare = 128,
                 AutoPrepareMinUsages = 2
             };
@@ -44,8 +46,13 @@ public sealed partial class ReceiptCompletionPlanTests
             }
 
             var builder = new NpgsqlDataSourceBuilder(options.ConnectionString);
-            builder.ConfigureTracing(tracing => tracing.ConfigureCommandEnrichmentCallback(
-                (_, command) => Commands.Add(command.CommandText)));
+            builder.ConfigureTracing(tracing => tracing.ConfigureCommandEnrichmentCallback((_, command) =>
+            {
+                lock (Commands)
+                {
+                    Commands.Add(command.CommandText);
+                }
+            }));
             source = builder.Build();
             var collection = new ServiceCollection();
             collection.AddCisAdoNetDatabase("Messaging", _ => source, new()
@@ -66,9 +73,12 @@ public sealed partial class ReceiptCompletionPlanTests
         {
             return owner.Context.UseAdoNetAsync(async (connection, transaction, ct) =>
             {
-                int backend = ((NpgsqlConnection)connection).ProcessID;
-                Backend ??= backend;
-                Assert.AreEqual(Backend.Value, backend);
+                if (poolSize == 1)
+                {
+                    int backend = ((NpgsqlConnection)connection).ProcessID;
+                    Backend ??= backend;
+                    Assert.AreEqual(Backend.Value, backend);
+                }
 
                 await using DbCommand command = connection.CreateCommand();
                 command.Transaction = transaction;
@@ -112,6 +122,11 @@ public sealed partial class ReceiptCompletionPlanTests
         internal async Task<(bool Bounded, object Evidence)> CaptureAsync()
         {
             await using var owner = await factory.BeginAsync("Messaging", token);
+            return await CaptureOnOwnerAsync(owner);
+        }
+
+        private async Task<(bool Bounded, object Evidence)> CaptureOnOwnerAsync(ILocalTransaction owner)
+        {
             // Only the test supervisor can enable auto_explain. The application SQL still runs as the writer.
             await ExecuteAsync(owner, """
                 LOAD 'auto_explain';

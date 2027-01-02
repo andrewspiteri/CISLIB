@@ -20,6 +20,11 @@ public sealed class PostgresMessageCompletionTests
     public async Task OriginalCompletionRequiresEveryKeyAndDeliveryFieldAfterGrowth(bool expirySchema)
     {
         await using PostgresMessageFixture fixture = await PostgresMessageFixture.CreateAsync(deliveryExpirySchema: expirySchema);
+        await using (var login = await fixture.Source.OpenConnectionAsync())
+        {
+            Assert.IsTrue(await fixture.Store.ConfigureReceiptPlansAsync(login));
+        }
+
         await PopulateHistoryAsync(fixture);
 
         MessageProcessingAttempt attempt = PostgresMessageFixture.Attempt(PostgresMessageFixture.Message());
