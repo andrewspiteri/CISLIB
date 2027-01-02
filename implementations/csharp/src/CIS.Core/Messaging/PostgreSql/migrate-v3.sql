@@ -154,6 +154,11 @@ CREATE TRIGGER outbox_expiry_immutability BEFORE UPDATE ON __CIS_MESSAGING_SCHEM
 CREATE FUNCTION __CIS_MESSAGING_SCHEMA__.guard_finite_source_anchor() RETURNS trigger
 LANGUAGE plpgsql AS $guard_finite_source_anchor$
 BEGIN
+    -- A receipt without a handoff or reply cannot reference a finite source.
+    IF NEW.handoff_id IS NULL AND NEW.reply_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+
     IF EXISTS
     (
         SELECT 1 FROM __CIS_MESSAGING_SCHEMA__.outbox AS outgoing
