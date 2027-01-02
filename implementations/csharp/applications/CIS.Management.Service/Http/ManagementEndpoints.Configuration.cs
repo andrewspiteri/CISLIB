@@ -157,16 +157,29 @@ internal static partial class ManagementEndpoints
         }
         var items = new List<ManagementConfigurationDefinition>();
         int remaining = 1024 * 1024 - 4096;
+        int scanned = 0;
         bool more = false;
         while (true)
         {
-            ManagementStoreResult<IReadOnlyList<ManagementConfigurationDefinition>> batch = await backend.ReadDefinitionsAsync(after, 16, context.RequestAborted);
+            if (scanned >= DiscoveryScanLimit)
+            {
+                return ManagementConfigurationHttp.Problem(context, 503, "management.discovery.scan_limit");
+            }
+
+            int take = Math.Min(16, DiscoveryScanLimit - scanned);
+            ManagementStoreResult<IReadOnlyList<ManagementConfigurationDefinition>> batch = await backend.ReadDefinitionsAsync(after, take, context.RequestAborted);
             if (!batch.IsKnownCommitted || batch.Value is null)
             {
                 return ManagementConfigurationHttp.Problem(context, 503, batch.Code ?? "management.configuration.unavailable");
             }
+            if (batch.Value.Count > take)
+            {
+                return ManagementConfigurationHttp.Problem(context, 503, "management.configuration.unavailable");
+            }
+
             foreach (ManagementConfigurationDefinition row in batch.Value)
             {
+                scanned++;
                 after = row.SourceId;
                 if (!await ManagementConfigurationHttp.Allowed(context, ManagementConfigurationCapabilities.DefinitionsRead,
                     ManagementConfigurationCapabilities.SourceResource, row.SourceId))
@@ -192,7 +205,7 @@ internal static partial class ManagementEndpoints
                 items.Add(visible);
                 remaining -= bytes;
             }
-            if (more || batch.Value.Count < 16)
+            if (more || batch.Value.Count < take)
             {
                 break;
             }
