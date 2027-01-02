@@ -1,3 +1,12 @@
+---
+title: "Configuration automated testing"
+type: verification-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:configuration-testing
+---
+
 # Configuration automated testing
 
 The supported portal flow is Save version, explicit Deploy and rollback by

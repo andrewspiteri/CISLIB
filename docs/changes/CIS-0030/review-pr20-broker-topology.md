@@ -1,3 +1,12 @@
+---
+title: "Pooled Management broker topology cleanup"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-pr20-broker-topology
+---
+
 # Pooled Management broker topology cleanup
 
 PR 20's first service run reached the unchanged 128-queue limit because each

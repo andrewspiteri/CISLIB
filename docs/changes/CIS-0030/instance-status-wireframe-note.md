@@ -1,3 +1,16 @@
+---
+title: "Instance status wireframe supplement"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:instance-status-wireframe-note
+original:
+  revision: 2e0954e6dc5d2c993ef2f1c3d77aadedc77f2b42
+  path: docs/changes/CIS-0030/instance-status-wireframe-note.md
+  body_sha256: f81baeca08404db69eacdce61c0ad4f06197903faf776890568fe397466c60ff
+---
+
 # Instance status wireframe supplement
 
 Pending exact screenshot approval. This focused backoffice revision preserves the

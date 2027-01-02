@@ -1,3 +1,11 @@
+---
+title: "Operator action eligibility and recovery grants"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.operator-actions
+---
+
 # Operator action eligibility and recovery grants
 
 Configuration source and binding actions are finite advisory reads over the

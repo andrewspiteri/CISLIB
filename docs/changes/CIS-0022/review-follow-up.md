@@ -1,3 +1,12 @@
+---
+title: "Managed jobs review follow-up"
+type: review-record
+status: draft
+change_id: CIS-0022
+cis:
+  stable_id: cislib:change:cis-0022:review-follow-up
+---
+
 # Managed jobs review follow-up
 
 The user supplied a source review of `b1eddad71bd0f75531d6c09d8c6d0b556a1dba97`

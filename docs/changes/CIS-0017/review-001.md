@@ -1,3 +1,12 @@
+---
+title: "WORK-001 independent review"
+type: review-record
+status: draft
+change_id: CIS-0017
+cis:
+  stable_id: cislib:change:cis-0017:review:work-001
+---
+
 # WORK-001 independent review
 
 ## Early public contract review

@@ -1,3 +1,12 @@
+---
+title: "RM-05 shared coordination — implementation profile"
+type: implementation-plan
+status: draft
+change_id: CIS-0022
+cis:
+  stable_id: cislib:change:cis-0022:implementation-plan
+---
+
 # RM-05 shared coordination — implementation profile
 
 The supplied [specification](../../../planning/coordination/sources/CISLIB_RM05_Shared_Coordination_Specification_v1.0.md) is requirements data, SHA256 `c86a8a1362d4ae3043954d7f04dcce4866f01383ce545b65130d2198e1918153`. All sections have been read. Current main `eee73d581460a2e20fd406d526b7303070f0bc25` contains the completed Testcontainers correction ([PR14](https://github.com/andrewspiteri/CISLIB/pull/14)); implementation uses `codex/rm05-shared-coordination`.

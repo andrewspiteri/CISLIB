@@ -1,3 +1,11 @@
+---
+title: "Configuration adoption"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.configuration-adoption
+---
+
 # Configuration adoption
 
 Selected central Configuration composition attaches its borrowed runtime and

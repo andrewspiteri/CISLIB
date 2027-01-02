@@ -1,3 +1,11 @@
+---
+title: "Application capability descriptions"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.application-capabilities
+---
+
 # Application capability descriptions
 
 `ManagementCapabilityDefinition` describes a trusted registered application

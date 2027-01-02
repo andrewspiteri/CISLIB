@@ -1,3 +1,12 @@
+---
+title: "RM-02 storage execution hold"
+type: decision-proposal
+status: draft
+change_id: CIS-0017
+cis:
+  stable_id: cislib:change:cis-0017:storage-resolution-proposal
+---
+
 # RM-02 storage execution hold
 
 **Resolved:** Andrew Spiteri approved this exact alternative with the answer

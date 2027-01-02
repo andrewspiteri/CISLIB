@@ -1,3 +1,12 @@
+---
+title: "Configuration obligation reconciliation"
+type: contract-reconciliation
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:configuration-obligation-reconciliation
+---
+
 # Configuration obligation reconciliation
 
 Prepared 27 November 2026 from the canonical plan, retained source and sanitized

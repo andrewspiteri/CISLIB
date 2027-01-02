@@ -1,3 +1,11 @@
+---
+title: "Coordination consumer tests"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.testing
+---
+
 # Coordination consumer tests
 
 `CIS.CommonTesting` supplies public, bounded substitutes for tests that consume

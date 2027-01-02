@@ -1,3 +1,11 @@
+---
+title: "Messaging Core contracts and ownership"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.messaging.core
+---
+
 # Messaging Core contracts and ownership
 
 `CIS.Messaging` lives in the existing Core assembly. Its explicit ports separate

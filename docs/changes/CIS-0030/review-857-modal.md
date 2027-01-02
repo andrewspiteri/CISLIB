@@ -1,3 +1,12 @@
+---
+title: "Review 85711214: suspend Deploy modality during session checks"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-857-modal
+---
+
 # Review 85711214: suspend Deploy modality during session checks
 
 Owner: CIS-0030/WORK-201. This corrects the second finding in the supplied review

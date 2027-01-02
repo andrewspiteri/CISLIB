@@ -1,3 +1,11 @@
+---
+title: "Central Management"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.readme
+---
+
 # Central Management
 
 The separately deployed Management service supplies typed C# and TypeScript

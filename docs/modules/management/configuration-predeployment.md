@@ -1,3 +1,11 @@
+---
+title: "Preparing Configuration before deployment"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.configuration-predeployment
+---
+
 # Preparing Configuration before deployment
 
 An authorized operator can prepare a new Configuration for an existing Management application even when the application has no registered instances. The application must already exist through ordinary registration or the trusted Configuration catalog. This API does not create applications.

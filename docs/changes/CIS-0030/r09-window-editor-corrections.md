@@ -1,3 +1,12 @@
+---
+title: "R09 manual review corrections"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:r09-window-editor-corrections
+---
+
 # R09 manual review corrections
 
 The user's 26 November screenshot reports three defects: resizing the actual

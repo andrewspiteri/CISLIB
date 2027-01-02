@@ -1,3 +1,12 @@
+---
+title: "R09 — Configuration versions and Deploy"
+type: review-package
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-package-r09
+---
+
 # R09 — Configuration versions and Deploy
 
 **Approved synthetic screenshot package; implementation verification is pending.**

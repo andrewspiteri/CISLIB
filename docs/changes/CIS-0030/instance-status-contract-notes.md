@@ -1,3 +1,16 @@
+---
+title: "Instance status — WORK-168 continuation handoff"
+type: decision-proposal
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:instance-status-contract-notes
+original:
+  revision: 2e0954e6dc5d2c993ef2f1c3d77aadedc77f2b42
+  path: docs/changes/CIS-0030/instance-status-contract-notes.md
+  body_sha256: 488376558d977d2e9e19cf4abfc28b3e0251205c8c5aefd1509951d3faf037b7
+---
+
 # Instance status — WORK-168 continuation handoff
 
 Status: source reconciliation and proposed implementation handoff. The UI preview

@@ -1,3 +1,12 @@
+---
+title: "Session-scoped peer invalidation"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-857-session
+---
+
 # Session-scoped peer invalidation
 
 The `8571121` review identified that an obsolete tab could clear another tab's

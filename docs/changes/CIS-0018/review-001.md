@@ -1,3 +1,12 @@
+---
+title: "WORK-001 independent foundation review"
+type: review-record
+status: draft
+change_id: CIS-0018
+cis:
+  stable_id: cislib:change:cis-0018:review:work-001
+---
+
 # WORK-001 independent foundation review
 
 The final frozen foundation source has no remaining required finding or material

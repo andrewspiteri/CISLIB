@@ -1,3 +1,12 @@
+---
+title: "Review87d18ba6 — four bounded corrections"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-87d18ba6-corrections
+---
+
 # Review87d18ba6 — four bounded corrections
 
 The user supplied the [exact review](reviews/87d18ba6.md) as the requested work.

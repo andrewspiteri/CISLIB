@@ -1,3 +1,12 @@
+---
+title: "Instance status simplification"
+type: delivery-plan
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:instance-status-plan
+---
+
 # Instance status simplification
 
 Continue active WORK-168 under its original WORK-150 accounting pool. The user's

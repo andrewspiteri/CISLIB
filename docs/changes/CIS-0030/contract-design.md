@@ -1,3 +1,12 @@
+---
+title: "Proposed bounded contract decisions for WORK-151/152"
+type: decision-proposal
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:contract-design
+---
+
 # Proposed bounded contract decisions for WORK-151/152
 
 Design mapping only: proposed APIs, not implementation or execution proof.

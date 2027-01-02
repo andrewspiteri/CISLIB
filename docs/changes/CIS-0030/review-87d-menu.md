@@ -1,3 +1,12 @@
+---
+title: "Configuration row-menu owner correction"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-87d-menu
+---
+
 # Configuration row-menu owner correction
 
 The review of87d18ba6 identified that every closed row menu called

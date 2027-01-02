@@ -1,3 +1,11 @@
+---
+title: "Finite continuous duties"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.continuous
+---
+
 # Finite continuous duties
 
 Implement `IContinuousJobHandler.ExecuteAsync(JobExecutionContext, CancellationToken)`

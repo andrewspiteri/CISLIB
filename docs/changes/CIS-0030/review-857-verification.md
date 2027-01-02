@@ -1,3 +1,12 @@
+---
+title: "Verification of the 85711214 session corrections"
+type: verification-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:review-857-verification
+---
+
 # Verification of the 85711214 session corrections
 
 The [exact supplied review](reviews/85711214.md) remains unchanged. The two

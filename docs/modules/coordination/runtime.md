@@ -1,3 +1,11 @@
+---
+title: "Shared local jobs runtime"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.runtime
+---
+
 # Shared local jobs runtime
 
 `JobRuntime` is the one local owner used by `ContinuousJobRunner` and

@@ -1,3 +1,12 @@
+---
+title: "R09 — Configuration versions and deployment"
+type: delivery-plan
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:ux-r09-version-plan
+---
+
 # R09 — Configuration versions and deployment
 
 The user's latest decision replaces the previous Save/Apply screen proposal:

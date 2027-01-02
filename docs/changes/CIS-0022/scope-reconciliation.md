@@ -1,3 +1,12 @@
+---
+title: "Path reconciliation under the existing delegated outcome"
+type: contract-reconciliation
+status: draft
+change_id: CIS-0022
+cis:
+  stable_id: cislib:change:cis-0022:scope-reconciliation
+---
+
 # Path reconciliation under the existing delegated outcome
 
 The actual user authorized completing the attached RM05 task without routine approval pauses. These are controller path corrections within that outcome, with no separate human exact-payload review claimed. The seven tasks, P01–P22 meaning, package closure, totals and restoration reserves remain unchanged.

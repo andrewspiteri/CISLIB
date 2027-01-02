@@ -1,3 +1,12 @@
+---
+title: "CIS-0030 implementation plan"
+type: implementation-plan
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:implementation-plan
+---
+
 # CIS-0030 implementation plan
 
 Current Scheduler BRD review boundary (26 November): the reattached RM10 v1.1 is

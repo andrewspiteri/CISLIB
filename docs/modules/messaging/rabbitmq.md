@@ -1,3 +1,11 @@
+---
+title: "RabbitMQ provider and ownership"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.messaging.rabbitmq
+---
+
 # RabbitMQ provider and ownership
 
 The optional `CIS.Messaging.RabbitMQ` package uses official `RabbitMQ.Client`

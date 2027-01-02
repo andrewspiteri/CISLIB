@@ -1,3 +1,12 @@
+---
+title: "WORK-001 independent review"
+type: document
+status: draft
+change_id: CIS-0019
+cis:
+  stable_id: cislib:change:cis-0019:review:work-001
+---
+
 # WORK-001 independent review
 
 **Verdict: ready; no remaining required findings.**

@@ -1,3 +1,11 @@
+---
+title: "Configuration authoring and coherent releases"
+type: guide
+status: active
+cis:
+  stable_id: cislib:guide:management-portal-configuration
+---
+
 # Configuration authoring and coherent releases
 
 The current R09 desktop surface is the [single Configuration versions page](portal-configuration-versions.md). The R08 controls below remain historical execution/recovery context; their multi-step UI is superseded. Native publication, coherent-release and assignment contracts remain separate.

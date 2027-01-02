@@ -1,3 +1,12 @@
+---
+title: "Configuration reliability and browser follow-up verification"
+type: verification-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:configuration-followup-verification
+---
+
 # Configuration reliability and browser follow-up verification
 
 The three requested outcomes are the Windows native crash correction, the

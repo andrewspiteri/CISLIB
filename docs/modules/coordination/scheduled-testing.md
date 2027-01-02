@@ -1,3 +1,11 @@
+---
+title: "Controlled scheduled source tests"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.scheduled-testing
+---
+
 # Controlled scheduled source tests
 
 `CIS.CommonTesting.ScriptedJobRunSource` substitutes the public `IJobRunSource`

@@ -1,3 +1,11 @@
+---
+title: "Managed admission and settlement"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.admission
+---
+
 # Managed admission and settlement
 
 Selecting `AddCisManagementRegistration` selects managed execution. Its gate starts

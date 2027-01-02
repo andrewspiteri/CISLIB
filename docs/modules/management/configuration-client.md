@@ -1,3 +1,11 @@
+---
+title: "C# configuration client and store"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.configuration-client
+---
+
 # C# configuration client and store
 
 `IManagementConfigurationClient` is a separate substitutable port for the nineteen

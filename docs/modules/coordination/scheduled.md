@@ -1,3 +1,11 @@
+---
+title: "Scheduled occurrences"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.scheduled
+---
+
 # Scheduled occurrences
 
 `ScheduledJobDispatcher` implements `IScheduledJobDispatcher` over one

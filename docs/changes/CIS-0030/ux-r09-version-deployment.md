@@ -1,3 +1,16 @@
+---
+title: "R09 — one Configuration page, saved versions and Deploy"
+type: decision-proposal
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:ux-r09-version-deployment
+original:
+  revision: 2e0954e6dc5d2c993ef2f1c3d77aadedc77f2b42
+  path: docs/changes/CIS-0030/ux-r09-version-deployment.md
+  body_sha256: ca797fdebd8156beb7b24a1af9aba3574b72347be4aa6f99cabc105fba86cc59
+---
+
 # R09 — one Configuration page, saved versions and Deploy
 
 Status: proposal awaiting the user's exact R09 screenshot approval. No product

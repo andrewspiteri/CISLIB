@@ -1,3 +1,12 @@
+---
+title: "Configuration automation continuation"
+type: delivery-plan
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:configuration-testing-plan
+---
+
 # Configuration automation continuation
 
 The user explicitly requests automated coverage of the portal Configuration part

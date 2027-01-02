@@ -1,3 +1,11 @@
+---
+title: "Configuration instance status"
+type: guide
+status: active
+cis:
+  stable_id: cislib:guide:management-portal-configuration-adoption
+---
+
 # Configuration instance status
 
 Open **Instance status** for one exact application, Configuration ID and schema, or expand it on the Configuration version page. Both entry points share the same three columns: **Instance**, **Configuration version in use**, and **Status**. The page reads the existing binding-scoped adoption API directly under current native AdoptionRead authority. It does not require an application/definition/content prefetch, infer permission from a link, load source values or scan every instance/page. A denied, unavailable or unsupported backend read remains a visible read failure; it does not become an empty successful rollout.

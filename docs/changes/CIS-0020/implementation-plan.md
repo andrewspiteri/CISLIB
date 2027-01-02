@@ -1,3 +1,12 @@
+---
+title: "RM-04 review correction plan"
+type: implementation-plan
+status: draft
+change_id: CIS-0020
+cis:
+  stable_id: cislib:change:cis-0020:implementation-plan
+---
+
 # RM-04 review correction plan
 
 The pasted review of `0a77508e` requests three fixes before merge. All three are confirmed by independent source analysis. Keep CIS-0019's completed result and history; CIS-0020 owns this bounded correction.

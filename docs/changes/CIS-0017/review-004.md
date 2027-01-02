@@ -1,3 +1,12 @@
+---
+title: "WORK-004 independent observation review"
+type: review-record
+status: draft
+change_id: CIS-0017
+cis:
+  stable_id: cislib:change:cis-0017:review:work-004
+---
+
 # WORK-004 independent observation review
 
 Initial independent source review used twelve active minutes and found one P2

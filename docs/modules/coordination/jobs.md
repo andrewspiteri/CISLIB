@@ -1,3 +1,11 @@
+---
+title: "Jobs: definitions, eligibility and admitted execution"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.jobs
+---
+
 # Jobs: definitions, eligibility and admitted execution
 
 `CIS.Jobs` uses the existing Core assembly. `JobDefinition` is immutable portable

@@ -1,3 +1,16 @@
+---
+title: "Central configuration review of 842f60e8"
+type: review-record
+status: draft
+change_id: CIS-0027
+cis:
+  stable_id: cislib:change:cis-0027:review-842f60e8
+original:
+  revision: 2e0954e6dc5d2c993ef2f1c3d77aadedc77f2b42
+  path: docs/changes/CIS-0027/review-842f60e8.md
+  body_sha256: 3169b16e63d6664c67988d915e5dcdc7d97ff84df3d038b675a425d00b7e309c
+---
+
 I reviewed **[`842f60e8`](https://github.com/andrewspiteri/CISLIB/commit/842f60e8d78c077442f6aa4de3a4b6c289fc31d5)**, which is still the head of `codex/rm08-central-configuration`, against the RM-08 specification and existing Configuration behavior.
 
 **I found three P2 correctness issues that I recommend fixing before merging.** They concern recovery after expired authority, preservation of configuration defaults, and generation-integrity checks during re-registration.

@@ -1,3 +1,11 @@
+---
+title: "CountryData central configuration opt-in"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.countrydata-configuration
+---
+
 # CountryData central configuration opt-in
 
 The maintained application stays unmanaged by default. An application host can

@@ -1,3 +1,11 @@
+---
+title: "Application inspection in the Management portal"
+type: guide
+status: active
+cis:
+  stable_id: cislib:guide:management-portal-inspection
+---
+
 # Application inspection in the Management portal
 
 Applications lead with their permitted display name, application identity and environment. Instance rows show the reported instance label, that registration's reported application version and its dated presence. A UUID used as a reported label is shown as an unnamed reported item; its exact original value remains in Technical details. The portal does not manufacture a friendly name or a fleet-wide current version.

@@ -1,3 +1,12 @@
+---
+title: "Portal Configuration coverage matrix — current acceptance and limits"
+type: verification-record
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:configuration-coverage-matrix
+---
+
 # Portal Configuration coverage matrix — current acceptance and limits
 
 Inventory for the user's request to automate Configuration combinations. This

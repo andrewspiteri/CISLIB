@@ -1,3 +1,12 @@
+---
+title: "WORK-005 independent public testing and guide review"
+type: review-record
+status: draft
+change_id: CIS-0017
+cis:
+  stable_id: cislib:change:cis-0017:review:work-005
+---
+
 # WORK-005 independent public testing and guide review
 
 Independent source review used eight minutes. No runtime/helper defect was found.

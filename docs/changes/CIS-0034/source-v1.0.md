@@ -1,3 +1,16 @@
+---
+title: "CISLIB — Atomic operation persistence and database round-trip optimization"
+type: repository-specification
+status: draft
+change_id: CIS-0034
+cis:
+  stable_id: cislib:change:cis-0034:supplied-intent
+original:
+  revision: 2e0954e6dc5d2c993ef2f1c3d77aadedc77f2b42
+  path: docs/changes/CIS-0034/source-v1.0.md
+  body_sha256: 254d58ce766e99f6cfaaebeb2044bdf384a403367ff43a096a56aced831008bc
+---
+
 # CISLIB — Atomic operation persistence and database round-trip optimization
 
 **Version:** 1.0  

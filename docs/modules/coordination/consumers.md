@@ -1,3 +1,11 @@
+---
+title: "Guarded durable operations and outgoing delivery"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.coordination.consumers
+---
+
 # Guarded durable operations and outgoing delivery
 
 Use Coordination to admit one current duty and its original transaction guard.

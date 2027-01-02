@@ -1,3 +1,11 @@
+---
+title: "Local portal review data"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.portal-manual-review-data
+---
+
 # Local portal review data
 
 The explicit manual fixture uses two isolated synthetic applications in Development. The display names are **Country Services** (`managed-a`) and **Billing Worker** (`managed-b`), with descriptions beneath their titles. The trusted application identities and exact native IDs remain unchanged. Ordinary automated fixtures and the named Shared-copy regression keep their existing data and expectations.

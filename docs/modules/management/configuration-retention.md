@@ -1,3 +1,11 @@
+---
+title: "Configuration storage and bounded retention"
+type: document
+status: draft
+cis:
+  stable_id: cislib.document.modules.management.configuration-retention
+---
+
 # Configuration storage and bounded retention
 
 The applied trusted deployment selects one shared logical `QuotaBytes`, a finite

@@ -1,3 +1,12 @@
+---
+title: "RM-07 review correction verification"
+type: verification-record
+status: draft
+change_id: CIS-0026
+cis:
+  stable_id: cislib:change:cis-0026:verification
+---
+
 # RM-07 review correction verification
 
 Baseline: `fe029a85741705dc51c1093403248fc4aa2920ca` on the existing

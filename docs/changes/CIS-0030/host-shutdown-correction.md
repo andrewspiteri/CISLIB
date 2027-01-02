@@ -1,3 +1,12 @@
+---
+title: "Host shutdown correction"
+type: document
+status: draft
+change_id: CIS-0030
+cis:
+  stable_id: cislib:change:cis-0030:host-shutdown-correction
+---
+
 # Host shutdown correction
 
 The user explicitly requests fixing the host shutdown timeout so the complete
